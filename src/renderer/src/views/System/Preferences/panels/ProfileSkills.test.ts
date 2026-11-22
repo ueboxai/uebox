@@ -33,15 +33,6 @@ vi.mock('@renderer/api/agentV3', () => ({
   }
 }))
 
-vi.mock('@renderer/api/share', () => ({
-  shareAPI: {
-    openPage: vi.fn(async () => undefined),
-    packSkill: vi.fn(),
-    submitSkill: vi.fn(),
-    onConnectPrompt: () => () => undefined
-  }
-}))
-
 import ProfileSkills from './ProfileSkills.vue'
 
 const SKILLS = [
@@ -149,21 +140,11 @@ describe('详情弹窗', () => {
     expect(document.querySelector('.detail-footer')?.textContent).toContain('common.delete')
   })
 
-  it('自己写的给「分享」按钮；从共享库装的不给 —— 那是别人的署名', async () => {
+  it('详情里不再有「分享」按钮：共享功能已下线', async () => {
     const wrapper = mountPanel()
     await flushPromises()
 
     await wrapper.findAll('.entity-open')[1].trigger('click')
-    await flushPromises()
-    expect(document.querySelector('.detail-footer')?.textContent).toContain('profile.skills.share')
-
-    readSkill.mockResolvedValue({
-      name: 'rename-assets',
-      source: 'user',
-      content: '---\nname: rename-assets\ndescription: 从共享库装的\n---\n',
-      savesAs: 'own'
-    })
-    await wrapper.findAll('.entity-open')[3].trigger('click')
     await flushPromises()
     expect(document.querySelector('.detail-footer')?.textContent).not.toContain(
       'profile.skills.share'

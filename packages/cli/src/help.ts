@@ -43,7 +43,6 @@ const ZH = `虚幻盒子 CLI —— 从终端调用虚幻引擎能力
   tools show <name>         某个工具的完整描述和参数定义
   tools call <name>         调用一个工具
   viewport screenshot       把视口画面存成 PNG 文件
-  skills add <技能>         从官网共享库安装技能，盒子里确认后才装
   team list / team status [id]  列出外部团队 / 看某个团队的交付闸
   team use <id>             把当前目录绑到这个外部团队
   team gate / team round    收尾检查 / 新一轮清零；Claude Code hook 里加 --hook
@@ -131,7 +130,6 @@ Commands:
   tools show <name>         Full description and input schema for one tool
   tools call <name>         Call one tool
   viewport screenshot       Save the viewport image to a PNG file
-  skills add <skill>        Install a shared skill; confirm it in UE Box first
   team list / team status [id] / team use <id>  List, inspect, bind cwd
   team gate / team round    Finish check / new round; add --hook in hooks
 

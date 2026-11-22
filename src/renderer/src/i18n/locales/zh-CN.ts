@@ -3572,44 +3572,8 @@ export default {
       deleteContent: '将删除该技能的整个目录，且不会移入回收站。',
       deletedGone: '「{name}」已删除',
       deletedRestored: '自定义副本已删除，「{name}」已恢复为原版',
-      // 共享技能（官网共享库）
-      sharedBadge: '来自共享 · 第 {version} 版',
-      browseShared: '浏览共享技能',
-      share: '分享',
-      shareTitle: '分享「{name}」',
-      shareNote: '发布到官网共享库，其他用户可以安装。以后用同一个账户再分享这个技能就是更新。',
-      shareFiles: '将提交以下文件',
-      shareSkipped: '以下文件不符合共享要求，不会提交：{list}',
-      shareAccount: '作者',
-      shareAsAccount: '以 UEBox 账户「{account}」发布。',
-      shareNeedAccount:
-        '分享需要 UEBox 账户。点「连接账户」后会在浏览器打开授权页，登录并点「允许」即可。',
-      shareConnect: '连接账户',
-      shareConnectCode: '请确认网页上显示的校验码是',
-      shareConnectFailed: '连接失败：{reason}',
-      shareSubmit: '发布',
-      shareLoadFailed: '无法分享：{reason}',
-      shareFailed: '发布失败：{reason}',
-      sharePending: '已提交。新账户的第一份技能需要管理员审核，通过后公开。',
-      sharePublished: '已发布（第 {version} 版）。',
-      shareView: '在官网查看',
-      // 安装确认框
-      installTitle: '安装共享技能',
-      installFrom: {
-        link: '安装请求来自网页。',
-        tool: '安装请求来自 Agent 或命令行。'
-      },
-      installMeta: '作者 {author} · 第 {version} 版 · 更新于 {date}',
-      installReview: '技能会影响 Agent 的行为。请阅读全文后再安装。',
-      installConflict: {
-        update: '已安装第 {from} 版，安装后将更新到第 {to} 版。',
-        own: '本机已有同名的自定义技能，安装后将被替换。',
-        builtin: '本机已有同名的内置或插件技能，安装后将使用此共享版本。'
-      },
-      installPage: '在官网查看',
-      install: '安装',
-      installed: '已安装技能「{name}」，下次任务生效。',
-      installFailed: '安装失败：{reason}'
+      // 以前从官网共享库装的技能
+      sharedBadge: '来自共享 · 第 {version} 版'
     },
     // 经验库：做事时踩过又绕过去的坑（见 ProfileExperience.vue）
     experience: {
