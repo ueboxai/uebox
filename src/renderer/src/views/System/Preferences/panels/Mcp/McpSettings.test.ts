@@ -298,6 +298,20 @@ describe('渐进披露', () => {
     expect(installClient).toHaveBeenCalledWith('claude-code')
   })
 
+  it('写入 Unreal Canvas：调主进程写扩展', async () => {
+    installClient.mockResolvedValue({ success: true, path: 'C:/AppData/uebox.unreal-box' })
+    const wrapper = await mountPanel()
+    await openDisclosure(wrapper, '连接配置')
+
+    const link = wrapper
+      .findAll('.row-actions .link')
+      .find((b) => b.text() === '写入 Unreal Canvas')!
+    await link.trigger('click')
+    await flushPromises()
+
+    expect(installClient).toHaveBeenCalledWith('unreal-canvas')
+  })
+
   it('复制配置是唯一的按钮，破坏性的重置降级成最右边的链接', async () => {
     const wrapper = await mountPanel()
     await openDisclosure(wrapper, '连接配置')
@@ -311,6 +325,7 @@ describe('渐进披露', () => {
       '写入 Claude Code',
       '写入 Codex',
       '写入虚幻编辑器',
+      '写入 Unreal Canvas',
       '只复制令牌',
       '重置令牌'
     ])

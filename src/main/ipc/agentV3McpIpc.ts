@@ -51,6 +51,16 @@ async function withHostSettings(status: McpServerHostStatus): Promise<
   }
 }
 
+/** 写过 Canvas 扩展的话按新端口、新令牌重写；失败只记日志，不挡这次设置 */
+async function refreshCanvasExtension(): Promise<void> {
+  try {
+    const { refreshBoxCanvasExtension } = await import('../unrealCanvas')
+    await refreshBoxCanvasExtension()
+  } catch (error) {
+    console.warn('[UnrealCanvas] 扩展更新失败:', (error as Error).message)
+  }
+}
+
 export function registerAgentV3McpIPC(): void {
   // ── MCP 管理 ──────────────────────────────────────────────────────────
   ipcMain.handle('agent-v3:manage-idle', async (_event, kind, action) => {
@@ -256,12 +266,16 @@ export function registerAgentV3McpIPC(): void {
    */
   ipcMain.handle(
     'agent-v3:mcp-server:install-client',
-    async (_event, client: McpClientId | 'unreal-editor') => {
+    async (_event, client: McpClientId | 'unreal-editor' | 'unreal-canvas') => {
       try {
         // 编辑器的 Agent 面板：写的是各个 5.9 工程的编辑器设置，`path` 回工程名，`failed` 回没写成的
         let path: string
         let failed: Array<{ project: string; error: string }> = []
-        if (client === 'unreal-editor') {
+        if (client === 'unreal-canvas') {
+          // Unreal Canvas 的模型来源：扩展写进 Canvas 的插件目录，`path` 回扩展所在的文件夹
+          const { installBoxCanvasExtension } = await import('../unrealCanvas')
+          path = await installBoxCanvasExtension()
+        } else if (client === 'unreal-editor') {
           const { installEditorPanelForConnected } = await import(
             '../agent-v3/capabilities/mcp/editorPanelInstall'
           )
@@ -296,6 +310,7 @@ export function registerAgentV3McpIPC(): void {
     async (_event, args: { port?: number; includeMutating?: boolean } = {}) => {
       const wasRunning = mcpServerStatus().running
       const status = await applyMcpServerConfig(args, () => mcpSessionSource)
+      if (args.port !== undefined) await refreshCanvasExtension()
       const success = !wasRunning || status.running
       return {
         success,
@@ -314,6 +329,8 @@ export function registerAgentV3McpIPC(): void {
   ipcMain.handle('agent-v3:mcp-server:rotate-token', async () => {
     const wasRunning = mcpServerStatus().running
     const settings = await rotateHostToken()
+    // 盒子自己写的 Canvas 扩展跟着换，外部客户端的配置才需要用户重新写
+    await refreshCanvasExtension()
     if (!wasRunning) return { success: true, status: await withHostSettings(mcpServerStatus()) }
 
     const status = await startMcpServer(mcpSessionSource, {

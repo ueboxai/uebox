@@ -372,6 +372,9 @@ First work out why the install failed from the output above. If you can run comm
       installedUnrealEditor:
         'Added to the Unreal Assistant settings of {path}. Restart the editor to use it.',
       installedUnrealEditorPartial: '{done} project(s) updated, {failed} failed: {error}',
+      installUnrealCanvas: 'Add to Unreal Canvas',
+      installedUnrealCanvas:
+        'Added to Unreal Canvas. Restart Canvas, then allow Unreal Box and approve its address in Settings ▸ Extensions.',
       installFailed: 'Could not write the config: {error}',
       copied: 'Copied',
       tokenMasked: 'Only the ends are shown; use “Copy token” for the full value',

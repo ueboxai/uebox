@@ -1271,3 +1271,42 @@ describe('McpServerHost 对话通道（/rc/）', () => {
     expect(upgraded).toEqual(['/rc/events'])
   }, 30_000)
 })
+
+describe('McpServerHost Unreal Canvas 通道（/canvas/）', () => {
+  const hosts: McpServerHost[] = []
+
+  afterEach(async () => {
+    await Promise.all(hosts.splice(0).map((h) => h.stop()))
+  })
+
+  it('带对的令牌才转给 Canvas 通道，没挂时回 404', async () => {
+    const bare = new McpServerHost()
+    hosts.push(bare)
+    const bareStatus = await startFetchable(bare, TOOLS, {})
+    const bareBase = bareStatus.url!.replace(/\/$/, '')
+    const missing = await fetch(`${bareBase}/canvas/v1/images`, {
+      headers: { Authorization: `Bearer ${bareStatus.token}` }
+    })
+    expect(missing.status).toBe(404)
+
+    const host = new McpServerHost()
+    hosts.push(host)
+    const seen: string[] = []
+    host.setCanvasChannel(async () => ({
+      handle: (req, res) => {
+        seen.push(req.url ?? '')
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end('{"ok":true}')
+      }
+    }))
+    const status = await startFetchable(host, TOOLS, {})
+    const base = status.url!.replace(/\/$/, '')
+
+    expect((await fetch(`${base}/canvas/v1/images`)).status).toBe(401)
+    const ok = await fetch(`${base}/canvas/v1/images`, {
+      headers: { Authorization: `Bearer ${status.token}` }
+    })
+    expect(ok.status).toBe(200)
+    expect(seen).toEqual(['/canvas/v1/images'])
+  }, 30_000)
+})

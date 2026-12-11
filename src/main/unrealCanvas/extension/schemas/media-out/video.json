@@ -1,0 +1,12 @@
+{
+  "kind": "media-out",
+  "id": "uebox.unreal-box.video-file",
+  "consumes": "box-video:uebox",
+  "produces": "video",
+  "auth": "none",
+  "transport": {
+    "kind": "url-and-fetch",
+    "download": { "headers": { "Authorization": "Bearer @@TOKEN@@" } }
+  },
+  "version": 1
+}

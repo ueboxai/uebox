@@ -1,0 +1,9 @@
+{
+  "kind": "media-out",
+  "id": "uebox.unreal-box.image-inline",
+  "consumes": "inline-base64:uebox",
+  "produces": "image",
+  "auth": "none",
+  "transport": { "kind": "inline-base64" },
+  "version": 1
+}

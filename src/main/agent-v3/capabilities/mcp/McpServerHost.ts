@@ -210,6 +210,16 @@ export interface McpSideChannel {
 /** `/rc/` 开头的路径交给对话通道 */
 const SIDE_CHANNEL_PREFIX = '/rc/'
 
+/**
+ * 和 MCP 共用端口的 Unreal Canvas 模型来源（`/canvas/`，见 `src/main/unrealCanvas/proxy.ts`）。
+ * 认证同上：回环 + 同一个令牌，令牌写在随盒子发的 Canvas 扩展里。
+ */
+export interface McpHttpChannel {
+  handle(req: IncomingMessage, res: ServerResponse): void
+}
+
+const CANVAS_CHANNEL_PREFIX = '/canvas/'
+
 function isLoopbackRequest(req: IncomingMessage): boolean {
   const remote = req.socket.remoteAddress ?? ''
   return remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1'
@@ -226,6 +236,24 @@ export class McpServerHost {
   ): void {
     this.sideChannelFactory = factory
     this.sideChannel = undefined
+  }
+
+  /** 第一次有人走 `/canvas/` 时才造：里面要加载生图、视频、3D 的整条链路 */
+  private canvasFactory?: () => Promise<McpHttpChannel>
+  private canvasChannel?: Promise<McpHttpChannel>
+
+  setCanvasChannel(factory: () => Promise<McpHttpChannel>): void {
+    this.canvasFactory = factory
+    this.canvasChannel = undefined
+  }
+
+  private openCanvasChannel(): Promise<McpHttpChannel> | undefined {
+    if (!this.canvasFactory) return undefined
+    this.canvasChannel ??= this.canvasFactory().catch((error: unknown) => {
+      this.canvasChannel = undefined
+      throw error
+    })
+    return this.canvasChannel
   }
 
   private openSideChannel(): Promise<McpSideChannel> | undefined {
@@ -365,6 +393,22 @@ export class McpServerHost {
     if (!this.isAuthorized(req)) {
       res.writeHead(401, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: 'unauthorized' }))
+      return
+    }
+
+    if ((req.url ?? '').startsWith(CANVAS_CHANNEL_PREFIX)) {
+      const channel = this.openCanvasChannel()
+      if (!channel) {
+        res.writeHead(404, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'notFound' }))
+        return
+      }
+      try {
+        ;(await channel).handle(req, res)
+      } catch (error) {
+        res.writeHead(503, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: (error as Error).message } }))
+      }
       return
     }
 

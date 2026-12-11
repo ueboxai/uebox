@@ -1,0 +1,51 @@
+{
+  "kind": "service",
+  "id": "uebox.unreal-box.mesh",
+  "label": "Unreal Box 3D",
+  "category": "mesh-generator",
+  "capabilities": ["txt2mesh", "img2mesh"],
+  "defaultCapability": "txt2mesh",
+  "capabilitySelector": {
+    "kind": "fieldPresence",
+    "rules": [{ "anyOf": ["image"], "use": "img2mesh" }]
+  },
+  "auth": "none",
+  "provider": "uebox.unreal-box.box",
+  "paramShape": { "supportsCount": false },
+  "pins": [
+    {
+      "id": "image",
+      "label": "Image",
+      "dataType": "image",
+      "semantic": "source_image",
+      "apiKey": "image",
+      "maxBytes": 10485760
+    }
+  ],
+  "mediaRequirements": { "image": "data-url" },
+  "outputMediaRequirements": { "mesh": "box-mesh:uebox" },
+  "transport": {
+    "kind": "rest-poll",
+    "submit": {
+      "url": "{{address.box}}/canvas/v1/meshes",
+      "method": "POST",
+      "headers": { "Content-Type": "application/json", "Authorization": "Bearer @@TOKEN@@" },
+      "body": {
+        "prompt": "{{params.prompt}}",
+        "image": { "$if": "{{inputs.image}}", "value": "{{inputs.image}}" }
+      }
+    },
+    "poll": {
+      "url": "{{address.box}}/canvas/v1/jobs/{{submit.id}}",
+      "method": "GET",
+      "headers": { "Authorization": "Bearer @@TOKEN@@" },
+      "intervalMs": 3000,
+      "timeoutMs": 1800000,
+      "terminalSuccess": "status == 'done'",
+      "terminalFailure": "status == 'failed'",
+      "failureMessageFrom": "error.message"
+    },
+    "outputs": { "mesh": "url" }
+  },
+  "version": 1
+}

@@ -380,6 +380,9 @@ export default {
       installUnrealEditor: '写入虚幻编辑器',
       installedUnrealEditor: '已写入 {path} 的 Unreal Assistant 设置，重启编辑器后生效',
       installedUnrealEditorPartial: '{done} 个项目已写入，{failed} 个失败：{error}',
+      installUnrealCanvas: '写入 Unreal Canvas',
+      installedUnrealCanvas:
+        '已写入 Unreal Canvas。重启 Canvas，在 Settings ▸ Extensions 里允许 Unreal Box 并批准它的地址后可用',
       installFailed: '写入失败：{error}',
       copied: '已复制',
       tokenMasked: '出于安全考虑仅显示首尾字符，完整令牌请点击「复制令牌」',

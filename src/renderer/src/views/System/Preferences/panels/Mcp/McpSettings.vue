@@ -1064,9 +1064,10 @@ async function toggleHost(): Promise<void> {
  * 明确二次确认：一按下去，所有已经配好这个服务的外部客户端立刻连不上，
  * 得挨个重新粘配置。用户想要的场景是「令牌泄露了」，不该手滑触发。
  */
-const installing = ref<'' | 'claude-code' | 'codex' | 'unreal-editor'>('')
+type InstallTarget = 'claude-code' | 'codex' | 'unreal-editor' | 'unreal-canvas'
+const installing = ref<'' | InstallTarget>('')
 
-async function installClient(client: 'claude-code' | 'codex' | 'unreal-editor'): Promise<void> {
+async function installClient(client: InstallTarget): Promise<void> {
   if (installing.value) return
   installing.value = client
   try {
@@ -1081,6 +1082,8 @@ async function installClient(client: 'claude-code' | 'codex' | 'unreal-editor'):
           error: result.failed.map((item) => `${item.project}：${item.error}`).join('；')
         })
       )
+    } else if (result.success && client === 'unreal-canvas') {
+      message.success(t('mcp.server.installedUnrealCanvas'))
     } else if (result.success && client === 'unreal-editor') {
       message.success(t('mcp.server.installedUnrealEditor', { path: result.path }))
     } else if (result.success) {
@@ -1921,6 +1924,13 @@ onMounted(load)
                   @click="installClient('unreal-editor')"
                 >
                   {{ t('mcp.server.installUnrealEditor') }}
+                </button>
+                <button
+                  class="link"
+                  :disabled="installing !== ''"
+                  @click="installClient('unreal-canvas')"
+                >
+                  {{ t('mcp.server.installUnrealCanvas') }}
                 </button>
                 <button class="link" @click="copy('token')">
                   {{ copied === 'token' ? t('mcp.server.copied') : t('mcp.server.copyToken') }}

@@ -1,0 +1,51 @@
+{
+  "kind": "service",
+  "id": "uebox.unreal-box.image",
+  "label": "Unreal Box Image",
+  "category": "image-generator",
+  "capabilities": ["txt2img", "img2img"],
+  "maxImageSlots": 4,
+  "auth": "none",
+  "provider": "uebox.unreal-box.box",
+  "paramShape": { "promptRequired": true },
+  "params": [
+    {
+      "type": "aspectRatio",
+      "key": "aspectRatio",
+      "options": ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
+      "default": "1:1"
+    },
+    {
+      "type": "resolution",
+      "key": "size",
+      "label": "Size",
+      "options": [
+        { "value": "1K", "label": "1K" },
+        { "value": "2K", "label": "2K" },
+        { "value": "4K", "label": "4K" }
+      ],
+      "default": "1K"
+    },
+    { "type": "seed", "key": "seed" }
+  ],
+  "mediaRequirements": { "image": "data-url" },
+  "outputMediaRequirements": { "image": "inline-base64:uebox" },
+  "transport": {
+    "kind": "rest-sync",
+    "timeoutMs": 600000,
+    "request": {
+      "url": "{{address.box}}/canvas/v1/images",
+      "method": "POST",
+      "headers": { "Content-Type": "application/json", "Authorization": "Bearer @@TOKEN@@" },
+      "body": {
+        "prompt": "{{params.prompt}}",
+        "aspectRatio": "{{params.aspectRatio}}",
+        "size": "{{params.size}}",
+        "seed": { "$if": "{{params.seed}}", "value": "{{params.seed}}" },
+        "images": { "$if": "{{inputs.image}}", "value": "{{inputs.image}}" }
+      }
+    },
+    "outputs": { "image": "data.0.b64_json" }
+  },
+  "version": 1
+}

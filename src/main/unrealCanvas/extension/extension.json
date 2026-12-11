@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 1,
+  "id": "uebox.unreal-box",
+  "name": "Unreal Box",
+  "version": "1.0.0",
+  "publisher": "Unreal Box",
+  "description": "Image, video and 3D models from Unreal Box. Unreal Box must be running.",
+  "unrealcanvas": ">=0.24.0",
+  "networking": {
+    "localAddresses": [{ "id": "box", "label": "Unreal Box", "default": "@@ADDRESS@@" }]
+  }
+}

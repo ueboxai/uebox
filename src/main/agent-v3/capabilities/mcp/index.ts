@@ -22,7 +22,12 @@ import type { McpServerConfig, McpServerStatus } from './types'
 
 export { McpClientManager } from './McpClientManager'
 export { McpServerHost, selectExposedTools } from './McpServerHost'
-export type { McpServerHostOptions, McpServerHostStatus, McpToolSource } from './McpServerHost'
+export type {
+  McpHttpChannel,
+  McpServerHostOptions,
+  McpServerHostStatus,
+  McpToolSource
+} from './McpServerHost'
 export {
   DEFAULT_HOST_PORT,
   mcpHostSettingsPath,
@@ -186,6 +191,13 @@ const serverHost = new McpServerHost()
 /** 对外服务的端口上再挂一条对话通道，见 `McpSideChannel` */
 export function setMcpSideChannel(factory: Parameters<McpServerHost['setSideChannel']>[0]): void {
   serverHost.setSideChannel(factory)
+}
+
+/** 对外服务的端口上再挂 Unreal Canvas 的模型来源，见 `src/main/unrealCanvas/proxy.ts` */
+export function setMcpCanvasChannel(
+  factory: Parameters<McpServerHost['setCanvasChannel']>[0]
+): void {
+  serverHost.setCanvasChannel(factory)
 }
 
 /**

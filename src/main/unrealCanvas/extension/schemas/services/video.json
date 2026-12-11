@@ -1,0 +1,67 @@
+{
+  "kind": "service",
+  "id": "uebox.unreal-box.video",
+  "label": "Unreal Box Video",
+  "category": "video-generator",
+  "capabilities": ["txt2video", "img2video"],
+  "defaultCapability": "txt2video",
+  "capabilitySelector": {
+    "kind": "fieldPresence",
+    "rules": [{ "anyOf": ["firstFrame"], "use": "img2video" }]
+  },
+  "auth": "none",
+  "provider": "uebox.unreal-box.box",
+  "durations": ["5", "10"],
+  "resolutions": ["720p", "1080p", "480p"],
+  "aspectRatios": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+  "params": [{ "type": "toggle", "key": "generateAudio", "label": "Generate Audio", "default": false }],
+  "pins": [
+    {
+      "id": "start_frame",
+      "label": "Start Frame",
+      "dataType": "image",
+      "semantic": "start_frame",
+      "apiKey": "firstFrame",
+      "maxBytes": 10485760
+    },
+    {
+      "id": "end_frame",
+      "label": "End Frame",
+      "dataType": "image",
+      "semantic": "end_frame",
+      "apiKey": "lastFrame",
+      "maxBytes": 10485760
+    }
+  ],
+  "mediaRequirements": { "firstFrame": "data-url", "lastFrame": "data-url" },
+  "outputMediaRequirements": { "video": "box-video:uebox" },
+  "transport": {
+    "kind": "rest-poll",
+    "submit": {
+      "url": "{{address.box}}/canvas/v1/videos",
+      "method": "POST",
+      "headers": { "Content-Type": "application/json", "Authorization": "Bearer @@TOKEN@@" },
+      "body": {
+        "prompt": "{{params.prompt}}",
+        "duration": "{{params.duration}}",
+        "resolution": "{{params.resolution}}",
+        "aspectRatio": "{{params.aspectRatio}}",
+        "generateAudio": "{{params.generateAudio}}",
+        "firstFrame": { "$if": "{{inputs.firstFrame}}", "value": "{{inputs.firstFrame}}" },
+        "lastFrame": { "$if": "{{inputs.lastFrame}}", "value": "{{inputs.lastFrame}}" }
+      }
+    },
+    "poll": {
+      "url": "{{address.box}}/canvas/v1/jobs/{{submit.id}}",
+      "method": "GET",
+      "headers": { "Authorization": "Bearer @@TOKEN@@" },
+      "intervalMs": 3000,
+      "timeoutMs": 1800000,
+      "terminalSuccess": "status == 'done'",
+      "terminalFailure": "status == 'failed'",
+      "failureMessageFrom": "error.message"
+    },
+    "outputs": { "video": "url" }
+  },
+  "version": 1
+}

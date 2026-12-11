@@ -1,0 +1,12 @@
+{
+  "kind": "media-out",
+  "id": "uebox.unreal-box.mesh-file",
+  "consumes": "box-mesh:uebox",
+  "produces": "mesh",
+  "auth": "none",
+  "transport": {
+    "kind": "url-and-fetch",
+    "download": { "headers": { "Authorization": "Bearer @@TOKEN@@" } }
+  },
+  "version": 1
+}
