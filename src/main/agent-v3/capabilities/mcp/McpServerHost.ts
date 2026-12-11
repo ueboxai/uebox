@@ -30,6 +30,7 @@ import {
   type ServerResponse
 } from 'http'
 import { randomBytes, randomUUID } from 'crypto'
+import type { Duplex } from 'stream'
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -194,7 +195,50 @@ export interface McpServerHostStatus {
   error?: string
 }
 
+/**
+ * 和 MCP 共用端口的对话通道（`/rc/` 下的 Rebox 协议）。
+ *
+ * 编辑器里的 Agent 面板经 `uebox acp` 走它：要的是一条完整的盒子对话（流式正文、审批、
+ * 反问、停止），MCP 只给得了工具。挂在这里而不是另开端口，是因为 CLI 已经认得这个
+ * 端口和令牌，用户不用再配对、不用多记一个地址。认证照旧：回环 + 同一个令牌。
+ */
+export interface McpSideChannel {
+  handle(req: IncomingMessage, res: ServerResponse): void
+  upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void
+}
+
+/** `/rc/` 开头的路径交给对话通道 */
+const SIDE_CHANNEL_PREFIX = '/rc/'
+
+function isLoopbackRequest(req: IncomingMessage): boolean {
+  const remote = req.socket.remoteAddress ?? ''
+  return remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1'
+}
+
 export class McpServerHost {
+  /** 第一次有人走 `/rc/` 时才造：里面要加载 express，而多数用户从不用它 */
+  private sideChannelFactory?: (isHostToken: (token: string) => boolean) => Promise<McpSideChannel>
+  private sideChannel?: Promise<McpSideChannel>
+
+  /** `isHostToken`：对话通道拿它验令牌，和 MCP 认的是同一个 */
+  setSideChannel(
+    factory: (isHostToken: (token: string) => boolean) => Promise<McpSideChannel>
+  ): void {
+    this.sideChannelFactory = factory
+    this.sideChannel = undefined
+  }
+
+  private openSideChannel(): Promise<McpSideChannel> | undefined {
+    if (!this.sideChannelFactory) return undefined
+    const isHostToken = (token: string): boolean => Boolean(this.token) && token === this.token
+    this.sideChannel ??= this.sideChannelFactory(isHostToken).catch((error: unknown) => {
+      // 造失败不缓存，下一次请求再试
+      this.sideChannel = undefined
+      throw error
+    })
+    return this.sideChannel
+  }
+
   private http?: HttpServer
   private token?: string
   private port?: number
@@ -237,6 +281,18 @@ export class McpServerHost {
 
     this.http = createServer((req, res) => {
       void this.route(req, res)
+    })
+    // WebSocket 只给对话通道的实时事件用；认证在连上后的第一条消息里（令牌同上）
+    this.http.on('upgrade', (req, socket, head) => {
+      const channel = isLoopbackRequest(req) ? this.openSideChannel() : undefined
+      if (!channel || !(req.url ?? '').startsWith(SIDE_CHANNEL_PREFIX)) {
+        socket.destroy()
+        return
+      }
+      channel.then(
+        (side) => side.upgrade(req, socket, head),
+        () => socket.destroy()
+      )
     })
 
     const wanted = options.port ?? 0
@@ -309,6 +365,22 @@ export class McpServerHost {
     if (!this.isAuthorized(req)) {
       res.writeHead(401, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: 'unauthorized' }))
+      return
+    }
+
+    if ((req.url ?? '').startsWith(SIDE_CHANNEL_PREFIX)) {
+      const channel = this.openSideChannel()
+      if (!channel) {
+        res.writeHead(404, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'notFound' }))
+        return
+      }
+      try {
+        ;(await channel).handle(req, res)
+      } catch (error) {
+        res.writeHead(503, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'unavailable', message: (error as Error).message }))
+      }
       return
     }
 

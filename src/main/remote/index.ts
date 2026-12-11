@@ -176,6 +176,10 @@ function sendCommand(command: RemoteCommand): Promise<RemoteCommandResult> {
   })
 }
 
+/** 本机编辑器的对话通道（localLink）和手机走同一条代办路径 */
+export const remoteSendCommand = sendCommand
+export const remoteRenderImage = renderImage
+
 async function secret(id: string): Promise<string> {
   const { resolveApiKey } = await import('../ai/credentials')
   return resolveApiKey({ kind: 'literal', id }).catch(() => '')

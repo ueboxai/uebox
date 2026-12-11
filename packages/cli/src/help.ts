@@ -38,6 +38,7 @@ const ZH = `虚幻盒子 CLI —— 从终端调用虚幻引擎能力
 命令：
   ask "<要做的事>"          把一件事交给盒子的 Agent 做完，拿回结论
   doctor                    逐层体检：连接、接口契约、工具范围、工程注册
+  acp                       给虚幻编辑器的 Agent 面板当 Agent（ACP，stdio）
   projects list             列出已注册且在线的 UE 工程
   tools list                列出能调用的工具（加 --allow-write 连写工具一起列）
   tools show <name>         某个工具的完整描述和参数定义
@@ -120,12 +121,12 @@ const EN = `Unreal Box CLI — drive Unreal Engine from your terminal
 
 Usage:
   uebox <command> [options]
-
   Works while Unreal Box is running; run uebox doctor when it can't connect.
 
 Commands:
   ask "<task>"              Hand a task to the box's own agent, get the result
   doctor                    Layered check: connection, contract, scope, projects
+  acp                       Serve the Unreal Editor agent panel (ACP over stdio)
   projects list             List registered, online UE projects
   tools list                List callable tools (--allow-write adds writers)
   tools show <name>         Full description and input schema for one tool

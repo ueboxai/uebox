@@ -368,6 +368,10 @@ First work out why the install failed from the output above. If you can run comm
       installCodex: 'Add to Codex',
       installedClaudeCode: 'Added to Claude Code config ({path}). Restart Claude Code to use it.',
       installedCodex: 'Added to Codex config ({path}). Restart Codex to use it.',
+      installUnrealEditor: 'Add to Unreal Editor',
+      installedUnrealEditor:
+        'Added to the Unreal Assistant settings of {path}. Restart the editor to use it.',
+      installedUnrealEditorPartial: '{done} project(s) updated, {failed} failed: {error}',
       installFailed: 'Could not write the config: {error}',
       copied: 'Copied',
       tokenMasked: 'Only the ends are shown; use “Copy token” for the full value',

@@ -9,7 +9,8 @@
 
 import { writeSync } from 'node:fs'
 
-import { run } from './cli.js'
+import { run, VERSION } from './cli.js'
+import { runAcp } from './commands/acp.js'
 import { abortInFlight, isSettled } from './interrupt.js'
 
 /**
@@ -56,6 +57,17 @@ let cancelSent = false
 const CANCEL_GRACE_MS = 1_000
 
 async function main(): Promise<void> {
+  // `acp` 是长驻的协议进程：stdout 归协议，不走信封，也不接管 Ctrl+C（编辑器关掉标准输入就退）
+  const argv = process.argv.slice(2)
+  if (argv[0] === 'acp') {
+    const configAt = argv.indexOf('--config')
+    await runAcp({
+      version: VERSION,
+      ...(configAt >= 0 && argv[configAt + 1] ? { configPath: argv[configAt + 1] } : {})
+    })
+    return
+  }
+
   process.on('SIGINT', onInterrupt)
   process.on('SIGTERM', onInterrupt)
 

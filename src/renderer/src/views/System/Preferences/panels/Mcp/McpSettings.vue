@@ -1064,15 +1064,26 @@ async function toggleHost(): Promise<void> {
  * 明确二次确认：一按下去，所有已经配好这个服务的外部客户端立刻连不上，
  * 得挨个重新粘配置。用户想要的场景是「令牌泄露了」，不该手滑触发。
  */
-const installing = ref<'' | 'claude-code' | 'codex'>('')
+const installing = ref<'' | 'claude-code' | 'codex' | 'unreal-editor'>('')
 
-async function installClient(client: 'claude-code' | 'codex'): Promise<void> {
+async function installClient(client: 'claude-code' | 'codex' | 'unreal-editor'): Promise<void> {
   if (installing.value) return
   installing.value = client
   try {
     const result = await mcpServerAPI.installClient(client)
     if (result.status) applyHost(result.status)
-    if (result.success) {
+    if (result.success && result.failed?.length) {
+      // 有的工程没写成：第一句就说清几成几败，不先报成功
+      message.warning(
+        t('mcp.server.installedUnrealEditorPartial', {
+          done: (result.path ?? '').split('、').filter(Boolean).length,
+          failed: result.failed.length,
+          error: result.failed.map((item) => `${item.project}：${item.error}`).join('；')
+        })
+      )
+    } else if (result.success && client === 'unreal-editor') {
+      message.success(t('mcp.server.installedUnrealEditor', { path: result.path }))
+    } else if (result.success) {
       message.success(
         t(client === 'codex' ? 'mcp.server.installedCodex' : 'mcp.server.installedClaudeCode', {
           path: result.path
@@ -1903,6 +1914,13 @@ onMounted(load)
                 </button>
                 <button class="link" :disabled="installing !== ''" @click="installClient('codex')">
                   {{ t('mcp.server.installCodex') }}
+                </button>
+                <button
+                  class="link"
+                  :disabled="installing !== ''"
+                  @click="installClient('unreal-editor')"
+                >
+                  {{ t('mcp.server.installUnrealEditor') }}
                 </button>
                 <button class="link" @click="copy('token')">
                   {{ copied === 'token' ? t('mcp.server.copied') : t('mcp.server.copyToken') }}

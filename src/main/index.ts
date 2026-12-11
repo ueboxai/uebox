@@ -706,7 +706,13 @@ appReady?.then(async () => {
     // 是长期配置；要求用户每次开机再进设置点一次「开启」，那份配置就等于废的。
     // 动态 import 是为了不把整棵工具树拉进启动路径的静态依赖图。
     void (async () => {
-      const { autoStartMcpServer, mcpSessionSource } = await import('./agent-v3/capabilities/mcp')
+      const { autoStartMcpServer, mcpSessionSource, setMcpSideChannel } = await import(
+        './agent-v3/capabilities/mcp'
+      )
+      // 编辑器里的 Agent 面板（`uebox acp`）经这个端口开盒子对话，见 remote/localLink
+      setMcpSideChannel(async (isHostToken) =>
+        (await import('./remote/localLink')).attachLocalLink(isHostToken)
+      )
       await autoStartMcpServer(() => mcpSessionSource)
     })().catch((e) => logger.warn('[MCP-Server] 自动启动失败:', e))
 

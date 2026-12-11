@@ -100,8 +100,17 @@ function restricted(req: IncomingMessage): boolean {
   return req.headers['x-rebox-route'] === 'relay' && req.headers['x-rebox-tier'] !== 'plan'
 }
 
+/** 服务只用到认证的这两样。本机编辑器那条通道认的是盒子对外服务的令牌，不走设备配对 */
+export type RemoteAuthPort = Pick<RemoteAuth, 'verify' | 'pair'>
+
+/** 挂在别的 HTTP 服务上时用的两个入口，见 [RemoteServer.attach] */
+export interface AttachedRemote {
+  handle(req: IncomingMessage, res: import('node:http').ServerResponse): void
+  upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void
+}
+
 export interface RemoteServerDeps {
-  auth: RemoteAuth
+  auth: RemoteAuthPort
   product: RemoteProduct
   userData: string
   sendCommand(command: RemoteCommand): Promise<RemoteCommandResult>
@@ -277,6 +286,31 @@ export class RemoteServer {
     return address && typeof address === 'object' ? address.port : this.port
   }
 
+  /**
+   * 不自己听端口，把路由交给已有的 HTTP 服务（盒子对外的 MCP 服务）。
+   * 本机编辑器里的 Agent 面板经 `uebox acp` 走这条，和 MCP 共用一个端口和令牌。
+   */
+  attach(): AttachedRemote {
+    const app = this.createApp()
+    if (!this.wss) {
+      this.wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
+      this.begin()
+    }
+    return {
+      handle: (req, res) => app(req as Request, res as Response),
+      upgrade: (req, socket, head) => this.handleUpgrade(req, socket, head)
+    }
+  }
+
+  /** 心跳和事件订阅，start 和 attach 共用 */
+  private begin(): void {
+    this.pingTimer = setInterval(() => this.pingClients(), this.deps.pingMs ?? WS_PING_MS)
+    this.pingTimer.unref()
+    this.unobserve = this.deps.observe((signal) => {
+      this.signalQueue = this.signalQueue.then(() => this.onSignal(signal)).catch(() => undefined)
+    })
+  }
+
   async start(port: number, host = '0.0.0.0'): Promise<void> {
     if (this.server) return
     const app = this.createApp()
@@ -292,11 +326,7 @@ export class RemoteServer {
       // 开不成就让中转照旧走上面那个端口，功能不受影响
       console.warn('[Remote] 中转专用端口没开成:', (error as Error).message)
     }
-    this.pingTimer = setInterval(() => this.pingClients(), this.deps.pingMs ?? WS_PING_MS)
-    this.pingTimer.unref()
-    this.unobserve = this.deps.observe((signal) => {
-      this.signalQueue = this.signalQueue.then(() => this.onSignal(signal)).catch(() => undefined)
-    })
+    this.begin()
   }
 
   async stop(): Promise<void> {

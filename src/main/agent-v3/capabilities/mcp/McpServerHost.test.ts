@@ -1203,3 +1203,71 @@ describe('McpServerHost 进度', () => {
     expect(JSON.stringify(result.content)).toContain('完成')
   }, 30_000)
 })
+
+describe('McpServerHost 对话通道（/rc/）', () => {
+  const hosts: McpServerHost[] = []
+
+  afterEach(async () => {
+    await Promise.all(hosts.splice(0).map((h) => h.stop()))
+  })
+
+  async function startWith(
+    setup?: (host: McpServerHost) => void
+  ): Promise<{ base: string; token: string }> {
+    const host = new McpServerHost()
+    hosts.push(host)
+    setup?.(host)
+    const status = await startFetchable(host, TOOLS, {})
+    return { base: status.url!.replace(/\/$/, ''), token: status.token! }
+  }
+
+  it('没挂对话通道时 /rc/ 回 404', async () => {
+    const { base, token } = await startWith()
+    const response = await fetch(`${base}/rc/me`, { headers: { Authorization: `Bearer ${token}` } })
+    expect(response.status).toBe(404)
+  }, 30_000)
+
+  it('带对的令牌才转给对话通道，通道拿到的验令牌函数认同一个令牌', async () => {
+    let check: ((token: string) => boolean) | undefined
+    const { base, token } = await startWith((host) =>
+      host.setSideChannel(async (isHostToken) => {
+        check = isHostToken
+        return {
+          handle: (_req, res) => {
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end('{"ok":true}')
+          },
+          upgrade: (_req, socket) => socket.destroy()
+        }
+      })
+    )
+
+    expect((await fetch(`${base}/rc/me`)).status).toBe(401)
+    const ok = await fetch(`${base}/rc/me`, { headers: { Authorization: `Bearer ${token}` } })
+    expect(ok.status).toBe(200)
+    expect(check?.(token)).toBe(true)
+    expect(check?.('wrong')).toBe(false)
+  }, 30_000)
+
+  it('WebSocket 只有 /rc/ 下的才交给对话通道', async () => {
+    const upgraded: string[] = []
+    const { base } = await startWith((host) =>
+      host.setSideChannel(async () => ({
+        handle: () => undefined,
+        upgrade: (req, socket) => {
+          upgraded.push(req.url ?? '')
+          socket.destroy()
+        }
+      }))
+    )
+    const tryOpen = (path: string): Promise<void> =>
+      new Promise((resolve) => {
+        const ws = new WebSocket(`${base.replace(/^http/, 'ws')}${path}`)
+        ws.addEventListener('error', () => resolve())
+        ws.addEventListener('close', () => resolve())
+      })
+    await tryOpen('/other')
+    await tryOpen('/rc/events')
+    expect(upgraded).toEqual(['/rc/events'])
+  }, 30_000)
+})

@@ -377,7 +377,7 @@ export const mcpServerAPI = {
    * 写进外部客户端的配置。回 `{ success, path?, error? }` 不抛：
    * 用户点一下就发一次，失败原因（配置文件解析不了）要原样显示给他。
    */
-  installClient(client: 'claude-code' | 'codex') {
+  installClient(client: 'claude-code' | 'codex' | 'unreal-editor') {
     return window.api.agentV3.mcpServer.installClient(client)
   },
   /** 保存配置；运行中变更会自动重启，失败时抛出具体原因给界面 */

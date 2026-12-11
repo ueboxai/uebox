@@ -3958,10 +3958,13 @@ declare global {
         status: () => Promise<McpServerHostView>
         /** 换新令牌，旧的客户端配置随即失效 */
         rotateToken: () => Promise<{ success: boolean; status: McpServerHostView }>
-        /** 写进 Claude Code / Codex 的用户级配置，服务没开就一起开 */
-        installClient: (client: 'claude-code' | 'codex') => Promise<{
+        /** 写进 Claude Code / Codex 的用户级配置，或各个 5.9 工程的编辑器 Agent 面板设置；服务没开就一起开 */
+        installClient: (client: 'claude-code' | 'codex' | 'unreal-editor') => Promise<{
           success: boolean
+          /** 写到了哪：配置文件路径；编辑器面板是写好的工程名 */
           path?: string
+          /** 编辑器面板：没写成的工程 */
+          failed?: Array<{ project: string; error: string }>
           error?: string
           status?: McpServerHostView
         }>

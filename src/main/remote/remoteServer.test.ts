@@ -999,3 +999,64 @@ describe('RemoteServer', () => {
     expect((await get('/rc/chats/chat1/changes/4.c9', token)).status).toBe(404)
   })
 })
+
+describe('RemoteServer.attach（挂在别的 HTTP 服务上）', () => {
+  it('不听端口，路由和推送照常；认证交给传进来的 auth', async () => {
+    const { createServer } = await import('node:http')
+    let emitAttached: (signal: AgentRunSignal) => void = () => undefined
+    const attachedServer = new RemoteServer({
+      auth: {
+        verify: async (token) =>
+          token === 'host-token'
+            ? {
+                id: 'local-editor',
+                name: 'Unreal Editor',
+                scope: 'operate',
+                createdAt: 0,
+                lastSeenAt: 0
+              }
+            : null,
+        pair: async () => null
+      },
+      product: { id: 'uebox', name: 'UEBox' },
+      userData: dir,
+      sendCommand,
+      observe: (listener) => {
+        emitAttached = listener
+        return () => undefined
+      }
+    })
+    const attached = attachedServer.attach()
+    expect(attachedServer.port).toBeNull()
+
+    const http = createServer((req, res) => attached.handle(req, res))
+    http.on('upgrade', (req, socket, head) => attached.upgrade(req, socket, head))
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', () => resolve()))
+    const port = (http.address() as { port: number }).port
+    try {
+      const me = await fetch(`http://127.0.0.1:${port}/rc/me`, {
+        headers: { Authorization: 'Bearer host-token' }
+      })
+      expect(await me.json()).toEqual({ name: 'Unreal Editor', scope: 'operate' })
+      const denied = await fetch(`http://127.0.0.1:${port}/rc/me`, {
+        headers: { Authorization: 'Bearer nope' }
+      })
+      expect(denied.status).toBe(401)
+
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/rc/events`)
+      const received: Array<Record<string, unknown>> = []
+      ws.on('message', (raw) => received.push(JSON.parse(String(raw))))
+      await new Promise<void>((resolve) => ws.on('open', () => resolve()))
+      ws.send(JSON.stringify({ type: 'auth', token: 'host-token' }))
+      await vi.waitFor(() => expect(received[0]).toMatchObject({ type: 'ready', scope: 'operate' }))
+      emitAttached({ type: 'text', sessionId: 'agent-1', text: '你好' })
+      await vi.waitFor(() =>
+        expect(received[1]).toMatchObject({ type: 'text', chatId: 'chat1', text: '你好' })
+      )
+      ws.close()
+    } finally {
+      await attachedServer.stop()
+      await new Promise<void>((resolve) => http.close(() => resolve()))
+    }
+  })
+})

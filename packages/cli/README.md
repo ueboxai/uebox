@@ -93,6 +93,18 @@ uebox ask "把所有点光源的强度调低一半" --allow-write --json
 
 `uebox tools call task` 会被拒绝：直接调不带上面的范围限制。
 
+## acp
+
+给虚幻编辑器 5.9 的 Agent 面板（Unreal Assistant）当 Agent，走 Agent Client Protocol（stdio）。
+面板里的每次对话都是盒子里的一条对话：用盒子配好的模型、审批档位和技能，盒子的对话列表里也看得到。
+
+盒子设置 → MCP → 对外暴露虚幻引擎能力 →「写入虚幻编辑器」，会给每个连着的 5.9 工程写好设置，
+重启编辑器后在 窗口 → 虚幻助手 里使用。手动配置：Editor Preferences → Unreal Assistant →
+External Agent，打开开关，Agent 选 Custom，程序填 `uebox.cmd` 的完整路径，参数填 `acp`。
+
+面板上的会话模式就是盒子的审批档位（只读、请求批准、自动批准、完全访问权限）。
+需要审批的操作和 Agent 的提问在面板里以授权请求出现。
+
 ## tools
 
 ```bash

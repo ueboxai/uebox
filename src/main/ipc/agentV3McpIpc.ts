@@ -254,16 +254,36 @@ export function registerAgentV3McpIPC(): void {
    * 把对外 MCP 写进 Claude Code / Codex 的用户级配置。服务没开就顺手开起来 ——
    * 写好了配置、服务却没跑，用户在客户端里看到的只是一条「连接失败」。
    */
-  ipcMain.handle('agent-v3:mcp-server:install-client', async (_event, client: McpClientId) => {
-    try {
-      const { path } = await installMcpClient(client)
-      let status = mcpServerStatus()
-      if (!status.running) status = await startMcpServer(mcpSessionSource, {})
-      return { success: true, path, status: await withHostSettings(status) }
-    } catch (error) {
-      return { success: false, error: (error as Error).message }
+  ipcMain.handle(
+    'agent-v3:mcp-server:install-client',
+    async (_event, client: McpClientId | 'unreal-editor') => {
+      try {
+        // 编辑器的 Agent 面板：写的是各个 5.9 工程的编辑器设置，`path` 回工程名，`failed` 回没写成的
+        let path: string
+        let failed: Array<{ project: string; error: string }> = []
+        if (client === 'unreal-editor') {
+          const { installEditorPanelForConnected } = await import(
+            '../agent-v3/capabilities/mcp/editorPanelInstall'
+          )
+          const result = await installEditorPanelForConnected()
+          path = result.done.join('、')
+          failed = result.failed
+        } else {
+          path = (await installMcpClient(client)).path
+        }
+        let status = mcpServerStatus()
+        if (!status.running) status = await startMcpServer(mcpSessionSource, {})
+        return {
+          success: true,
+          path,
+          ...(failed.length > 0 ? { failed } : {}),
+          status: await withHostSettings(status)
+        }
+      } catch (error) {
+        return { success: false, error: (error as Error).message }
+      }
     }
-  })
+  )
 
   /**
    * 保存端口 / 暴露范围。运行中有变化时自动重启服务，让新权限立即生效。

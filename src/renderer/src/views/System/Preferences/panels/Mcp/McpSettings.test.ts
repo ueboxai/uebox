@@ -307,7 +307,13 @@ describe('渐进披露', () => {
     expect(actions.find('.app-button').text()).toBe('复制配置')
 
     const links = actions.findAll('.link').map((b) => b.text())
-    expect(links).toEqual(['写入 Claude Code', '写入 Codex', '只复制令牌', '重置令牌'])
+    expect(links).toEqual([
+      '写入 Claude Code',
+      '写入 Codex',
+      '写入虚幻编辑器',
+      '只复制令牌',
+      '重置令牌'
+    ])
     expect(actions.find('.link.danger').text()).toBe('重置令牌')
   })
 

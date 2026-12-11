@@ -183,6 +183,11 @@ export async function withoutDisabledTools(tools: ToolList): Promise<ToolList> {
 
 const serverHost = new McpServerHost()
 
+/** 对外服务的端口上再挂一条对话通道，见 `McpSideChannel` */
+export function setMcpSideChannel(factory: Parameters<McpServerHost['setSideChannel']>[0]): void {
+  serverHost.setSideChannel(factory)
+}
+
 /**
  * 起服务，并把这次的选择记下来。
  *
