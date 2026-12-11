@@ -102,11 +102,43 @@ async function readUproject(uprojectPath: string): Promise<UprojectData> {
   return readUeJsonFile<UprojectData>(uprojectPath)
 }
 
-/** `.uproject` 里还缺哪几条必需插件（没写、或者写了但 Enabled 不是 true） */
-export function missingPluginsIn(data: UprojectData): string[] {
+/**
+ * `.uproject` 里还缺哪几条必需插件。
+ *
+ * 5.8：两个插件默认关，没写、或者写了但 Enabled 不是 true 都算缺。
+ * 5.9 起两个插件都是 `EnabledByDefault`，`.uproject` 里通常一条都没有 ——
+ * 只有用户明确写了 `Enabled: false` 才算缺。按 5.8 的规矩判，编辑器没开时
+ * 每个 5.9 项目都会被说成「缺插件」，一键还会写两条多余的条目、叫用户重启。
+ */
+export function missingPluginsIn(data: UprojectData, engineVersion = '5.8'): string[] {
   const entries = Array.isArray(data.Plugins) ? data.Plugins : []
+  if (pluginsEnabledByDefault(engineVersion)) {
+    return REQUIRED_UPROJECT_PLUGINS.filter((name) =>
+      entries.some((p) => p.Name === name && p.Enabled === false)
+    )
+  }
   return REQUIRED_UPROJECT_PLUGINS.filter(
     (name) => !entries.some((p) => p.Name === name && p.Enabled === true)
+  )
+}
+
+/** 5.9 起两个必需插件默认启用，和设置段搬家是同一版 */
+function pluginsEnabledByDefault(engineVersion: string): boolean {
+  return usesRelocatedMcpSettings(engineVersion)
+}
+
+/**
+ * 编辑器进程里是不是已经加载了两个必需插件。
+ *
+ * `project.enabledPlugins` 是插件按 `.uproject` 上报的已启用条目，只认写出来的那些。
+ * 5.9 起没写的插件按默认启用加载，所以「没写」也算加载了。
+ */
+function requiredPluginsLoaded(project: DiscoverableProject, data: UprojectData | null): boolean {
+  const entries = data && Array.isArray(data.Plugins) ? data.Plugins : []
+  return REQUIRED_UPROJECT_PLUGINS.every(
+    (name) =>
+      project.enabledPlugins.includes(name) ||
+      (pluginsEnabledByDefault(project.engineVersion) && !entries.some((p) => p.Name === name))
   )
 }
 
@@ -206,8 +238,10 @@ export async function inspectEpicMcpSetup(
   }
 
   let missingPlugins: string[] = [...REQUIRED_UPROJECT_PLUGINS]
+  let uproject: UprojectData | null = null
   try {
-    missingPlugins = missingPluginsIn(await readUproject(uprojectPath))
+    uproject = await readUproject(uprojectPath)
+    missingPlugins = missingPluginsIn(uproject, project.engineVersion)
   } catch {
     // 读不出 .uproject 就按「全缺」处理：一键会重新写一份正确的条目
   }
@@ -234,7 +268,7 @@ export async function inspectEpicMcpSetup(
   // 插件写在 .uproject 里了，但当前跑着的编辑器进程是不是加载了它，
   // 我们从外面看不出来。用「项目上报的已启用插件」当判据 ——
   // 那份列表是编辑器启动时读的，最接近「进程里到底有没有」。
-  const loaded = REQUIRED_UPROJECT_PLUGINS.every((name) => project.enabledPlugins.includes(name))
+  const loaded = requiredPluginsLoaded(project, uproject)
   return {
     state: loaded ? 'needs-start' : 'needs-restart',
     missingPlugins,
@@ -275,9 +309,11 @@ export async function applyEpicMcpSetup(
   }
 
   let addedPlugins: string[] = []
+  let uproject: UprojectData | null = null
   try {
     const data = await readUproject(uprojectPath)
-    addedPlugins = missingPluginsIn(data)
+    uproject = data
+    addedPlugins = missingPluginsIn(data, project.engineVersion)
 
     if (addedPlugins.length > 0) {
       if (!Array.isArray(data.Plugins)) data.Plugins = []
@@ -321,7 +357,7 @@ export async function applyEpicMcpSetup(
     console.warn('[AgentV3][MCP] 写入自动启动配置失败:', (error as Error).message)
   }
 
-  const loaded = REQUIRED_UPROJECT_PLUGINS.every((name) => project.enabledPlugins.includes(name))
+  const loaded = requiredPluginsLoaded(project, uproject)
   return {
     success: true,
     // 只要这次动过 .uproject，当前编辑器进程里就一定没加载这些模块 —— UE 不能热加载

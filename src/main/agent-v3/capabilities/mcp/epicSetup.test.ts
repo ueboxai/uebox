@@ -243,6 +243,30 @@ describe('applyEpicMcpSetup / inspectEpicMcpSetup', () => {
     expect(result.needsRestart).toBe(false)
   })
 
+  it('5.9 一键不往 .uproject 写默认就启用的插件，也不要求重启', async () => {
+    const result = await applyEpicMcpSetup(project({ engineVersion: '5.9.0' }), uprojectPath)
+
+    expect(result.success).toBe(true)
+    expect(result.addedPlugins).toEqual([])
+    expect(result.needsRestart).toBe(false)
+    const data = JSON.parse(await fs.readFile(uprojectPath, 'utf8'))
+    expect(data.Plugins).toEqual([])
+  })
+
+  it('5.9 一键把明确关掉的插件改回启用，并要求重启', async () => {
+    await fs.writeFile(
+      uprojectPath,
+      JSON.stringify({ Plugins: [{ Name: 'AllToolsets', Enabled: false }] }),
+      'utf8'
+    )
+    const result = await applyEpicMcpSetup(project({ engineVersion: '5.9.0' }), uprojectPath)
+
+    expect(result.addedPlugins).toEqual(['AllToolsets'])
+    expect(result.needsRestart).toBe(true)
+    const data = JSON.parse(await fs.readFile(uprojectPath, 'utf8'))
+    expect(data.Plugins).toEqual([{ Name: 'AllToolsets', Enabled: true }])
+  })
+
   it('.uproject 读不出来时报错，不静默成功', async () => {
     await fs.writeFile(uprojectPath, '{ 这不是 JSON', 'utf8')
     const result = await applyEpicMcpSetup(project(), uprojectPath)
@@ -284,6 +308,29 @@ describe('applyEpicMcpSetup / inspectEpicMcpSetup', () => {
       const loaded = project({ enabledPlugins: [...REQUIRED_UPROJECT_PLUGINS] })
       const status = await inspectEpicMcpSetup(loaded, uprojectPath, false)
       expect(status.state).toBe('needs-start')
+    })
+
+    it('5.9 项目 .uproject 没写这两个插件 → 默认启用，不算缺、也不要求重启', async () => {
+      // 编辑器没开、服务探不到时最容易误判：5.9 的插件是 EnabledByDefault
+      const p59 = project({ engineVersion: '5.9.0' })
+      const status = await inspectEpicMcpSetup(p59, uprojectPath, false)
+      expect(status.missingPlugins).toEqual([])
+      expect(status.state).toBe('needs-start')
+    })
+
+    it('5.9 项目明确关掉了插件 → needs-plugins，只列关掉的那条', async () => {
+      await fs.writeFile(
+        uprojectPath,
+        JSON.stringify({ Plugins: [{ Name: 'ModelContextProtocol', Enabled: false }] }),
+        'utf8'
+      )
+      const status = await inspectEpicMcpSetup(
+        project({ engineVersion: '5.9.0' }),
+        uprojectPath,
+        false
+      )
+      expect(status.state).toBe('needs-plugins')
+      expect(status.missingPlugins).toEqual(['ModelContextProtocol'])
     })
 
     it('带上服务地址供界面显示', async () => {
