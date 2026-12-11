@@ -224,7 +224,11 @@ export function createCanvasProxy(deps: CanvasProxyDeps): CanvasProxy {
         const body = status(jobPath[1], req)
         if (body) send(res, 200, body)
         // 盒子重启过：任务跟着进程没了，Canvas 按失败收场，不要一直等
-        else send(res, 200, { status: 'failed', error: { message: '虚幻盒子重启过，这个任务已经找不到了。' } })
+        else
+          send(res, 200, {
+            status: 'failed',
+            error: { message: '虚幻盒子重启过，这个任务已经找不到了。' }
+          })
         return
       }
       send(res, 404, { error: { message: `没有这个接口：${req.method} ${path}` } })
@@ -233,7 +237,9 @@ export function createCanvasProxy(deps: CanvasProxyDeps): CanvasProxy {
         res.destroy(error as Error)
         return
       }
-      send(res, error instanceof BadRequest ? 400 : 502, { error: { message: errorMessage(error) } })
+      send(res, error instanceof BadRequest ? 400 : 502, {
+        error: { message: errorMessage(error) }
+      })
     }
   }
 

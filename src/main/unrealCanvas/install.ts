@@ -12,7 +12,11 @@
 import { promises as fs } from 'fs'
 import { join } from 'path'
 
-import { CANVAS_EXTENSION_ID, canvasExtensionFiles, type CanvasExtensionTarget } from './extensionFiles'
+import {
+  CANVAS_EXTENSION_ID,
+  canvasExtensionFiles,
+  type CanvasExtensionTarget
+} from './extensionFiles'
 
 export interface CanvasInstallDeps {
   /** 系统的应用数据目录（Windows 上是 `%APPDATA%`） */

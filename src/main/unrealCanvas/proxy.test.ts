@@ -104,9 +104,11 @@ describe('Canvas 代理：视频与 3D（轮询）', () => {
           finish = resolve
         })
     )
-    const remote = vi.fn().mockResolvedValue(
-      new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'video/mp4' } })
-    )
+    const remote = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'video/mp4' } })
+      )
     const base = await serve({ generateVideo, fetch: remote } as Partial<CanvasProxyDeps>)
 
     const submit = await post(base, '/canvas/v1/videos', {
