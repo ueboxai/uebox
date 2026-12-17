@@ -69,6 +69,7 @@ export const TOOL_CATEGORIES: readonly ToolCategory[] = [
       'local',
       'local.shell',
       'web',
+      'fab',
       'browser',
       'notebook',
       'note',

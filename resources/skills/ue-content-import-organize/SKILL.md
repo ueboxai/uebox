@@ -1,6 +1,6 @@
 ---
 name: ue-content-import-organize
-description: Bring external files into the project, find and inspect existing assets, batch-rename or relocate them, enforce a naming convention, trace dependencies and referencers, clean up redirectors, migrate assets with their dependencies to another project, and read or edit DataTable rows (数据表、配置表). Use when the user wants files imported, the content folder tidied or restructured, names normalised, "what uses this" answered, assets moved to another project, or values in a DataTable changed (改表里的数值、加一行、删行). Do not use for placing things in the level, or for editing a material's node graph.
+description: Bring external files into the project, find and download free assets from Fab (fab.com, Epic's marketplace), find and inspect existing assets, batch-rename or relocate them, enforce a naming convention, trace dependencies and referencers, clean up redirectors, migrate assets with their dependencies to another project, and read or edit DataTable rows (数据表、配置表). Use when the user wants files imported, the content folder tidied or restructured, names normalised, "what uses this" answered, assets moved to another project, or values in a DataTable changed (改表里的数值、加一行、删行). Do not use for placing things in the level, or for editing a material's node graph.
 ---
 
 # 内容导入与整理
@@ -16,6 +16,17 @@ description: Bring external files into the project, find and inspect existing as
 - **磁盘上**：单个文件夹用 `list_local_dir`；文件可能在任意深度时用 `find_local_files` 加 glob（`**/*.fbx`）。「把 D:/Downloads/kit 里的都导进来」从这里开始：先列出来，把找到的内容给用户看，再导入。
 - **盒子的资产库里**：先 `search_assets`，从每条结果里取 `real_path`。
 - **都不是**：向用户要路径。不要根据文件夹名猜文件名。
+
+## 从 Fab 找素材
+
+用户要现成素材（「找个免费的科幻走廊套件」「Fab 上有没有合适的树」）时，先 `fab_search`，再 `fab_listing` 看许可证和支持的版本，最后 `fab_download`。
+
+- `fab_search` 默认只搜 UE 格式并按当前工程的引擎版本过滤。给用户列候选时写清免费还是付费、评分条数、支持的版本。
+- 盒子是匿名访问 Fab：拿不到价格，付费商品下不了，也不能购买、加入用户的 Fab 资产库。这些情况给商品页地址，让用户自己去 fab.com。
+- 第一次下载会被拒绝并给出一句协议原文。用 `ask_user` 原样问用户，用户同意后才带 `user_accepted_eula: true` 重来，不能替用户同意。
+- UE 素材包直接落进工程 `Content/<包名>`，编辑器会自动发现。下完用 `ue_content_search` 确认资产在，再按下面的验收检查看材质和尺寸。代码插件落进工程 `Plugins`，要启用插件并重启编辑器。
+- FBX 等其他格式下到工程 `Saved/Fab/<uid>`，再用 `ue_content_import` 导入。
+- 下载中断后重新调用同样的参数，已下好的文件会跳过。
 
 ## 导入做的比你要求的更多
 

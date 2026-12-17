@@ -31,6 +31,7 @@ import { createRecordGameplayTool } from './builtin/recordGameplay'
 import { createBoxPlanTool } from './builtin/boxPlan'
 import { createProjectUpdatePluginTool } from './adapted/project/updatePlugin'
 import { createWebTools } from './builtin/web'
+import { createFabTools } from './builtin/fab'
 import { createLocalFileTools } from './builtin/localFiles'
 import { createInspectUassetTool } from './builtin/inspectUasset'
 import { createLocalSearchTools } from './builtin/localSearch'
@@ -1291,6 +1292,9 @@ export function listToolRisks(): Record<string, ToolRisk> {
   for (const tool of projectPackageTools()) {
     table[tool.name] = tool.unrealBox.risk
   }
+  for (const tool of createFabTools()) {
+    table[tool.name] = tool.unrealBox.risk
+  }
   const boxPlan = createBoxPlanTool()
   table[boxPlan.name] = boxPlan.unrealBox.risk
   const recordGameplay = createRecordGameplayTool()
@@ -1492,6 +1496,8 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
     ...(taskVideoTools() as unknown as UnrealAgentTool<never>[]),
     // 无头检索：只读、不开窗口、不弹审批。和 browser_* 的分工见 builtin/web.ts
     ...createWebTools(),
+    // Fab 素材商店：搜、看详情、下免费商品。匿名走 Fab Agent API，见 builtin/fab.ts
+    ...createFabTools(),
     // 接入第三方 MCP server。和引擎清单一样是盒子的本地能力，不依赖引擎连接 ——
     // 用户说「我装了个 MCP 你连一下」的时候，引擎往往还没开
     ...mcpTools,

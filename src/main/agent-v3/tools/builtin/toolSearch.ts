@@ -177,7 +177,8 @@ const DOMAIN_TERMS: Record<string, string> = {
   mcp: 'mcp 接入 连接 服务 第三方 集成 插件 server connect integration',
   host: '宿主 提问 播报 会话 host ask report session',
   core: '技能 加载 搜索 子任务 skill load search task',
-  web: '联网 搜索 网页 文档 web search read documentation'
+  web: '联网 搜索 网页 文档 web search read documentation',
+  fab: 'fab 商店 商城 市场 素材 免费 下载 购买 卖家 许可证 marketplace store free download asset pack plugin seller license'
 }
 
 /**
