@@ -88,6 +88,7 @@ import { pcgTools } from './ue-pcg'
 import { sequencerTools } from './ue-sequencer'
 import { inspectTools } from './ue-inspect'
 import { blueprintChangeTools } from './blueprintChanges'
+import { prepareProjectTool } from './prepareProject'
 import { dataTableTools } from './ue-datatable'
 
 // ── V2 工具工厂 ──────────────────────────────────────────────────────────
@@ -1277,6 +1278,7 @@ export function listToolRisks(): Record<string, ToolRisk> {
   }
 
   table[assetGuidelinesTool.name] = assetGuidelinesTool.unrealBox.risk
+  table[prepareProjectTool.name] = prepareProjectTool.unrealBox.risk
 
   for (const tool of engineTools) {
     table[tool.name] = tool.unrealBox.risk
@@ -1386,6 +1388,7 @@ export function listToolCatalog(deps: BuildToolsDeps = {}): ToolCatalogEntry[] {
 const VALID_TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/
 
 export interface BuildToolsDeps {
+  workspaceLaunch?: boolean
   sender?: WebContents
   /**
    * 这条对话绑着的知识库。
@@ -1417,7 +1420,7 @@ onSettingsChanged(() => {
  * 结果缓存：工具是无状态的，每轮对话重造一遍要跑 60 多次 Zod→JSON Schema 转换。
  */
 export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>[] {
-  if (cache && !deps.sender && !deps.notebook) return cache
+  if (cache && !deps.sender && !deps.notebook && !deps.workspaceLaunch) return cache
 
   const adapted = REGISTRATIONS.filter((reg) => !reg.needsSender || deps.sender).map((reg) => {
     if (!VALID_TOOL_NAME.test(reg.name)) {
@@ -1454,6 +1457,7 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
     // 细粒度只读：组件级回读（actor.inspect_components）、材质图切片（复用 material.get_graph）
     ...inspectTools(),
     ...blueprintChangeTools(),
+    ...(deps.workspaceLaunch ? [prepareProjectTool as unknown as UnrealAgentTool<never>] : []),
     // 内容浏览器整理（content.naming_audit / batch_move / dependencies / migrate）。
     // 同样走 C++；ue_content_move 从 REGISTRATIONS 里的单资产适配件换成了这里的批量版
     ...contentOrganizeTools(),
@@ -1514,7 +1518,7 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
   const guarded = all.map((tool) => withAssetLock(withEditorKeyGate(tool)))
 
   assertUniqueNames(guarded)
-  if (!deps.sender && !deps.notebook) cache = guarded
+  if (!deps.sender && !deps.notebook && !deps.workspaceLaunch) cache = guarded
   return guarded
 }
 

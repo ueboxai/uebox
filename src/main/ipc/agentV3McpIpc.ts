@@ -4,7 +4,9 @@
  * 从 `agentV3.ts` 拆出来。这一组不碰运行中的会话。
  */
 
-import { ipcMain } from 'electron'
+import { ipcMain, shell } from 'electron'
+import { dirname } from 'node:path'
+import { currentMainLanguage } from '../i18n'
 
 import {
   currentStatuses,
@@ -291,6 +293,45 @@ export function registerAgentV3McpIPC(): void {
   }))
 
   ipcMain.handle('agent-v3:mcp-server:status', async () => withHostSettings(mcpServerStatus()))
+
+  ipcMain.handle('agent-v3:mcp-server:open-codex', async (_event, project: string) => {
+    const en = currentMainLanguage() === 'en-US'
+    try {
+      const { workspaceFile, prepareWorkspace } = await import(
+        '../services/project/prepareWorkspace'
+      )
+      const file = await workspaceFile(project)
+      const settings = await readHostSettings()
+      if (!settings.enabled)
+        throw new Error(
+          en ? 'Enable the server in Settings → MCP.' : '对外服务已关闭，请在设置 → MCP 中开启。'
+        )
+      const status = mcpServerStatus().running
+        ? mcpServerStatus()
+        : await startMcpServer(mcpSessionSource, {})
+      if (!status.running)
+        throw new Error(status.error ?? (en ? 'Check the MCP port.' : '请检查 MCP 端口。'))
+      const { installCodexPlugin } = await import('../agent-v3/capabilities/mcp/codexPlugin')
+      const { configured } = await installCodexPlugin(settings, true)
+      const { project: ready } = await prepareWorkspace(file)
+      const prompt = en
+        ? 'Which level is open and what actors are in it?'
+        : '当前打开的是哪个关卡，里面有哪些 Actor？'
+      const url =
+        'codex://new?path=' +
+        encodeURIComponent(dirname(ready)) +
+        '&prompt=' +
+        encodeURIComponent(prompt)
+      await shell.openExternal(url).catch(() => {
+        throw new Error(
+          en ? 'Install the Codex desktop app to open this project.' : '请先安装 Codex 桌面应用。'
+        )
+      })
+      return { success: true, data: { configured } }
+    } catch (error) {
+      return { success: false, error: (error as Error).message }
+    }
+  })
 
   /**
    * 把对外 MCP 写进 Claude Code / Codex 的用户级配置。服务没开就顺手开起来 ——

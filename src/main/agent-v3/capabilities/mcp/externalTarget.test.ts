@@ -48,6 +48,16 @@ function connect(
  * 所以这里的每一条边界都要有测试，尤其是那几条**宁可报错也不猜**的。
  */
 describe('resolveExternalTarget', () => {
+  it('只能为启动操作保留离线工程，不能借用其他工程或跳过歧义检查', () => {
+    const meta = { projectPath: 'D:/Games/Target' }
+    connect('other', 'D:/Games/Other')
+    expect(resolveExternalTarget(meta, true)).toEqual(meta)
+    expect(() => resolveExternalTarget(meta)).toThrow('当前没有连接')
+    connect('a', meta.projectPath)
+    connect('b', meta.projectPath)
+    expect(() => resolveExternalTarget(meta, true)).toThrow('匹配到 2 条')
+  })
+
   it('没给元数据就不绑定 —— 旧客户端行为一个字不变', () => {
     expect(resolveExternalTarget(undefined)).toBeUndefined()
     expect(resolveExternalTarget(null)).toBeUndefined()

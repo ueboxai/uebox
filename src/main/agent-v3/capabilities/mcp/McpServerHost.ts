@@ -672,7 +672,11 @@ export class McpServerHost {
 
     let target: ReturnType<typeof resolveExternalTarget>
     try {
-      target = resolveExternalTarget(request.params._meta?.unrealBox)
+      // Only the launcher can receive an offline target. All editor RPCs still require a live match.
+      target = resolveExternalTarget(
+        request.params._meta?.unrealBox,
+        tool.name === 'ue_prepare_project'
+      )
     } catch (error) {
       if (error instanceof ExternalTargetError) {
         return failure([error.message, error.hint].filter(Boolean).join(' '), error.code)

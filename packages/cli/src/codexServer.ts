@@ -24,25 +24,66 @@ async function binding(cwd: string): Promise<{ path?: string; message: string }>
   }
 }
 
-export async function createCodexServer(session: Session, cwd: string): Promise<Server> {
+async function listWorkspaceTools(session: Session, bound: boolean): Promise<Map<string, Tool>> {
   if (!requireContract(session).projectTargeting)
     throw new Error('UEBOX does not support project binding.')
-  const initial = await binding(cwd)
   const tools = new Map<string, Tool>()
   let cursor: string | undefined
   do {
     const page = await session.client.listTools({ cursor })
     for (const tool of page.tools) {
       const meta = tool._meta?.unrealBox as ToolMeta | undefined
-      // Only expose editor calls with a server-enforced target and the read-only discovery tools.
       if (!meta || meta.requiresExplicitApproval !== false) continue
       if (helpers.has(tool.name)) {
         if (meta.projectScoped !== false || meta.risk !== 'safe') continue
-      } else if (!initial.path || meta.projectScoped !== true) continue
+      } else if (!bound || meta.projectScoped !== true) continue
       tools.set(tool.name, tool)
     }
     cursor = page.nextCursor
   } while (cursor)
+  return tools
+}
+
+export async function createCodexServer(
+  session: Session,
+  cwd: string,
+  reconnect?: () => Promise<Session>
+): Promise<Server> {
+  const initial = await binding(cwd)
+  const tools = await listWorkspaceTools(session, !!initial.path)
+  let recovering: Promise<void> | undefined
+  // Probe before dispatch. A lost reply never causes a write to be replayed.
+  async function ensureConnected(): Promise<void> {
+    if (!reconnect) return
+    const previous = session
+    try {
+      await previous.client.ping({ timeout: 3000 })
+    } catch {
+      if (previous !== session) return
+      if (!recovering) {
+        recovering = reconnect()
+          .then(async (next) => {
+            try {
+              // A restarted host may be read-only or have stricter per-tool permissions.
+              // Reconnection can revoke old tools but must not grant new ones mid-session.
+              const allowed = await listWorkspaceTools(next, !!initial.path)
+              for (const name of tools.keys()) {
+                if (!allowed.has(name)) tools.delete(name)
+              }
+              session = next
+              await previous.close()
+            } catch (error) {
+              await next.close()
+              throw error
+            }
+          })
+          .finally(() => {
+            recovering = undefined
+          })
+      }
+      await recovering
+    }
+  }
 
   const server = new Server(
     { name: 'uebox', version: '1.0.0' },
@@ -51,6 +92,11 @@ export async function createCodexServer(session: Session, cwd: string): Promise<
       instructions: [
         session.client.getInstructions(),
         initial.message,
+        ...(tools.has('ue_prepare_project')
+          ? [
+              'For live editor requests, if the bound project is offline, call ue_prepare_project with no arguments to start or reconnect it.'
+            ]
+          : []),
         'Only the Codex workspace target can receive editor operations, regardless of other online projects.'
       ].join('\n')
     }
@@ -70,6 +116,13 @@ export async function createCodexServer(session: Session, cwd: string): Promise<
         return fail('Workspace changed. Reopen the project in Codex. ' + current.message)
     }
     // Build fresh metadata. Neither a caller-supplied project nor a stale editor connection can override it.
+    try {
+      await ensureConnected()
+      if (!tools.has(params.name))
+        return fail('Tool disabled after reconnect. Check Unreal Box permissions.')
+    } catch (error) {
+      return fail((error as Error).message)
+    }
     const progressToken = params._meta?.progressToken
     const result = await session.client.callTool(
       {
@@ -102,7 +155,10 @@ export async function createCodexServer(session: Session, cwd: string): Promise<
         initial.path && tools.has('blueprint_impact')
           ? '\nFor shared behavior compare Blueprint defaults and level overrides with blueprint_impact. Check existing project tests and log evidence before adding simulated input.'
           : ''
-      result.content.unshift({ type: 'text', text: initial.message + hint + '\n' })
+      const prepare = tools.has('ue_prepare_project')
+        ? '\nIf this project is offline, call ue_prepare_project to launch it and wait for a live response.'
+        : ''
+      result.content.unshift({ type: 'text', text: initial.message + prepare + hint + '\n' })
     }
     return result
   })

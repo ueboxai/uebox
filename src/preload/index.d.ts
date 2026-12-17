@@ -3933,6 +3933,11 @@ declare global {
         status: () => Promise<McpServerHostView>
         /** 换新令牌，旧的客户端配置随即失效 */
         rotateToken: () => Promise<{ success: boolean; status: McpServerHostView }>
+        openCodex: (project: string) => Promise<{
+          success: boolean
+          data: { configured: boolean }
+          error?: string
+        }>
         /** 写进 Claude Code / Codex 的用户级配置、各个 5.9 工程的编辑器 Agent 面板设置，或 Unreal Canvas 的插件目录；服务没开就一起开 */
         installClient: (
           client: 'claude-code' | 'codex' | 'unreal-editor' | 'unreal-canvas'

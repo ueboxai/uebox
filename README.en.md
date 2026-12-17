@@ -60,7 +60,9 @@ Docs (Chinese): [First run](https://uebox.ai/guide/first-run) · [Model setup](h
 
 ## External agents
 
-**Quick start with Codex**　Open a UE project connected to Unreal Box. In **Settings → MCP**, select **Set up Codex**. Restart Codex, open the folder containing the `.uproject` and ask “Which actors are in this level?” The plugin matches the editor by project path. No token copying or second model configuration is needed. Requires a Codex version with `codex plugin add`.
+**Quick start with Codex**　Select **Develop with Codex** on a project card. Unreal Box checks the local plugin, launches or reuses the matching UE editor and opens a Codex desktop chat once the editor responds. Alternatively, use **Settings → MCP → Set up Codex**. Requires a Codex version with `codex plugin add`. Restart Codex once if it was running during setup. No token copying or second model configuration is needed.
+
+**Start from Codex**　Open a folder containing a single `.uproject` and ask “Which actors are in this level?” The plugin wakes Unreal Box. Codex can call `ue_prepare_project` to open UE for live queries. Unregistered projects and plugin installation with automatic installation turned off require local confirmation. Read-only servers omit the launch tool. Use the project card to start UE in that case. The launcher respects disabled services and project plugin opt-outs and never substitutes another project.
 
 **From UE to Codex**　Right-click an actor, a Blueprint or material graph node, a material or instance in the Content Browser, or an error in Blueprint Compiler Results. Select **Send to Codex**. The desktop app opens a new chat in the project folder. Add your request to the draft and send it. Keep the UE project open. Changing the selection won't affect the snapshot. The current editor session retains the last 32 snapshots of up to 50 items each.
 

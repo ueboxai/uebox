@@ -377,7 +377,7 @@ First work out why the install failed from the output above. If you can run comm
       installCodex: 'Set up Codex',
       codexHeading: 'Use Unreal Box in Codex',
       codexHint:
-        'Install the local plugin and start the service. Restart Codex and open the folder containing your .uproject to connect to the matching editor.',
+        'Install the local plugin and start the service. Restart Codex and open your .uproject folder. The plugin can wake Unreal Box and start UE for live editor tasks.',
       codexBusy: 'Setting up…',
       installedClaudeCode: 'Added to Claude Code config ({path}). Restart Claude Code to use it.',
       installedCodex:
@@ -1979,6 +1979,10 @@ First work out why the install failed from the output above. If you can run comm
         refresh: 'Refresh',
         open: 'Open Project',
         openAction: 'Open',
+        openCodex: 'Develop with Codex',
+        preparingCodex: 'Connecting Codex and UE…',
+        codexRestart:
+          'Plugin configured. If Codex was already running, restart it once to load the new settings.',
         connected: 'Connected',
         openFolder: 'Open Folder',
         rename: 'Rename',

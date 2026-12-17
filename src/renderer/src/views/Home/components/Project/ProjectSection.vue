@@ -161,12 +161,33 @@
                 >
                   {{ t('page.home.project.openAction') }}
                 </button>
+                <AppButton
+                  variant="primary"
+                  class="codex-trigger"
+                  :disabled="!!codexOpening"
+                  :aria-label="`${t('page.home.project.openCodex')} ${item.projectName || ''}`"
+                  @click.stop="openCodex(item)"
+                  @dblclick.stop
+                >
+                  {{ t('page.home.project.openCodex') }}
+                </AppButton>
               </div>
               <!-- 加载遮罩层 -->
-              <div v-if="openingProjects.has(item.projectKey)" class="project-opening-overlay">
+              <div
+                v-if="openingProjects.has(item.projectKey) || codexOpening === item.projectKey"
+                class="project-opening-overlay"
+              >
                 <div class="opening-content">
                   <div class="opening-spinner"></div>
-                  <div class="opening-text">{{ t('page.home.project.opening') }}</div>
+                  <div class="opening-text">
+                    {{
+                      t(
+                        codexOpening === item.projectKey
+                          ? 'page.home.project.preparingCodex'
+                          : 'page.home.project.opening'
+                      )
+                    }}
+                  </div>
                 </div>
               </div>
             </div>
@@ -341,6 +362,7 @@ import CollectionNameModal from './CollectionNameModal.vue'
 import DragOverlay from '@renderer/components/DragOverlay.vue'
 import { h, ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { mcpServerAPI } from '@renderer/api/mcp'
 import { useRouter } from 'vue-router'
 import { projectChatRoute } from '@renderer/common/chatRoute'
 
@@ -485,6 +507,25 @@ const isRefreshingProjects = ref(false)
 
 // 正在打开的项目（用于显示加载动效）
 const openingProjects = ref<Set<string>>(new Set())
+const codexOpening = ref<string>()
+
+async function openCodex(item: ProjectRecord): Promise<void> {
+  if (codexOpening.value || openingProjects.value.has(item.projectKey)) return
+  const file = item.originPath || item.projectPath
+  if (!file) {
+    message.warning(t('page.home.project.messages.pathNotFound'))
+    return
+  }
+  codexOpening.value = item.projectKey
+  try {
+    const { configured } = await mcpServerAPI.openCodex(file)
+    if (configured) message.info(t('page.home.project.codexRestart'))
+  } catch (error) {
+    message.error((error as Error).message)
+  } finally {
+    codexOpening.value = undefined
+  }
+}
 
 // 初始化加载状态（防止初始动画闪烁）。两趟请求都回来了才放行 —— 只等收藏夹的话，
 // 没建过收藏夹的用户几乎立刻就放行，而那时工程还没拉回来，空态会闪一下
@@ -1673,6 +1714,7 @@ const handleCoverOpenChange = (open: boolean): void => {
 
 // 双击运行 .uproject 文件（通过 IPC 调用主进程）
 const handleOpenProject = async (item: ProjectRecord) => {
+  if (codexOpening.value === item.projectKey) return
   const target = item.originPath
   if (!target) {
     message.warning(t('page.home.project.messages.uprojectNotFound'))
@@ -1958,6 +2000,8 @@ const doOpenProject = async (projectKey: string, target: string) => {
 
       /* 与引擎卡片的「启动」同一外观 */
       .open-area {
+        flex-direction: column;
+        gap: var(--space-2);
         position: absolute;
         inset: 0;
         display: flex;
@@ -1974,7 +2018,8 @@ const doOpenProject = async (projectKey: string, target: string) => {
         opacity: 1;
       }
 
-      &:hover .open-trigger {
+      &:hover .open-trigger,
+      &:hover .codex-trigger {
         pointer-events: auto;
       }
 

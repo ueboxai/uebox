@@ -386,7 +386,7 @@ export default {
       installCodex: '一键配置 Codex',
       codexHeading: '在 Codex 中使用虚幻盒子',
       codexHint:
-        '安装本地插件并开启服务。重启 Codex 后打开含 .uproject 的项目目录，插件会自动匹配已连接的编辑器。',
+        '安装本地插件并开启服务。重启 Codex 后打开含 .uproject 的项目目录，插件会唤醒盒子，需要操作编辑器时可自动启动 UE。',
       codexBusy: '正在配置…',
       installedClaudeCode: '已写入 Claude Code 配置（{path}），重启 Claude Code 后生效',
       installedCodex: '插件已启用。重启 Codex，打开项目目录，试试问「当前关卡有哪些 Actor？」',
@@ -1938,6 +1938,9 @@ export default {
         refresh: '刷新',
         open: '打开项目',
         openAction: '打开',
+        openCodex: '用 Codex 开发',
+        preparingCodex: '正在连接 Codex 和 UE…',
+        codexRestart: '已配置插件。如果 Codex 已在运行，请重启一次以加载新配置。',
         connected: '已连接',
         openFolder: '打开目录',
         rename: '重命名',

@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
-import { app } from 'electron'
+import { app, shell } from 'electron'
 import { hostUrl, mcpHostSettingsPath, type McpHostSettings } from './hostStore'
 
 const execute = promisify(execFile)
@@ -145,6 +145,7 @@ export async function installLocalPlugin(options: Installation, run: Run): Promi
         command: executable,
         args,
         env: { ELECTRON_RUN_AS_NODE: '1' },
+        startup_timeout_sec: 45,
         tool_timeout_sec: 190
       }
     }
@@ -212,22 +213,69 @@ export async function installLocalPlugin(options: Installation, run: Run): Promi
   }
 }
 
-export async function installCodexPlugin(settings: McpHostSettings): Promise<{ path: string }> {
+export async function installCodexPlugin(
+  settings: McpHostSettings,
+  reuse = false
+): Promise<{ path: string; configured: boolean }> {
   const root = join(app.getPath('userData'), 'codex-marketplace')
   const bridge = app.isPackaged
     ? join(process.resourcesPath, 'cli/codexMcp.js')
     : join(app.getAppPath(), 'packages/cli/dist/codexMcp.js')
   await fs.mkdir(root, { recursive: true })
-  await installLocalPlugin(
-    {
-      root,
-      executable: process.execPath,
-      bridge,
-      hostConfig: mcpHostSettingsPath(),
-      skillSource: join(app.getAppPath(), 'resources/codex', skill),
-      settings
-    },
-    await findCodex(root)
-  )
-  return { path: root }
+  const run = await findCodex(root)
+  if (process.platform === 'win32') {
+    // This stays under userData, never on the desktop or in Startup. The target
+    // and arguments are fixed by the app, independent of the Codex workspace.
+    const args = [
+      ...(!app.isPackaged ? [app.getAppPath()] : []),
+      '--hidden',
+      '--user-data-dir=' + app.getPath('userData')
+    ]
+    if (!app.isPackaged && /^\d{1,5}$/.test(process.env.WS_PORT ?? ''))
+      args.push('--uebox-ws-port=' + process.env.WS_PORT)
+    const written = shell.writeShortcutLink(join(root, 'Open Unreal Box.lnk'), 'create', {
+      target: process.execPath,
+      cwd: app.isPackaged ? process.resourcesPath : app.getAppPath(),
+      args: args.map((arg) => '"' + arg + '"').join(' ')
+    })
+    if (!written) throw new Error('无法创建虚幻盒子启动快捷方式。请检查配置目录的权限。')
+  }
+  const options = {
+    root,
+    executable: process.execPath,
+    bridge,
+    hostConfig: mcpHostSettingsPath(),
+    skillSource: join(app.getAppPath(), 'resources/codex', skill),
+    settings
+  }
+  if (reuse) {
+    // Do not reset a user's per-tool restrictions or reinstall the plugin on every card click.
+    let entries: Entry[]
+    try {
+      entries = JSON.parse(await run(['mcp', 'list', '--json']))
+    } catch {
+      // The CLI output may contain a bearer token.
+      throw new Error('无法读取 Codex 配置。请检查 Codex 版本后重试。')
+    }
+    const server = entries.find((item) => item.name === 'uebox')
+    if (server && !server.enabled) throw new Error('请先在 Codex 中启用 Unreal Box 插件。')
+    if (
+      server?.enabled &&
+      server.transport.command === options.executable &&
+      server.transport.args?.[0] === bridge &&
+      server.transport.args?.[1] === options.hostConfig &&
+      !entries.some((item) => item.name === 'unreal-box')
+    ) {
+      const dir = join(root, 'plugins/uebox')
+      const current = await fs.readFile(join(dir, skill)).catch(() => null)
+      const manifest = await fs.readFile(join(dir, '.mcp.json'), 'utf8').catch(() => '')
+      if (
+        current?.equals(await fs.readFile(options.skillSource)) &&
+        manifest.includes('startup_timeout_sec')
+      )
+        return { path: root, configured: false }
+    }
+  }
+  await installLocalPlugin(options, run)
+  return { path: root, configured: true }
 }

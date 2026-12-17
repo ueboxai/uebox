@@ -543,6 +543,7 @@ function resolveCandidateTools(ctx: SessionContext): UnrealAgentTool<never>[] {
   // 浪费步数，最后拿一堆「引擎未连接」的失败 —— 不如一开始就不给。
   // 资产库 / 项目管理是盒子本地能力，不依赖引擎。
   let tools = buildAllTools({
+    workspaceLaunch: ctx.externalClient && !ctx.disabledToolNames?.includes('project_manage'),
     ...(ctx.sender ? { sender: ctx.sender } : {}),
     ...(ctx.notebook ? { notebook: ctx.notebook } : {})
   }).filter(

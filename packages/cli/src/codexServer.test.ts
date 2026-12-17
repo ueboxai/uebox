@@ -60,12 +60,22 @@ afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true })
 })
 
-async function openWorkspace(): Promise<void> {
-  const server = await createCodexServer(session, join(dir, 'Source'))
+async function openWorkspace(reconnect?: () => Promise<Session>): Promise<void> {
+  const server = await createCodexServer(session, join(dir, 'Source'), reconnect)
   const [a, b] = InMemoryTransport.createLinkedPair()
   await server.connect(a)
   await client.connect(b)
 }
+
+it('reconnects before dispatch without replaying a mutation or losing the binding', async () => {
+  const reconnect = vi.fn(() => connect({ url: box.url, token: 'fixture', source: 'test' }))
+  await openWorkspace(reconnect)
+  vi.spyOn(session.client, 'ping').mockRejectedValueOnce(new Error('expired session'))
+  const reply = await client.callTool({ name: 'edit' })
+  expect(reply.structuredContent).toEqual({ path: dir })
+  expect(reconnect).toHaveBeenCalledOnce()
+  expect(edit).toHaveBeenCalledOnce()
+})
 
 it('pins the nearest project, forwards actual results, ignores client targeting and refuses unlisted tools', async () => {
   await openWorkspace()
@@ -101,4 +111,18 @@ it('rejects a host that would silently ignore project targeting', async () => {
       dir
     )
   ).rejects.toThrow('binding')
+})
+
+it('revokes stale tools if the host restarts with stricter permissions', async () => {
+  const limited = await startFakeBox({ token: 'fixture', tools: [] })
+  try {
+    await openWorkspace(() => connect({ url: limited.url, token: 'fixture', source: 'test' }))
+    vi.spyOn(session.client, 'ping').mockRejectedValueOnce(new Error('expired'))
+    expect((await client.callTool({ name: 'edit' })).isError).toBe(true)
+    expect((await client.listTools()).tools).toEqual([])
+    expect(edit).not.toHaveBeenCalled()
+  } finally {
+    await client.close()
+    await limited.close()
+  }
 })

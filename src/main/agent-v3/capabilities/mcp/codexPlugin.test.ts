@@ -84,6 +84,7 @@ it('installs a native skill and a stdio server without a credential copy, fixed 
       command: options.executable,
       args: [options.bridge, options.hostConfig],
       env: { ELECTRON_RUN_AS_NODE: '1' },
+      startup_timeout_sec: 45,
       tool_timeout_sec: 190
     }
   })

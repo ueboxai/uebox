@@ -86,6 +86,8 @@ export interface HostConnection {
 interface HostSettings {
   port: number
   token: string
+  enabled?: boolean
+  defaultOnApplied?: boolean
 }
 
 /**
@@ -94,7 +96,10 @@ interface HostSettings {
  * 坏了就明确报错 —— **不自行重建盒子的配置**。那个文件是盒子的，CLI 越权去
  * 写它，最坏的情况是把用户正在用的令牌换掉，而他不知道是谁干的。
  */
-export async function readHostConfig(path: string): Promise<HostConnection> {
+export async function readHostConfig(
+  path: string,
+  requireEnabled = false
+): Promise<HostConnection> {
   let text: string
   try {
     text = await fs.readFile(path, 'utf8')
@@ -117,9 +122,12 @@ export async function readHostConfig(path: string): Promise<HostConnection> {
 
   // 旧版 setup 写的 CLI 配置只记着一个路径。有人把 --config 指到它上面时，顺着找过去
   const legacy = (parsed as { hostConfigPath?: unknown } | null)?.hostConfigPath
-  if (typeof legacy === 'string' && legacy) return readHostConfig(legacy)
+  if (typeof legacy === 'string' && legacy) return readHostConfig(legacy, requireEnabled)
 
   const settings = parsed as Partial<HostSettings> | null
+  if (requireEnabled && settings?.defaultOnApplied && !settings.enabled) {
+    throw new UeboxError('CONFIG_INVALID', '虚幻盒子已关闭对外服务。请在设置 → MCP 中开启后重试。')
+  }
   const port = Number(settings?.port)
   const token = typeof settings?.token === 'string' ? settings.token.trim() : ''
 

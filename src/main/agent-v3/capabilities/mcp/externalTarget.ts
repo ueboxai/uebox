@@ -130,7 +130,10 @@ interface UnrealBoxMeta {
  * @returns 绑定用的目标；`undefined` 表示这次调用不指定工程（与旧行为一致）
  * @throws {ExternalTargetError} 指定了但定不下来
  */
-export function resolveExternalTarget(raw: unknown): TargetProjectRef | undefined {
+export function resolveExternalTarget(
+  raw: unknown,
+  allowOffline = false
+): TargetProjectRef | undefined {
   if (raw === undefined || raw === null) return undefined
   if (typeof raw !== 'object' || Array.isArray(raw)) {
     throw new ExternalTargetError('INVALID_ARGUMENT', '_meta.unrealBox 必须是一个对象。')
@@ -155,7 +158,7 @@ export function resolveExternalTarget(raw: unknown): TargetProjectRef | undefine
     )
   }
 
-  return resolveByProjectPath(meta.projectPath)
+  return resolveByProjectPath(meta.projectPath, allowOffline)
 }
 
 /**
@@ -164,7 +167,7 @@ export function resolveExternalTarget(raw: unknown): TargetProjectRef | undefine
  * 只认**完全相等**的归一化路径，不做前缀匹配 —— `D:/Games/Demo` 不能匹配上
  * `D:/Games/Demo2`，更不能匹配上 `D:/Games`。
  */
-function resolveByProjectPath(projectPath: string): TargetProjectRef {
+function resolveByProjectPath(projectPath: string, allowOffline: boolean): TargetProjectRef {
   const wanted = normalizeProjectPath(projectPath)
   if (!wanted) {
     throw new ExternalTargetError('INVALID_ARGUMENT', `无法从 "${projectPath}" 解析出工程根目录。`)
@@ -186,6 +189,7 @@ function resolveByProjectPath(projectPath: string): TargetProjectRef {
   }
 
   if (candidates.length === 0) {
+    if (allowOffline) return { projectPath }
     throw new ExternalTargetError(
       'PROJECT_NOT_CONNECTED',
       `工程 ${projectPath} 当前没有连接到虚幻盒子。`,

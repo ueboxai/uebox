@@ -372,6 +372,9 @@ export function isValidPort(value: number): boolean {
 }
 
 export const mcpServerAPI = {
+  async openCodex(project: string) {
+    return unwrapResult(await window.api.agentV3.mcpServer.openCodex(project))
+  },
   start(options: { namespaces?: string[]; includeMutating?: boolean; port?: number } = {}) {
     return window.api.agentV3.mcpServer.start(options)
   },

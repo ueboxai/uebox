@@ -39,7 +39,8 @@ import {
  * @param uprojectPath - .uproject 文件的绝对路径
  */
 export async function ensureUnrealAgentLinkPlugin(
-  uprojectPath: string
+  uprojectPath: string,
+  options?: { projectOnly?: boolean }
 ): Promise<{ pluginFailure: string | null }> {
   const PLUGIN_NAME = 'UnrealAgentLink'
   const projectDir = path.dirname(uprojectPath)
@@ -146,7 +147,7 @@ export async function ensureUnrealAgentLinkPlugin(
 
   // 1.5 清除引擎级旧插件（避免与项目级冲突，也解决 UE5Rules.dll 缓存问题）
   try {
-    const engines = await UnrealPathManagerUtil.findUnrealEnginePaths()
+    const engines = options?.projectOnly ? [] : await UnrealPathManagerUtil.findUnrealEnginePaths()
     // 对于自编译引擎使用已解析的根路径匹配，普通引擎使用版本号匹配
     const engine = resolvedEngineRootPath
       ? engines.find((e) => e.rootPath.toLowerCase() === resolvedEngineRootPath!.toLowerCase())
