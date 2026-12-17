@@ -27,11 +27,12 @@ import {
 } from './judge.mjs'
 import { parseChoice, referenceChoice, repairSteps } from './choice.mjs'
 import { assess } from './model.mjs'
+import { isolatedHome, judgeAutonomous, runCodex } from './autonomous.mjs'
 import { commands, observations, parseChanges, requestChanges, verifyState } from './discovery.mjs'
 
 const repo = resolve(import.meta.dirname, '../../..')
 const [suiteName, level, sample] = process.argv.slice(2)
-const port = level === 'Single' ? 28862 : 28860
+const port = sample === 'codex-auto' ? 29880 : level === 'Single' ? 28862 : 28860
 caseSize(level)
 if (!/^suite-[a-z0-9]{6}$/i.test(suiteName) || !process.env.UE_57_ROOT)
   throw new Error('Need suite id and UE_57_ROOT')
@@ -49,8 +50,12 @@ const started = Date.now()
 let stage = 'connection'
 const report = { level, client: 'terminal', project, modelCost: null, steps: [], passed: false }
 const discover = ['codex', 'claude'].includes(sample)
+const autonomous = sample === 'codex-auto'
+const codexHome = autonomous ? isolatedHome() : undefined
 let choice = discover ? { play: 'ue_playtest' } : referenceChoice(level)
-if (discover) {
+if (autonomous) {
+  report.client = sample
+} else if (discover) {
   report.client = sample
   report.rounds = []
 } else if (sample) {
@@ -168,7 +173,7 @@ function batch(steps) {
 
 async function editor(phase, execute) {
   stage = 'connection'
-  const log = join(run, phase + '.log')
+  const log = join(autonomous ? join(copy, 'Saved/Logs') : run, phase + '.log')
   const proc = spawn(
     engine,
     [
@@ -316,6 +321,12 @@ try {
     throw new Error('Template copy mismatch')
   mkdirSync(join(copy, 'Content/Python'), { recursive: true })
   copyFileSync(join(import.meta.dirname, 'stop.py'), join(copy, 'Content/Python/init_unreal.py'))
+  if (autonomous) {
+    mkdirSync(join(copy, 'Saved/Logs'), { recursive: true })
+    // Do not load the surrounding UEBOX repository's contributor instructions.
+    const init = spawnSync('git', ['init', '--quiet'], { cwd: copy, windowsHide: true })
+    if (init.status !== 0) throw new Error('Could not isolate benchmark workspace')
+  }
   mkdirSync(profile)
   writeFileSync(
     config,
@@ -333,6 +344,7 @@ try {
     cwd: repo,
     env: {
       ...process.env,
+      ...(autonomous ? { CODEX_HOME: codexHome } : {}),
       NODE_ENV: 'production',
       WS_PORT: String(port),
       WEBSOCKET_PORT: String(port),
@@ -344,8 +356,35 @@ try {
     BrowserWindow.getAllWindows().forEach((win) => win.hide())
   )
   await window.waitForLoadState('domcontentloaded')
+  if (autonomous) {
+    const result = await window.evaluate(() => window.api.agentV3.mcpServer.installClient('codex'))
+    if (!result.success || !result.status?.running)
+      throw new Error(result.error ?? 'Plugin setup failed')
+    console.log('Native plugin enabled')
+  }
   await editor('first', async (log) => {
     verifySeed(level, await play(log, 'before'))
+    if (autonomous) {
+      initialDoors = scan('before')
+      stage = 'codex'
+      const start = readFileSync(log, 'utf8').length
+      console.log('Starting autonomous Codex')
+      report.codex = await runCodex(codexHome, copy)
+      save()
+      const calls = report.codex.calls.filter(
+        (c) => c.server === 'uebox' && c.status === 'completed'
+      )
+      console.log(
+        'Codex calls',
+        calls.map((c) => c.tool)
+      )
+      const observed = readFileSync(log, 'utf8').slice(start)
+      report.autonomousPlay = judgeAutonomous(level, report.codex.calls, observed)
+      save()
+      stage = 'acceptance'
+      verifyState(initialDoors, scan('after'))
+      return play(log, 'after')
+    }
     if (discover) {
       discoverAndRepair()
       return play(log, 'after')
@@ -365,7 +404,7 @@ try {
     await play(log, 'after')
   })
   await editor('reopen', (log) => {
-    if (discover) verifyState(initialDoors, scan('reopened'))
+    if (discover || autonomous) verifyState(initialDoors, scan('reopened'))
     return play(log, 'reopened')
   })
   const final = snapshot(copy)
@@ -386,6 +425,7 @@ try {
   if (check.hash !== report.start || check.descriptor !== initial.descriptor)
     throw new Error('Seed modified')
   if (!report.after.passed || !report.reopened.passed) throw new Error('Behavior not repaired')
+  if (autonomous && !report.autonomousPlay.passed) throw new Error('Autonomous PIE did not pass')
   report.passed = true
 } catch (error) {
   report.failure = { stage, message: error.message }

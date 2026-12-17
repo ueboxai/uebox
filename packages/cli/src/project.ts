@@ -70,7 +70,7 @@ export async function canonicalizeProjectPath(input: string): Promise<string> {
     return dirname(absolute).replace(/\\/g, '/')
   }
 
-  const found = await uprojectsIn(absolute)
+  const { projects: found } = await scanDirectory(absolute)
   if (found.length === 0) {
     throw new UeboxError(
       'INVALID_ARGUMENT',
@@ -88,12 +88,19 @@ export async function canonicalizeProjectPath(input: string): Promise<string> {
   return absolute.replace(/\\/g, '/')
 }
 
-async function uprojectsIn(dir: string): Promise<string[]> {
+async function scanDirectory(
+  dir: string,
+  strict = false
+): Promise<{ projects: string[]; gitRoot: boolean }> {
   try {
     const entries = await fs.readdir(dir, { withFileTypes: true })
-    return entries.filter((e) => e.isFile() && /\.uproject$/i.test(e.name)).map((e) => e.name)
-  } catch {
-    return []
+    return {
+      projects: entries.filter((e) => e.isFile() && /\.uproject$/i.test(e.name)).map((e) => e.name),
+      gitRoot: entries.some((e) => e.name === '.git')
+    }
+  } catch (error) {
+    if (strict) throw error
+    return { projects: [], gitRoot: false }
   }
 }
 
@@ -103,12 +110,15 @@ async function uprojectsIn(dir: string): Promise<string[]> {
  * 找到根目录还没有就返回 undefined —— 那不是错误，只是「这次没有本地线索」，
  * 会落到第 3 级。
  */
-export async function findProjectUpwards(from: string): Promise<string | undefined> {
+export async function findProjectUpwards(
+  from: string,
+  workspaceOnly = false
+): Promise<string | undefined> {
   let current = resolve(from)
   const root = parse(current).root
 
   for (;;) {
-    const found = await uprojectsIn(current)
+    const { projects: found, gitRoot } = await scanDirectory(current, workspaceOnly)
     if (found.length > 1) {
       throw new UeboxError(
         'PROJECT_AMBIGUOUS',
@@ -119,6 +129,8 @@ export async function findProjectUpwards(from: string): Promise<string | undefin
     if (found.length === 1) return current.replace(/\\/g, '/')
 
     if (current === root) return undefined
+    // Codex 从 worktree 启动时不能穿过 .git 文件或目录，误认外层工程。
+    if (workspaceOnly && gitRoot) return undefined
     const parent = dirname(current)
     // 保险：`dirname` 在极少数畸形路径上可能不动，避免死循环
     if (parent === current) return undefined

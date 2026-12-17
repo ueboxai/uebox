@@ -60,6 +60,8 @@ Docs (Chinese): [First run](https://uebox.ai/guide/first-run) · [Model setup](h
 
 ## External agents
 
+**Quick start with Codex**　Open a UE project connected to Unreal Box. In **Settings → MCP**, select **Set up Codex**. Restart Codex, open the folder containing the `.uproject` and ask “Which actors are in this level?” The plugin matches the editor by project path. No token copying or second model configuration is needed. Requires a Codex version with `codex plugin add`.
+
 | Method | Use                                            | Default   | Docs                              |
 | ------ | ---------------------------------------------- | --------- | --------------------------------- |
 | MCP    | Codex / Claude Code / Cursor call engine tools | Writable  | [MCP](https://uebox.ai/guide/mcp) |

@@ -1162,10 +1162,12 @@ async function toggleHost(): Promise<void> {
  */
 type InstallTarget = 'claude-code' | 'codex' | 'unreal-editor' | 'unreal-canvas'
 const installing = ref<'' | InstallTarget>('')
+const codexReady = ref(false)
 
 async function installClient(client: InstallTarget): Promise<void> {
   if (installing.value) return
   installing.value = client
+  if (client === 'codex') codexReady.value = false
   try {
     const result = await mcpServerAPI.installClient(client)
     if (result.status) applyHost(result.status)
@@ -1178,16 +1180,14 @@ async function installClient(client: InstallTarget): Promise<void> {
           error: result.failed.map((item) => `${item.project}：${item.error}`).join('；')
         })
       )
+    } else if (result.success && client === 'codex') {
+      codexReady.value = true
     } else if (result.success && client === 'unreal-canvas') {
       message.success(t('mcp.server.installedUnrealCanvas'))
     } else if (result.success && client === 'unreal-editor') {
       message.success(t('mcp.server.installedUnrealEditor', { path: result.path }))
     } else if (result.success) {
-      message.success(
-        t(client === 'codex' ? 'mcp.server.installedCodex' : 'mcp.server.installedClaudeCode', {
-          path: result.path
-        })
-      )
+      message.success(t('mcp.server.installedClaudeCode', { path: result.path }))
     } else {
       message.error(t('mcp.server.installFailed', { error: result.error ?? '' }))
     }
@@ -1963,6 +1963,24 @@ onMounted(load)
         </div>
 
         <p v-if="host.error" class="error">{{ host.error }}</p>
+        <div class="setting-item">
+          <div class="setting-info">
+            <div class="setting-label">{{ t('mcp.server.codexHeading') }}</div>
+            <div class="setting-desc" role="status">
+              {{
+                t(codexReady && host.running ? 'mcp.server.installedCodex' : 'mcp.server.codexHint')
+              }}
+            </div>
+          </div>
+          <AppButton
+            variant="primary"
+            size="medium"
+            :disabled="installing !== '' || hostBusy || !!portError"
+            @click="installClient('codex')"
+          >
+            {{ t(installing === 'codex' ? 'mcp.server.codexBusy' : 'mcp.server.installCodex') }}
+          </AppButton>
+        </div>
 
         <!--
           运行中才有状态行。停着的时候一个字都不多说。
@@ -2039,9 +2057,6 @@ onMounted(load)
                   @click="installClient('claude-code')"
                 >
                   {{ t('mcp.server.installClaudeCode') }}
-                </button>
-                <button class="link" :disabled="installing !== ''" @click="installClient('codex')">
-                  {{ t('mcp.server.installCodex') }}
                 </button>
                 <button
                   class="link"

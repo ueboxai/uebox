@@ -374,9 +374,14 @@ First work out why the install failed from the output above. If you can run comm
       copyConfig: 'Copy config',
       copyToken: 'Copy token only',
       installClaudeCode: 'Add to Claude Code',
-      installCodex: 'Add to Codex',
+      installCodex: 'Set up Codex',
+      codexHeading: 'Use Unreal Box in Codex',
+      codexHint:
+        'Install the local plugin and start the service. Restart Codex and open the folder containing your .uproject to connect to the matching editor.',
+      codexBusy: 'Setting up…',
       installedClaudeCode: 'Added to Claude Code config ({path}). Restart Claude Code to use it.',
-      installedCodex: 'Added to Codex config ({path}). Restart Codex to use it.',
+      installedCodex:
+        'Plugin enabled. Restart Codex, open the project folder and ask “Which actors are in this level?”',
       installUnrealEditor: 'Add to Unreal Editor',
       installedUnrealEditor:
         'Added to the Unreal Assistant settings of {path}. Restart the editor to use it.',

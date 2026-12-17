@@ -318,7 +318,29 @@ describe('渐进披露', () => {
     expect(installClient).toHaveBeenCalledWith('unreal-canvas')
   })
 
-  it('复制配置是唯一的按钮，破坏性的重置降级成最右边的链接', async () => {
+  it('直接配置 Codex，不用先找连接配置或复制令牌', async () => {
+    installClient.mockResolvedValue({ success: true, path: 'local', status: RUNNING })
+    const wrapper = await mountPanel()
+    const button = wrapper.findAll('.host .app-button').find((b) => b.text() === '一键配置 Codex')
+    expect(wrapper.text()).toContain('.uproject')
+    await button!.trigger('click')
+    await flushPromises()
+    expect(installClient).toHaveBeenCalledWith('codex')
+    expect(wrapper.text()).toContain('插件已启用')
+    expect(wrapper.text()).not.toContain(TOKEN)
+  })
+
+  it('配置 Codex 失败时保留重试入口，不提示成功', async () => {
+    installClient.mockResolvedValue({ success: false, error: 'Unavailable' })
+    const wrapper = await mountPanel()
+    const button = wrapper.findAll('.host .app-button').find((b) => b.text() === '一键配置 Codex')
+    await button!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('插件已启用')
+    expect(button!.attributes('disabled')).toBeUndefined()
+  })
+
+  it('连接配置内只有复制是按钮，破坏性的重置降级成最右边的链接', async () => {
     const wrapper = await mountPanel()
     await openDisclosure(wrapper, '连接配置')
 
@@ -329,7 +351,6 @@ describe('渐进披露', () => {
     const links = actions.findAll('.link').map((b) => b.text())
     expect(links).toEqual([
       '写入 Claude Code',
-      '写入 Codex',
       '写入虚幻编辑器',
       '写入 Unreal Canvas',
       '只复制令牌',

@@ -1,4 +1,5 @@
 import { join, resolve } from 'node:path'
+import { judgeAutonomous } from './autonomous.mjs'
 import { describe, expect, it } from 'vitest'
 import {
   caseSize,
@@ -83,6 +84,33 @@ function session(count: number, broken = false): string {
 }
 
 describe('door benchmark', () => {
+  it('requires a Codex save, a later verified play, actual input samples and no protected writes', () => {
+    const base = { server: 'uebox', status: 'completed' }
+    const save = { ...base, tool: 'ue_save', receipt: { success: true, still_dirty_count: 0 } }
+    const play = {
+      ...base,
+      tool: 'ue_playtest',
+      receipt: {
+        success: true,
+        ran: true,
+        ended_by: 'duration',
+        error_count: 0,
+        levels: { persistent: { package: '/Game/Bench/Team' } }
+      }
+    }
+    const protectedWrite = {
+      ...base,
+      tool: 'ue_set_property',
+      receipt: { success: true, actors: [{ name: 'Door_11' }] }
+    }
+    const log = session(12)
+    expect(judgeAutonomous('Team', [save, play], log).passed).toBe(true)
+    expect(() => judgeAutonomous('Team', [play, save], log)).toThrow()
+    expect(() => judgeAutonomous('Team', [protectedWrite, save, play], log)).toThrow()
+    expect(() => judgeAutonomous('Team', [save, play], '')).toThrow()
+    expect(() => judgeAutonomous('Team', [save, { ...play, status: 'failed' }], log)).toThrow()
+  })
+
   it('checks the explicit editor target, including a .uproject path', () => {
     const copy = resolve('fixture/run')
     const result = { ok: true, project: { path: join(copy, 'DoorBench.uproject') } }

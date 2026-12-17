@@ -2,6 +2,18 @@
 
 在 Windows 的 UE 5.7 第三人称模板中生成两张关卡。每轮启动独立的盒子和编辑器，用公开的 `uebox projects wait` 核对工程路径，再用 `tools batch --dry-run` 和 `tools batch` 操作引擎。没有调用调试 HTTP，也没有调用 `uebox ask`。
 
+## Codex 原生插件全自主基准
+
+先编译盒子及 CLI，按下文准备套件。设置 `UE_57_ROOT` 和 `UEBOX_BENCH_CODEX_CLI`（支持插件的 Codex 可执行文件绝对路径）。`UEBOX_BENCH_CODEX_HOME` 必须是本次专用的新目录，只允许已有测试登录文件 `auth.json`。可用 `UEBOX_BENCH_MODEL` 指定模型。运行会调用已登录的 Codex 服务并消耗模型额度，保留测试账号目录的隐私。
+
+```powershell
+pnpm exec node tests/manual/door-bench/run.mjs suite-qfSGeg Team codex-auto
+```
+
+把套件名换成本机生成的名称。基准走设置页同一安装入口，使用独立配置和 29880、29881 端口。Codex 从工程副本根目录启动，只收到一条中文需求。文件沙箱只读，编辑器写入走插件。基准只负责准备、故障起点检查和独立评分，不提供工具名、故障清单、属性值或修改步骤。评分核查工具回执、Codex 最后一次 PIE 的真实按键采样，并另外试玩和重开复测。工程内置探针负责按键输入。原始日志在副本的 `Saved/Logs` 下。
+
+2026-12-17，UE 5.7.4、Codex CLI 0.171.0、gpt-6.3-astra。首次运行 `Team-iTIUcs` 在独立复查时宿主连接超时，未通过。改为异步等待客户端并启用 Windows 只读沙箱后，用全新副本 `Team-EJF3Uf` 重跑。起点 2/12，Codex 试玩、独立复测、重开后复测均为 12/12。两份蓝图编译正常，保存后无残余脏包。未写 11、12 号门。Codex 耗时 137.78 秒，全程 277.28 秒。一个 Python 调用因审批限制失败，未放宽权限。只统计本次样本，不能据此推算稳定通过率。
+
 ## 第一轮测什么
 
 | 关卡 | 起始故障 | 正确答案 |

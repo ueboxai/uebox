@@ -1,0 +1,104 @@
+/** @vitest-environment node */
+import { promises as fs } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createCodexServer } from './codexServer.js'
+import { connect, type Session } from './connection.js'
+import { startFakeBox, type FakeBox } from './testServer.js'
+
+let dir: string
+let box: FakeBox
+let session: Session
+let client: Client
+const edit = vi.fn((_args: unknown, path?: string) => ({
+  content: [{ type: 'text', text: path ?? 'unexpected fallback' }],
+  structuredContent: { path }
+}))
+
+beforeEach(async () => {
+  edit.mockClear()
+  dir = (await fs.mkdtemp(join(tmpdir(), 'Codex 工程 '))).replaceAll('\\', '/')
+  await fs.mkdir(join(dir, 'Source'))
+  await fs.writeFile(join(dir, 'Game.uproject'), '{}')
+  box = await startFakeBox({
+    token: 'fixture',
+    tools: [
+      {
+        name: 'edit',
+        meta: { namespace: 'ue.test', risk: 'mutating', projectScoped: true },
+        handle: edit
+      },
+      {
+        name: 'ask',
+        meta: {
+          namespace: 'ue.test',
+          risk: 'mutating',
+          projectScoped: true,
+          requiresExplicitApproval: true
+        },
+        handle: edit
+      },
+      { name: 'task', meta: { namespace: 'agent', risk: 'destructive' }, handle: edit },
+      {
+        name: 'ue_session_health',
+        meta: { namespace: 'ue.test', risk: 'safe' },
+        handle: () => ({ content: [{ type: 'text', text: 'other editor online' }] })
+      }
+    ]
+  })
+  session = await connect({ url: box.url, token: 'fixture', source: 'test' })
+  client = new Client({ name: 'simulated-codex', version: '1' })
+})
+
+afterEach(async () => {
+  await client.close()
+  await session.close()
+  await box.close()
+  await fs.rm(dir, { recursive: true, force: true })
+})
+
+async function openWorkspace(): Promise<void> {
+  const server = await createCodexServer(session, join(dir, 'Source'))
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await server.connect(a)
+  await client.connect(b)
+}
+
+it('pins the nearest project, forwards actual results, ignores client targeting and refuses unlisted tools', async () => {
+  await openWorkspace()
+  expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['edit', 'ue_session_health'])
+  const reply = await client.callTool({
+    name: 'edit',
+    _meta: { unrealBox: { projectPath: 'other' } }
+  })
+  expect(reply.structuredContent).toEqual({ path: dir })
+  expect((await client.callTool({ name: 'task' })).isError).toBe(true)
+  expect(edit).toHaveBeenCalledTimes(1)
+})
+
+it.each(['.git', 'ambiguous', 'changed'])(
+  'rejects %s workspaces even with another online editor',
+  async (kind) => {
+    if (kind === '.git') await fs.writeFile(join(dir, 'Source/.git'), 'gitdir: elsewhere')
+    if (kind === 'ambiguous') await fs.writeFile(join(dir, 'Another.uproject'), '{}')
+    await openWorkspace()
+    if (kind === 'changed') await fs.writeFile(join(dir, 'Source/Nested.uproject'), '{}')
+    else expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['ue_session_health'])
+    const health = await client.callTool({ name: 'ue_session_health' })
+    expect(health.content).toHaveLength(2)
+    expect((await client.callTool({ name: 'edit' })).isError).toBe(true)
+    expect(edit).not.toHaveBeenCalled()
+  }
+)
+
+it('rejects a host that would silently ignore project targeting', async () => {
+  await expect(
+    createCodexServer(
+      { ...session, capability: { ...session.capability!, projectTargeting: false } },
+      dir
+    )
+  ).rejects.toThrow('binding')
+})

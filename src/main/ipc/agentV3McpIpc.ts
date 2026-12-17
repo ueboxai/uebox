@@ -319,6 +319,13 @@ export function registerAgentV3McpIPC(): void {
         }
         let status = mcpServerStatus()
         if (!status.running) status = await startMcpServer(mcpSessionSource, {})
+        if (!status.running) {
+          return {
+            success: false,
+            error: status.error ?? 'MCP 服务启动失败',
+            status: await withHostSettings(status)
+          }
+        }
         return {
           success: true,
           path,

@@ -10,6 +10,7 @@ files:
   - resources/icon*.{png,ico}
   - resources/plugins/*.zip
   - resources/plugins/ualink-config.json
+  - resources/codex/skills/uebox/SKILL.md
   - LICENSE
   - THIRD-PARTY-NOTICES.md
   - licenses/**
