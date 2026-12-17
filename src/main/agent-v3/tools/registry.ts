@@ -90,6 +90,7 @@ import { sequencerTools } from './ue-sequencer'
 import { inspectTools } from './ue-inspect'
 import { blueprintChangeTools } from './blueprintChanges'
 import { prepareProjectTool } from './prepareProject'
+import { taskHistoryTools } from './taskHistory'
 import { dataTableTools } from './ue-datatable'
 
 // ── V2 工具工厂 ──────────────────────────────────────────────────────────
@@ -1280,6 +1281,7 @@ export function listToolRisks(): Record<string, ToolRisk> {
 
   table[assetGuidelinesTool.name] = assetGuidelinesTool.unrealBox.risk
   table[prepareProjectTool.name] = prepareProjectTool.unrealBox.risk
+  for (const tool of taskHistoryTools()) table[tool.name] = tool.unrealBox.risk
 
   for (const tool of engineTools) {
     table[tool.name] = tool.unrealBox.risk
@@ -1461,7 +1463,9 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
     // 细粒度只读：组件级回读（actor.inspect_components）、材质图切片（复用 material.get_graph）
     ...inspectTools(),
     ...blueprintChangeTools(),
-    ...(deps.workspaceLaunch ? [prepareProjectTool as unknown as UnrealAgentTool<never>] : []),
+    ...(deps.workspaceLaunch
+      ? [prepareProjectTool as unknown as UnrealAgentTool<never>, ...taskHistoryTools()]
+      : []),
     // 内容浏览器整理（content.naming_audit / batch_move / dependencies / migrate）。
     // 同样走 C++；ue_content_move 从 REGISTRATIONS 里的单资产适配件换成了这里的批量版
     ...contentOrganizeTools(),

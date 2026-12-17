@@ -16,6 +16,7 @@
 #include "UAL_AgentUndo.h"
 #include "UAL_BlueprintChanges.h"
 #include "UAL_TouchedPackages.h"
+#include "UAL_TaskCapture.h"
 #include "UAL_RegistryReady.h"
 #include "UAL_EditorHealth.h"
 #include "UAL_ContentBrowserExt.h"
@@ -53,6 +54,7 @@ void FUnrealAgentLinkModule::StartupModule()
 	// 挂在命令处理器之前：它靠引擎的包标脏事件记录「哪些包是我们改的」，
 	// 漏挂的话 editor.save 会永远认为什么都没改过
 	FUAL_TouchedPackages::Initialize();
+	UAL_TaskCapture::Initialize();
 
 	// agent 的每一步进它自己那条撤销栈，不压在用户的撤销历史上。
 	// 这里只挂「换图就清空」的事件，缓冲本身是第一条命令进来时才建的
@@ -162,6 +164,7 @@ void FUnrealAgentLinkModule::ShutdownModule()
 
 	// 摘掉包标脏委托，别在模块卸载后留个指向已卸载代码的悬空回调
 	FUAL_TouchedPackages::Shutdown();
+	UAL_TaskCapture::Shutdown();
 
 	// 必须把全局撤销缓冲还给编辑器再撒手 —— 少了这一步，编辑器会带着一条
 	// 即将被 GC 的缓冲继续跑，用户下一次 Ctrl+Z 就崩

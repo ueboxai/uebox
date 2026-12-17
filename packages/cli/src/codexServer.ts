@@ -1,5 +1,6 @@
 /** One stdio connection per Codex workspace. Never use the single-editor fallback. */
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
@@ -11,6 +12,20 @@ import { findProjectUpwards } from './project.js'
 import type { ToolMeta } from './tools.js'
 
 const helpers = new Set(['ue_session_health', 'box_status', 'load_skill', 'read_skill_resource'])
+
+// Codex supplies the same turn id on all tool calls for one user request,
+// including calls made through code mode. Never forward the rest of its metadata.
+export function snapshotId(meta: Record<string, unknown> | undefined, fallback: string): string {
+  const turn = meta?.['x-codex-turn-metadata'] as Record<string, unknown> | undefined
+  const id = turn?.turn_id
+  const thread = turn?.thread_id ?? meta?.threadId
+  return typeof id === 'string' && id && typeof thread === 'string' && thread
+    ? createHash('sha256')
+        .update(JSON.stringify([thread, id]))
+        .digest('hex')
+        .slice(0, 32)
+    : fallback
+}
 
 async function binding(cwd: string): Promise<{ path?: string; message: string }> {
   try {
@@ -51,6 +66,7 @@ export async function createCodexServer(
 ): Promise<Server> {
   const initial = await binding(cwd)
   const tools = await listWorkspaceTools(session, !!initial.path)
+  let batch = randomUUID().replaceAll('-', '')
   let recovering: Promise<void> | undefined
   // Probe before dispatch. A lost reply never causes a write to be replayed.
   async function ensureConnected(): Promise<void> {
@@ -92,6 +108,11 @@ export async function createCodexServer(
       instructions: [
         session.client.getInstructions(),
         initial.message,
+        ...(tools.has('ue_task_history')
+          ? [
+              'Saved edits are grouped automatically. For task rollback inspect ue_task_history before launching UE. Use ue_restore_task only on explicit request, never force or bulk undo.'
+            ]
+          : []),
         ...(tools.has('ue_prepare_project')
           ? [
               'For live editor requests, if the bound project is offline, call ue_prepare_project with no arguments to start or reconnect it.'
@@ -131,14 +152,17 @@ export async function createCodexServer(
         _meta: {
           unrealBox: {
             cliContractVersion: CLI_CONTRACT_VERSION,
-            ...(scoped && { projectPath: initial.path })
+            ...(scoped && {
+              projectPath: initial.path,
+              snapshotId: snapshotId(params._meta, batch)
+            })
           }
         }
       },
       undefined,
       {
         signal: extra.signal,
-        timeout: 180_000,
+        timeout: params.name === 'ue_restore_task' ? 270_000 : 180_000,
         ...(progressToken !== undefined && {
           onprogress: (update) =>
             void extra
@@ -150,6 +174,7 @@ export async function createCodexServer(
         })
       }
     )
+    if (params.name === 'ue_save' && !result.isError) batch = randomUUID().replaceAll('-', '')
     if (params.name === 'ue_session_health' && Array.isArray(result.content)) {
       const hint =
         initial.path && tools.has('blueprint_impact')

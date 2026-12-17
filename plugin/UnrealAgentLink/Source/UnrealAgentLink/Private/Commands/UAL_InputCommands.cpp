@@ -1,4 +1,5 @@
 #include "UAL_InputCommands.h"
+#include "UAL_TaskCapture.h"
 
 #include "UAL_CommandUtils.h"
 #include "UAL_ReflectCall.h"
@@ -1442,6 +1443,11 @@ namespace
 		bool bConfigSaved = true;
 		if (!bAlready)
 		{
+			if (!UAL_TaskCapture::BeforeWrite(FPaths::ProjectConfigDir() / TEXT("DefaultInput.ini")))
+			{
+				UAL_CommandUtils::SendError(RequestId, 500, TEXT("Cannot snapshot input configuration."));
+				return;
+			}
 			Settings->SaveKeyMappings();
 			// SaveKeyMappings 只写本机的 Saved/Config；要跟着工程走得写回 Config/DefaultInput.ini
 			bConfigSaved = Settings->TryUpdateDefaultConfigFile();

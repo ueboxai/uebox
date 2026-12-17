@@ -30,6 +30,7 @@
 #include "UAL_AssetGuidelineCommands.h"
 #include "UAL_AssetLockState.h"
 #include "UAL_CommandScope.h"
+#include "UAL_TaskCapture.h"
 
 
 #include "Async/Async.h"
@@ -142,7 +143,13 @@ void FUAL_CommandHandler::ProcessMessage(const FString& JsonPayload)
 	 * 「只存 agent 自己改过的」「只撤 agent 自己做过的」都是这么来的。
 	 */
 	FUAL_CommandScope TouchScope;
-	(*Handler)(ParamsObj ? *ParamsObj : MakeShared<FJsonObject>(), RequestId);
+	FString Capture, Task;
+	Root->TryGetStringField(TEXT("taskCapture"), Capture);
+	Root->TryGetStringField(TEXT("taskOwner"), Task);
+	UAL_TaskCapture::Run(Capture, Task, RequestId, [&]()
+	{
+		(*Handler)(ParamsObj ? *ParamsObj : MakeShared<FJsonObject>(), RequestId);
+	});
 }
 
 void FUAL_CommandHandler::RegisterCommands()
@@ -151,6 +158,7 @@ void FUAL_CommandHandler::RegisterCommands()
 	// 新增命令只需在对应模块的 RegisterCommands 中添加即可
 	
 	FUAL_SystemCommands::RegisterCommands(CommandMap);
+	CommandMap.Add(TEXT("editor.task_receipt"), &UAL_TaskCapture::Receipt);
 	FUAL_LevelCommands::RegisterCommands(CommandMap);
 	FUAL_EditorCommands::RegisterCommands(CommandMap);
 	FUAL_ActorCommands::RegisterCommands(CommandMap);

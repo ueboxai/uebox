@@ -4,6 +4,7 @@
 // 抄一遍的话两条命令迟早会对同一件事给出两个答案
 #include "UAL_LevelCommands.h"
 #include "UAL_TouchedPackages.h"
+#include "UAL_TaskCapture.h"
 #include "UAL_FocusContext.h"
 #include "UAL_CodexHandoff.h"
 #include "UAL_SavablePackage.h"
@@ -2145,6 +2146,11 @@ void FUAL_EditorCommands::Handle_SetConfig(const TSharedPtr<FJsonObject>& Payloa
 			Canonical = TEXT("Game");
 		}
 
+		if (!UAL_TaskCapture::BeforeWrite(FPaths::ProjectConfigDir() / (TEXT("Default") + Canonical + TEXT(".ini"))))
+		{
+			UAL_CommandUtils::SendError(RequestId, 500, TEXT("Cannot snapshot project configuration."));
+			return;
+		}
 		FString DefaultIni;
 		FString Expected = Value;
 		FString Via;
@@ -2955,6 +2961,12 @@ void FUAL_EditorCommands::Handle_GetDirty(const TSharedPtr<FJsonObject>& /*Paylo
 	Result->SetNumberField(TEXT("other_count"), OtherJson.Num());
 	Result->SetArrayField(TEXT("touched"), TouchedJson);
 	Result->SetArrayField(TEXT("other"), OtherJson);
+	TArray<TSharedPtr<FJsonValue>> Unsavable;
+	for (const FString& Name : UAL_DirtyPackagesForDestructiveOp().Unsavable)
+	{
+		Unsavable.Add(MakeShared<FJsonValueString>(Name));
+	}
+	Result->SetArrayField(TEXT("unsavable"), Unsavable);
 	Result->SetStringField(
 		TEXT("note"),
 		TEXT("'touched' was modified by this plugin; 'other' was modified elsewhere (most likely by the user by hand). editor.save defaults to saving only 'touched'."));

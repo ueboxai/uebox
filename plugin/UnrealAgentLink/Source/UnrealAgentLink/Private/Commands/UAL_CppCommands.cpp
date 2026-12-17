@@ -17,6 +17,7 @@
 #include "Misc/CompilationResult.h"
 #include "Misc/EngineVersionComparison.h"
 #include "Misc/FileHelper.h"
+#include "UAL_TaskCapture.h"
 #include "Misc/HotReloadInterface.h"
 #include "Misc/Paths.h"
 #include "ModuleDescriptor.h"
@@ -752,6 +753,12 @@ void FUAL_CppCommands::Handle_AddClass(const TSharedPtr<FJsonObject>& Payload, c
 	{
 		UAL_CommandUtils::SendError(RequestId, 500,
 			FString::Printf(TEXT("读引擎的类模板失败：%s"), *FailReason.ToString()));
+		return;
+	}
+	if (!UAL_TaskCapture::BeforeWrite(HeaderFile) || !UAL_TaskCapture::BeforeWrite(SourceFile) ||
+		!UAL_TaskCapture::BeforeWrite(FPaths::GetProjectFilePath()))
+	{
+		UAL_CommandUtils::SendError(RequestId, 500, TEXT("Cannot snapshot C++ files."));
 		return;
 	}
 	if (!GameProjectUtils::WriteOutputFile(HeaderFile, HeaderText, FailReason))

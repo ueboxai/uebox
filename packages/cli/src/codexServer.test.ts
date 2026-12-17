@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createCodexServer } from './codexServer.js'
+import { createCodexServer, snapshotId } from './codexServer.js'
 import { connect, type Session } from './connection.js'
 import { startFakeBox, type FakeBox } from './testServer.js'
 
@@ -66,6 +66,29 @@ async function openWorkspace(reconnect?: () => Promise<Session>): Promise<void> 
   await server.connect(a)
   await client.connect(b)
 }
+
+it('groups calls by Codex thread and turn without passing private metadata downstream', async () => {
+  const metadata = (thread_id: string, turn_id: string): Record<string, unknown> => ({
+    'x-codex-turn-metadata': { thread_id, turn_id }
+  })
+  const first = metadata('thread', 'turn')
+  const id = snapshotId(first, 'batch')
+  expect(id).toMatch(/^[a-f0-9]{32}$/)
+  expect(snapshotId(first, 'reconnected')).toBe(id)
+  expect(snapshotId(metadata('other', 'turn'), 'batch')).not.toBe(id)
+  expect(snapshotId(metadata('thread', 'next'), 'batch')).not.toBe(id)
+  expect(snapshotId(undefined, 'batch')).toBe('batch')
+  await openWorkspace()
+  const dispatch = vi.spyOn(session.client, 'callTool')
+  await client.callTool({ name: 'edit', _meta: { ...first, private: 'local' } })
+  expect(dispatch.mock.calls[0][0]._meta).toEqual({
+    unrealBox: {
+      projectPath: dir,
+      snapshotId: id,
+      cliContractVersion: expect.any(Number)
+    }
+  })
+})
 
 it('reconnects before dispatch without replaying a mutation or losing the binding', async () => {
   const reconnect = vi.fn(() => connect({ url: box.url, token: 'fixture', source: 'test' }))

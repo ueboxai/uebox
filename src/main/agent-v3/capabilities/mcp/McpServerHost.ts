@@ -30,6 +30,7 @@ import {
   type ServerResponse
 } from 'http'
 import { randomBytes, randomUUID } from 'crypto'
+import { capturesSavedFiles } from '../../../services/project/taskCapture'
 import type { Duplex } from 'stream'
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
@@ -672,10 +673,10 @@ export class McpServerHost {
 
     let target: ReturnType<typeof resolveExternalTarget>
     try {
-      // Only the launcher can receive an offline target. All editor RPCs still require a live match.
+      // Project-local history and the launcher also work while the editor is closed.
       target = resolveExternalTarget(
         request.params._meta?.unrealBox,
-        tool.name === 'ue_prepare_project'
+        ['ue_prepare_project', 'ue_task_history', 'ue_restore_task'].includes(tool.name)
       )
     } catch (error) {
       if (error instanceof ExternalTargetError) {
@@ -708,15 +709,41 @@ export class McpServerHost {
       // 跑在这条会话自己的目标上：一开始是空的，和没有上下文一样落到「恰好一个连接才回退」；
       // `open_project` 切过去之后整条会话都发往它
       const store = target ? undefined : session.target
+      const snapshotId = (request.params._meta?.unrealBox as { snapshotId?: unknown } | undefined)
+        ?.snapshotId
+      let note: string | undefined
+      const dispatch = async (): ReturnType<typeof tool.execute> => {
+        if (
+          !target?.projectPath ||
+          !target.connectionId ||
+          typeof snapshotId !== 'string' ||
+          !/^[a-f0-9]{32}$/.test(snapshotId) ||
+          tool.unrealBox.risk === 'safe' ||
+          !capturesSavedFiles(tool.name)
+        )
+          return execute()
+        const { captureTask } = await import('../../../services/project/taskHistory')
+        const captured = await captureTask(
+          target.projectPath,
+          target.connectionId,
+          snapshotId,
+          tool.name,
+          execute
+        )
+        note = captured.note
+        return captured.result
+      }
       const result = target
-        ? await runWithTargetConnectionId(target, execute)
+        ? await runWithTargetConnectionId(target, dispatch)
         : store
           ? await runWithTargetStore(store, execute)
           : await execute()
 
       const structured = toStructuredContent(tool.name, result.details)
       return {
-        content: result.content as never[],
+        content: (note
+          ? [...result.content, { type: 'text', text: note }]
+          : result.content) as never[],
         ...(structured ? { structuredContent: structured } : {})
       }
     } catch (error) {
