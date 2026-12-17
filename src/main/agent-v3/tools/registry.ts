@@ -93,6 +93,8 @@ import { prepareProjectTool } from './prepareProject'
 import { taskHistoryTools } from './taskHistory'
 import { projectMemoryTools } from './projectMemory'
 import { localLibraryTools } from './localLibrary'
+import { exploreTool } from './explore'
+import { deliveryTools } from './delivery'
 import { locateTool } from './locate'
 import { playDiagnosticsTool } from './playDiagnostics'
 import { dataTableTools } from './ue-datatable'
@@ -1287,6 +1289,8 @@ export function listToolRisks(): Record<string, ToolRisk> {
   table[prepareProjectTool.name] = prepareProjectTool.unrealBox.risk
   table[playDiagnosticsTool.name] = playDiagnosticsTool.unrealBox.risk
   table[locateTool.name] = locateTool.unrealBox.risk
+  table[exploreTool.name] = exploreTool.unrealBox.risk
+  for (const tool of deliveryTools()) table[tool.name] = tool.unrealBox.risk
   for (const tool of [...taskHistoryTools(), ...projectMemoryTools(), ...localLibraryTools()])
     table[tool.name] = tool.unrealBox.risk
 
@@ -1475,6 +1479,8 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
       ? [
           prepareProjectTool as unknown as UnrealAgentTool<never>,
           playDiagnosticsTool as unknown as UnrealAgentTool<never>,
+          exploreTool as unknown as UnrealAgentTool<never>,
+          ...deliveryTools(),
           ...taskHistoryTools(),
           ...projectMemoryTools(),
           ...localLibraryTools()

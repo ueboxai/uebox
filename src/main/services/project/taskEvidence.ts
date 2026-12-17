@@ -109,6 +109,17 @@ export async function evidence(
         if (ref) (event.images ??= []).push(ref)
       }
     }
+  } else if (tool === 'ue_explore') {
+    if (['observed', 'incomplete', 'errors'].includes(String(d.status)))
+      event.status = String(d.status)
+    event.targets = unique(strings(objects(d.visits).map((v) => v.target)))
+    event.keys = unique(
+      strings(
+        objects(d.visits)
+          .filter((v) => v.confirmed_input === true)
+          .map((v) => v.key)
+      )
+    )
   } else if (tool === 'ue_save') {
     event.targets = strings(d.saved)
     if (strings(d.not_loaded).length || strings(d.skipped).length) event.status = 'partial'

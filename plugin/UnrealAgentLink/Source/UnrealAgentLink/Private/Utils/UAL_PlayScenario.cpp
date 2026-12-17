@@ -1,6 +1,10 @@
 #include "UAL_PlayScenario.h"
 
 #include "UAL_InputCommands.h"
+#include "UAL_PieBotCommands.h"
+#include "UAL_CommandUtils.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
 #include "Components/SceneComponent.h"
 #include "Components/TextBlock.h"
 #include "EngineUtils.h"
@@ -70,6 +74,21 @@ TSharedPtr<FJsonValue> ReadObservedValue(AActor* Actor, const FString& Path)
 
 bool FUAL_PlayScenario::Parse(const FJsonObject& Data)
 {
+	if (Data.TryGetBoolField(TEXT("explore"), bExplore) && bExplore)
+	{
+		FString Key;
+		Data.TryGetStringField(TEXT("match"), Filter);
+		Data.TryGetStringArrayField(TEXT("watch"), Watch);
+		Data.TryGetNumberField(TEXT("limit"), Limit);
+		Data.TryGetNumberField(TEXT("radius_cm"), RadiusCm);
+		if (Data.TryGetStringField(TEXT("key"), Key) && !Key.IsEmpty())
+		{
+			UseKey = FKey(FName(*Key));
+			if (!UseKey.IsValid()) return false;
+		}
+		return Filter.Len() <= 80 && Limit >= 1 && Limit <= 48 && Watch.Num() <= 8
+			&& RadiusCm >= 10 && RadiusCm <= 400 && !Data.HasField(TEXT("steps"));
+	}
 	const TArray<TSharedPtr<FJsonValue>>* Actions = nullptr;
 	if (!Data.TryGetStringArrayField(TEXT("targets"), Targets) || Targets.Num() < 1 || Targets.Num() > 16 ||
 		!Data.TryGetStringArrayField(TEXT("watch"), Watch) || Watch.Num() < 1 || Watch.Num() > 8 ||
@@ -128,6 +147,7 @@ void FUAL_PlayScenario::Tick(UWorld* World, TFunctionRef<void()> Capture)
 	APlayerController* PC = World->GetFirstPlayerController();
 	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
 	if (!Pawn) return;
+	if (bExplore) { Explore(World, PC, Pawn); return; }
 	const FString& Name = Targets[TargetIndex];
 	const FStep& Step = Steps[StepIndex];
 	if (StepIndex == 0 && Ticks == 0)
@@ -221,8 +241,204 @@ TSharedPtr<FJsonObject> FUAL_PlayScenario::Report() const
 {
 	TSharedPtr<FJsonObject> Out = MakeShared<FJsonObject>();
 	Out->SetArrayField(TEXT("samples"), Samples);
+	if (bExplore)
+	{
+		if (Spawn) Out->SetObjectField(TEXT("spawn"), Spawn);
+		Out->SetNumberField(TEXT("discovered"), Discovered);
+		Out->SetBoolField(TEXT("complete"), bFinished && Discovered == Samples.Num());
+		if (Visit) Out->SetObjectField(TEXT("interrupted"), Visit);
+		return Out;
+	}
 	Out->SetBoolField(TEXT("complete"), TargetIndex == Targets.Num() && Error.IsEmpty());
 	if (!Error.IsEmpty()) Out->SetStringField(TEXT("error"), Error);
 	else if (!Done()) Out->SetStringField(TEXT("error"), TEXT("PIE ended before all steps ran. Check possession, duration and target reachability."));
 	return Out;
+}
+
+// Sample the same safe property subset as explicit scenarios. Add component
+// transforms so an unknown interaction can be investigated without a probe.
+TSharedPtr<FJsonObject> FUAL_PlayScenario::Observe(AActor* Actor) const
+{
+	TSharedPtr<FJsonObject> Values = MakeShared<FJsonObject>();
+	for (const FString& Field : Watch) Values->SetField(Field, ReadObservedValue(Actor, Field));
+	for (UActorComponent* C : Actor->GetComponents())
+	{
+		USceneComponent* Scene = Cast<USceneComponent>(C);
+		if (!Scene || !Scene->IsRegistered() || Scene->Mobility != EComponentMobility::Movable) continue;
+		if (Values->Values.Num() >= 56) break;
+		const FString Prefix = Scene->GetName() + TEXT(".");
+		const FRotator R = Scene->GetRelativeRotation();
+		Values->SetNumberField(Prefix + TEXT("yaw"), R.Yaw);
+		Values->SetNumberField(Prefix + TEXT("pitch"), R.Pitch);
+		Values->SetNumberField(Prefix + TEXT("roll"), R.Roll);
+		Values->SetBoolField(Prefix + TEXT("visible"), Scene->IsVisible());
+		const FVector P = Scene->GetRelativeLocation();
+		Values->SetNumberField(Prefix + TEXT("x"), P.X);
+		Values->SetNumberField(Prefix + TEXT("y"), P.Y);
+		Values->SetNumberField(Prefix + TEXT("z"), P.Z);
+	}
+	return Values;
+}
+
+void FUAL_PlayScenario::FinishVisit(const FString& Status)
+{
+	ReleaseKey();
+	Visit->SetStringField(TEXT("status"), Status);
+	Samples.Add(MakeShared<FJsonValueObject>(Visit));
+	Visit.Reset();
+	Target.Reset();
+	Route.Reset();
+	Waypoint = StepIndex = Ticks = Retries = 0;
+}
+
+void FUAL_PlayScenario::Explore(UWorld* World, APlayerController* PC, APawn* Pawn)
+{
+	const FVector Here = Pawn->GetActorLocation();
+	const UPawnMovementComponent* Movement = Pawn->GetMovementComponent();
+	const float Speed = Movement ? Movement->GetMaxSpeed() : 600.f;
+	if (!Spawn) Spawn = UAL_CommandUtils::MakeVectorJson(Here);
+	if (!Visit)
+	{
+		// Rescan after each visit so spawned objects and streamed actors can join the tour.
+		double Nearest = TNumericLimits<double>::Max();
+		int32 Remaining = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			AActor* A = *It;
+			if (Visited.Contains(A) || !FUAL_PieBotCommands::IsCandidate(A, Pawn)) continue;
+			FString Description = A->GetActorLabel(false) + TEXT(" ") + A->GetClass()->GetName();
+			for (const FName Tag : A->Tags) Description += TEXT(" ") + Tag.ToString();
+			if (!Filter.IsEmpty())
+			{
+				if (!Description.Contains(Filter)) continue;
+			}
+			else
+			{
+				bool bLikely = A->InputComponent != nullptr;
+				for (const TCHAR* Hint : { TEXT("Door"), TEXT("Interact"), TEXT("Switch"), TEXT("Button"), TEXT("Lever"),
+					TEXT("Trigger"), TEXT("Pickup"), TEXT("Coin"), TEXT("Key"), TEXT("Chest"), TEXT("Portal"), TEXT("Checkpoint"),
+					TEXT("门"), TEXT("交互"), TEXT("开关"), TEXT("拾取"), TEXT("金币"), TEXT("钥匙") })
+					if (Description.Contains(Hint)) { bLikely = true; break; }
+				if (!bLikely && !A->FindFunction(TEXT("Interact")) && !A->FindFunction(TEXT("Use"))) continue;
+			}
+			++Remaining;
+			const double Distance = FVector::DistSquared(Here, A->GetActorLocation());
+			if (Distance < Nearest) { Target = A; Nearest = Distance; }
+		}
+		Discovered = FMath::Max(Discovered, Samples.Num() + Remaining);
+		if (!Target.IsValid() || Samples.Num() >= Limit) { bFinished = true; return; }
+		Visited.Add(Target);
+		const FVector Goal = Target->GetActorLocation();
+		// Approach a usable side of the object instead of aiming at a solid
+		// pivot. Always measure actual reach against the actor itself below.
+		const FVector Normal = Target->GetActorForwardVector().GetSafeNormal2D();
+		const double Side = FVector::DotProduct((Here - Goal).GetSafeNormal2D(), Normal) < -0.25 ? -1.0 : 1.0;
+		const FVector Approach = Goal + Normal * (Side * RadiusCm * 0.60);
+		Visit = MakeShared<FJsonObject>();
+		Visit->SetStringField(TEXT("target"), Target->GetActorLabel());
+		Visit->SetStringField(TEXT("name"), Target->GetName());
+		Visit->SetStringField(TEXT("class"), Target->GetClass()->GetName());
+		Visit->SetObjectField(TEXT("location"), UAL_CommandUtils::MakeVectorJson(Goal));
+		Visit->SetObjectField(TEXT("from"), UAL_CommandUtils::MakeVectorJson(Here));
+		// A targeted follow-up can start far from the object. Allow travel
+		// time plus a detour budget, still bounded by the PIE session.
+		LastProgress = LastTime;
+		Deadline = LastTime + 12.0 + FVector::Dist2D(Here, Goal) / FMath::Max(Speed, 1.f);
+		BestDistance = TNumericLimits<double>::Max();
+		UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		FNavLocation Projected;
+		if (Nav && Nav->GetDefaultNavDataInstance() && Nav->ProjectPointToNavigation(Approach, Projected,
+			FVector(RadiusCm, RadiusCm, 250), static_cast<const ANavigationData*>(nullptr)))
+		{
+			UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World, Here, Projected.Location, Pawn);
+			if (Path && Path->IsValid() && !Path->IsPartial()) Route = Path->PathPoints;
+		}
+		if (Route.IsEmpty())
+		{
+			FUAL_PieBotCommands::PlanGrid(World, Pawn, Approach, 150.f, Route);
+			Visit->SetStringField(TEXT("route"), TEXT("grid"));
+		}
+		else Visit->SetStringField(TEXT("route"), TEXT("navmesh"));
+		Visit->SetNumberField(TEXT("waypoints"), Route.Num());
+	}
+	if (!Target.IsValid() || Target->GetWorld() != World) { FinishVisit(TEXT("disappeared")); return; }
+	const FVector Delta = Target->GetActorLocation() - Here;
+	const double Distance = Delta.Size2D();
+	Visit->SetNumberField(TEXT("distance_xy"), Distance);
+	Visit->SetObjectField(TEXT("player"), UAL_CommandUtils::MakeVectorJson(Here));
+	if (!StepIndex)
+	{
+		if (Distance > RadiusCm || FMath::Abs(Delta.Z) > 200)
+		{
+			while (Waypoint < Route.Num() && FVector::Dist2D(Here, Route[Waypoint]) < 45)
+			{
+				++Waypoint;
+				BestDistance = TNumericLimits<double>::Max();
+			}
+			const FVector Heading = Waypoint < Route.Num() ? Route[Waypoint] - Here : Delta;
+			if (Heading.Size2D() + 4 < BestDistance) { LastProgress = LastTime; BestDistance = Heading.Size2D(); }
+			if (LastTime - LastProgress > 0.9 && Retries < 2)
+			{
+				// Dynamic collisions may have moved since planning (a door
+				// opening into the route). Try a lateral detour on either side.
+				const FVector Sideways = FVector::CrossProduct(Delta.GetSafeNormal2D(), FVector::UpVector);
+				const FVector Detour = Here + Sideways * (Retries++ == 0 ? 180.0 : -180.0);
+				Route.Reset();
+				FUAL_PieBotCommands::PlanGrid(World, Pawn, Detour, 150.f, Route);
+				Waypoint = 0;
+				LastProgress = LastTime;
+				BestDistance = TNumericLimits<double>::Max();
+				Visit->SetNumberField(TEXT("detours"), Retries);
+				return;
+			}
+			if (LastTime - LastProgress > 1.5 || LastTime > Deadline)
+			{
+				FinishVisit(TEXT("blocked"));
+				return;
+			}
+			PC->SetControlRotation(FRotator(0, Heading.Rotation().Yaw, 0));
+			// Brake before the last stride, especially at the background
+			// editor's low tick rate where one stride can exceed the radius.
+			const float Stride = Speed * World->GetDeltaSeconds();
+			const float Input = FMath::Clamp(float(Heading.Size2D()) / FMath::Max(Stride * 1.35f, 1.f), 0.15f, 1.f);
+			Pawn->AddMovementInput(Heading.GetSafeNormal2D(), Input);
+			return;
+		}
+		PC->SetControlRotation(FRotator(0, Delta.Rotation().Yaw, 0));
+		LastProgress = LastTime;
+		StepIndex = 1;
+		return;
+	}
+	if (StepIndex == 1)
+	{
+		// In a background editor one frame can be a third of a second.
+		if (LastTime - LastProgress < 0.06) return;
+		if (Distance > RadiusCm || FMath::Abs(Delta.Z) > 200)
+		{
+			if (LastTime > Deadline) { FinishVisit(TEXT("blocked")); return; }
+			StepIndex = 0;
+			Waypoint = Route.Num();
+			return;
+		}
+		Visit->SetObjectField(TEXT("before"), Observe(Target.Get()));
+		if (UseKey.IsValid())
+		{
+			KeyWorld = World;
+			HeldKey = UseKey;
+			Visit->SetStringField(TEXT("key"), UseKey.ToString());
+			Visit->SetBoolField(TEXT("viewport_handled"), FUAL_InputCommands::SendPlayKey(World, UseKey, IE_Pressed));
+		}
+		StepIndex = 2;
+		LastProgress = LastTime;
+		Ticks = 0;
+		return;
+	}
+	if (++Ticks == 1 && UseKey.IsValid())
+	{
+		Visit->SetBoolField(TEXT("player_input"), PC->WasInputKeyJustPressed(UseKey) || PC->IsInputKeyDown(UseKey));
+		ReleaseKey();
+	}
+	if (Ticks < 2 || LastTime - LastProgress < 0.35) return;
+	Visit->SetObjectField(TEXT("after"), Observe(Target.Get()));
+	FinishVisit(TEXT("reached"));
 }

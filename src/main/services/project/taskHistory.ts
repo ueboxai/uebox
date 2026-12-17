@@ -17,7 +17,7 @@ const msg = (zh: string, en: string): string => (currentMainLanguage() === 'en-U
 
 const busy = new Set<string>()
 
-async function exclusive<T>(project: string, work: () => Promise<T>): Promise<T> {
+export async function exclusive<T>(project: string, work: () => Promise<T>): Promise<T> {
   const key = normalizeProjectPath(project)
   if (busy.has(key))
     throw new Error(

@@ -68,4 +68,7 @@ public:
 	 * 站不站得下，相邻格按台阶 / 跳跃 / 落差定通不通，A* 找路再拉直成拐点。
 	 */
 	static void Handle_PlanPath(const TSharedPtr<FJsonObject>& Payload, const FString RequestId);
+	// Reuse the same scene filter and collision grid for frame-driven PIE tours.
+	static bool IsCandidate(AActor* Actor, APawn* Pawn);
+	static TSharedPtr<FJsonObject> PlanGrid(UWorld* World, APawn* Pawn, const FVector& Target, float MaxDrop, TArray<FVector>& Route);
 };

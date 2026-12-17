@@ -42,6 +42,20 @@ describe('UAT 参数', () => {
     expect(args).toContain('-clientconfig=Development')
     expect(args).toContain('-archivedirectory=I:/UE Project/TD/Saved/UEBoxBuilds/x')
     expect(args).toContain('-allmaps')
+    expect(args).not.toContain('-nocompileeditor')
+  })
+
+  it('keeps the game build and cook when reusing the editor for Live Coding', () => {
+    const line = 'Unable to build while Live Coding is active. Exit the editor and game'
+    expect(keyErrors([line])).toEqual([line])
+    const args = buildUatArgs({
+      uproject: 'D:/TD/TD.uproject',
+      configuration: 'Development',
+      archiveDir: 'D:/out',
+      platform: 'Win64',
+      reuseEditor: true
+    })
+    expect(args).toEqual(expect.arrayContaining(['-build', '-nocompileeditor', '-cook']))
   })
 
   it('点了地图就只烘焙这几张，不再带 -allmaps', () => {

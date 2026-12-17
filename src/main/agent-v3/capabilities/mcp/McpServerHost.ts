@@ -689,6 +689,8 @@ export class McpServerHost {
           'ue_checkpoint',
           'ue_resume',
           'ue_regression',
+          'ue_deliver',
+          'ue_delivery_status',
           'ue_remember',
           'ue_task_report'
         ].includes(tool.name)
@@ -757,6 +759,7 @@ export class McpServerHost {
           !(
             tool.name === 'ue_diagnostics' ||
             tool.name === 'ue_playtest' ||
+            tool.name === 'ue_explore' ||
             tool.name === 'cpp_compile' ||
             tool.name === 'cpp_full_rebuild' ||
             (tool.unrealBox.risk !== 'safe' && capturesSavedFiles(tool.name))
@@ -1156,5 +1159,7 @@ export function selectExposedTools(
     )
   }
 
+  if (!tools.some((t) => t.name === 'ue_playtest'))
+    tools = tools.filter((t) => t.name !== 'ue_explore')
   return tools
 }

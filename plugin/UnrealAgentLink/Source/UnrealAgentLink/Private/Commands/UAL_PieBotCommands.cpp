@@ -1221,6 +1221,11 @@ namespace
 	}
 }
 
+bool FUAL_PieBotCommands::IsCandidate(AActor* Actor, APawn* Pawn)
+{
+	return IsSceneRelevant(Actor, Pawn);
+}
+
 void FUAL_PieBotCommands::Handle_Scene(const TSharedPtr<FJsonObject>& Payload, const FString RequestId)
 {
 	UWorld* World = nullptr;
@@ -1728,9 +1733,16 @@ void FUAL_PieBotCommands::Handle_PlanPath(const TSharedPtr<FJsonObject>& Payload
 		UAL_CommandUtils::SendError(RequestId, 400, TEXT("Needs a player pawn and to:{x,y,z}."));
 		return;
 	}
-	const double StartedAt = FPlatformTime::Seconds();
 	const FVector Target = UAL_CommandUtils::ReadVectorDirect(ToObj);
+	double MaxDropRaw = 400.0;
+	Payload->TryGetNumberField(TEXT("max_drop"), MaxDropRaw);
+	TArray<FVector> Route;
+	UAL_CommandUtils::SendResponse(RequestId, 200, PlanGrid(World, Pawn, Target, static_cast<float>(MaxDropRaw), Route));
+}
 
+TSharedPtr<FJsonObject> FUAL_PieBotCommands::PlanGrid(UWorld* World, APawn* Pawn, const FVector& Target, float MaxDrop, TArray<FVector>& Route)
+{
+	const double StartedAt = FPlatformTime::Seconds();
 	ACharacter* Character = Cast<ACharacter>(Pawn);
 	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
 	const UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
@@ -1742,9 +1754,6 @@ void FUAL_PieBotCommands::Handle_PlanPath(const TSharedPtr<FJsonObject>& Payload
 	{
 		JumpHeight = FMath::Square(Movement->JumpZVelocity) / (2.f * FMath::Abs(Movement->GetGravityZ()));
 	}
-	double MaxDropRaw = 400.0;
-	Payload->TryGetNumberField(TEXT("max_drop"), MaxDropRaw);
-	const float MaxDrop = static_cast<float>(MaxDropRaw);
 
 	const FVector Start = Pawn->GetActorLocation();
 	const float StartFoot = Start.Z - HalfHeight;
@@ -1883,8 +1892,7 @@ void FUAL_PieBotCommands::Handle_PlanPath(const TSharedPtr<FJsonObject>& Payload
 		Result->SetNumberField(TEXT("jumps"), 0);
 		Result->SetStringField(TEXT("reason"), StartNode < 0 ? TEXT("no walkable ground under the player") : TEXT("no walkable ground near the target"));
 		Result->SetNumberField(TEXT("ms"), (FPlatformTime::Seconds() - StartedAt) * 1000.0);
-		UAL_CommandUtils::SendResponse(RequestId, 200, Result);
-		return;
+		return Result;
 	}
 
 	// ---- A*（八邻域；斜走要求两侧直角格有能接上的层，不贴墙角切） ----
@@ -2044,6 +2052,7 @@ void FUAL_PieBotCommands::Handle_PlanPath(const TSharedPtr<FJsonObject>& Payload
 			const FVector P = NodePoint(Chain[Next]);
 			Length += FVector::Dist2D(Last, P);
 			Last = P;
+			Route.Add(P);
 			Points.Add(MakeShared<FJsonValueObject>(UAL_CommandUtils::MakeVectorJson(P)));
 			Anchor = Next;
 		}
@@ -2075,5 +2084,5 @@ void FUAL_PieBotCommands::Handle_PlanPath(const TSharedPtr<FJsonObject>& Payload
 	Result->SetArrayField(TEXT("raw"), Raw);
 	Result->SetNumberField(TEXT("ms"), (FPlatformTime::Seconds() - StartedAt) * 1000.0);
 	UAL_CommandUtils::AddWorldInfo(Result);
-	UAL_CommandUtils::SendResponse(RequestId, 200, Result);
+	return Result;
 }

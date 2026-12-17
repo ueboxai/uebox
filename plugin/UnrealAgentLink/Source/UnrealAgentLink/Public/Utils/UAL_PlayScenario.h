@@ -13,7 +13,7 @@ public:
 	void Tick(UWorld* World, TFunctionRef<void()> Capture);
 	void ReleaseKey();
 	TSharedPtr<FJsonObject> Report() const;
-	bool Done() const { return !Error.IsEmpty() || TargetIndex >= Targets.Num(); }
+	bool Done() const { return !Error.IsEmpty() || (bExplore ? bFinished : TargetIndex >= Targets.Num()); }
 
 private:
 	struct FStep
@@ -40,4 +40,17 @@ private:
 	TWeakObjectPtr<UWorld> KeyWorld;
 	FKey HeldKey;
 	FString Error;
+
+	// Exploration always starts where the game spawns the player.
+	void Explore(UWorld* World, APlayerController* PC, APawn* Pawn);
+	void FinishVisit(const FString& Status);
+	TSharedPtr<FJsonObject> Observe(AActor* Actor) const;
+	bool bExplore = false, bFinished = false;
+	int32 Limit = 24, Waypoint = 0, Discovered = 0, Retries = 0;
+	double RadiusCm = 130, Deadline = 0, LastProgress = 0, BestDistance = 0;
+	FString Filter;
+	FKey UseKey;
+	TSet<TWeakObjectPtr<AActor>> Visited;
+	TArray<FVector> Route;
+	TSharedPtr<FJsonObject> Visit, Spawn;
 };

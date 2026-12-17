@@ -43,6 +43,7 @@ export function buildUatArgs(input: {
   configuration: PackageConfiguration
   archiveDir: string
   platform: 'Win64' | 'Mac'
+  reuseEditor?: boolean
   /** 只烘焙这几张地图；不给 = 工程里所有地图 */
   maps?: string[]
 }): string[] {
@@ -54,6 +55,7 @@ export function buildUatArgs(input: {
     `-clientconfig=${input.configuration}`,
     `-serverconfig=${input.configuration}`,
     '-build',
+    ...(input.reuseEditor ? ['-nocompileeditor'] : []),
     '-cook',
     input.maps?.length ? `-map=${input.maps.join('+')}` : '-allmaps',
     '-stage',
@@ -128,7 +130,8 @@ export function keyErrors(lines: string[], n = 20): string[] {
   const out: string[] = []
   for (const raw of lines) {
     const line = raw.trim()
-    if (!/\berror\b|fatal|failed|exception|critical/i.test(line)) continue
+    if (!/\berror\b|fatal|failed|exception|critical|Unable to build while Live Coding/i.test(line))
+      continue
     if (/\b0 error|errors?: 0\b|warning/i.test(line)) continue
     const key = line
       .replace(/\[\d[\d.:\- ]*\]/g, '')
@@ -283,7 +286,9 @@ export interface PackageResult {
   minutes: number
 }
 
-export function createPackageTool(): UnrealAgentTool<PackageResult> {
+export function createPackageTool(options?: {
+  reuseEditor: boolean
+}): UnrealAgentTool<PackageResult> {
   return defineTool<typeof packageInput, PackageResult>({
     name: 'project_package',
     namespace: 'project',
@@ -321,6 +326,7 @@ export function createPackageTool(): UnrealAgentTool<PackageResult> {
         uproject,
         configuration,
         archiveDir: outputDir,
+        reuseEditor: options?.reuseEditor,
         platform: process.platform === 'darwin' ? 'Mac' : 'Win64',
         maps: cookMaps
       })

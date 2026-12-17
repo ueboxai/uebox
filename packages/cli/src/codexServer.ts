@@ -139,6 +139,16 @@ export async function createCodexServer(
               'When asked to show a result in UE, use ue_locate with a verified actor, Blueprint, material or node GUID.'
             ]
           : []),
+        ...(tools.has('ue_explore')
+          ? [
+              'For level exploration, ue_explore starts at spawn, discovers interactions and tries them by walking. Report partial coverage. Use ue_playtest for assertions.'
+            ]
+          : []),
+        ...(tools.has('ue_deliver') && tools.has('ue_delivery_status')
+          ? [
+              'For explicitly requested local packaging use ue_deliver, then poll ue_delivery_status(wait_seconds=30) to completion. No UE launch needed. Share the ZIP and verified startup result, never upload.'
+            ]
+          : []),
         ...(tools.has('ue_diagnostics') && tools.has('ue_playtest')
           ? [
               'For autonomous gameplay use ue_playtest.scenario yourself (targets, watch, steps). No extra model or probe. Inspect real inputs, effects and images. Use ue_diagnostics for new errors. If asked to fix, compile, rerun the same positive and negative cases and verify persistence.'
