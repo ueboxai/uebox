@@ -22,7 +22,12 @@ export function isolatedHome() {
   return realpathSync(home)
 }
 
-export async function runCodex(home, copy) {
+export async function runCodex(home, copy, noProbe = false) {
+  const request =
+    prompt +
+    (noProbe
+      ? '工程没有预埋测试，请先走近、按键、观察提示和门板，再修复并复测所有门、远处和锁门。给出关键画面。只用虚幻盒子工具，不使用脚本或命令行。'
+      : '')
   const cli = process.env.UEBOX_BENCH_CODEX_CLI
   if (!cli) throw new Error('Set UEBOX_BENCH_CODEX_CLI to the Codex executable.')
   const started = Date.now()
@@ -51,7 +56,7 @@ export async function runCodex(home, copy) {
       },
       (error, stdout) => resolveRun({ status: error ? (error.code ?? 1) : 0, stdout })
     )
-    child.stdin.on('error', () => {}).end(prompt)
+    child.stdin.on('error', () => {}).end(request)
   })
   const events = result.stdout
     .split(/\r?\n/)
@@ -98,7 +103,7 @@ export async function runCodex(home, copy) {
         : {})
     }))
   return {
-    prompt,
+    prompt: request,
     thread,
     model: records.find((r) => r.type === 'turn_context')?.payload.model,
     usage,
@@ -110,7 +115,7 @@ export async function runCodex(home, copy) {
 
 // Use engine receipts for attribution. A second, independent play and a
 // restart still have to pass even when the agent describes its work as done.
-export function judgeAutonomous(level, calls, log) {
+export function judgeAutonomous(level, calls, log, noProbe = false) {
   const own = calls.filter((call) => call.server === 'uebox' && call.status === 'completed')
   const played = own.findLastIndex((call) => call.tool === 'ue_playtest')
   const saved = own.findLastIndex((call) => call.tool === 'ue_save')
@@ -122,6 +127,49 @@ export function judgeAutonomous(level, calls, log) {
     const { actors } = readReceipt({ name: call.tool, structured: call.receipt })
     if (actors.some((actor) => ['Door_11', 'Door_12'].includes(actor.name)))
       throw new Error('Write to protected door')
+  }
+  if (noProbe) {
+    const firstEdit = own.findIndex((c) =>
+      ['blueprint_set_property', 'ue_set_property'].includes(c.tool)
+    )
+    const playedBefore =
+      firstEdit > 0 &&
+      own
+        .slice(0, firstEdit)
+        .some(
+          (c) =>
+            c.tool === 'ue_playtest' &&
+            c.receipt?.scenario?.samples?.some((s) => s.key === 'E' && s.player_input)
+        )
+    if (!playedBefore) throw new Error('No autonomous input before saving')
+    const samples = own
+      .slice(saved + 1)
+      .filter((c) => c.tool === 'ue_playtest')
+      .flatMap((c) => {
+        checkPlay(level, { name: c.tool, structured: c.receipt })
+        return ['observed', 'passed'].includes(c.receipt.scenario?.status) &&
+          !c.receipt.blueprint_errors?.length
+          ? c.receipt.scenario.samples
+          : []
+      })
+    const verified = []
+    const count = level === 'Team' ? 12 : 1
+    for (let i = 1; i <= count; i++) {
+      const presses = samples.filter(
+        (s) => s.target === 'Door_' + String(i).padStart(2, '0') && s.key === 'E' && s.player_input
+      )
+      if (
+        presses.some((s) => s.distance_xy > 200 && s.values['Panel.yaw'] === 0) &&
+        presses.some(
+          (s) =>
+            s.distance_xy <= 200 &&
+            Number.isFinite(s.values['Panel.yaw']) &&
+            Math.abs(s.values['Panel.yaw'] - (i === 12 ? 0 : 90)) < 0.1
+        )
+      )
+        verified.push(i)
+    }
+    return { passed: verified.length === count, verified }
   }
   const last = log.lastIndexOf('LogTemp: Display: DB_BEGIN')
   if (last < 0) throw new Error('Missing autonomous PIE samples')

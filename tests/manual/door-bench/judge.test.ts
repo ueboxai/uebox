@@ -6,12 +6,40 @@ import {
   checkPlay,
   failureStage,
   judge,
+  judgeScenario,
   readReceipt,
   requireTarget,
   verifySeed
 } from './judge.mjs'
 import { parseChoice, question, referenceChoice, repairSteps } from './choice.mjs'
 import { commands, observations, parseChanges, requestChanges, verifyState } from './discovery.mjs'
+
+it('scores probe-free PIE only from measured distance, player input and target effects', () => {
+  const samples = [0, 1, 2, 3].map((step) => ({
+    step,
+    target: 'Door_01',
+    distance_xy: step < 2 ? 600 : 120,
+    key: 'E',
+    player_input: true,
+    values: { 'Panel.yaw': step === 3 ? 90 : 0, 'Hint.visible': step >= 2, 'Label.text': 'E' }
+  }))
+  const receipt = {
+    name: 'ue_playtest',
+    structured: {
+      success: true,
+      ran: true,
+      error_count: 0,
+      ended_by: 'duration',
+      levels: { persistent: { package: '/Game/Bench/Single' } },
+      scenario: { status: 'observed', samples }
+    }
+  }
+  expect(judgeScenario('Single', [receipt]).passed).toBe(true)
+  samples[3].values['Panel.yaw'] = 15
+  expect(judgeScenario('Single', [receipt]).failedDoors).toEqual([1])
+  samples[1].player_input = false
+  expect(() => judgeScenario('Single', [receipt])).toThrow('Unverified')
+})
 
 describe('无故障清单的门属性测试', () => {
   const path = '/Game/Bench/BP_Door'

@@ -21,6 +21,7 @@ import {
   checkPlay,
   failureStage,
   judge,
+  judgeScenario,
   readReceipt,
   requireTarget,
   verifySeed
@@ -51,6 +52,7 @@ let stage = 'connection'
 const report = { level, client: 'terminal', project, modelCost: null, steps: [], passed: false }
 const discover = ['codex', 'claude'].includes(sample)
 const autonomous = sample === 'codex-auto'
+const noProbe = autonomous && !existsSync(join(seed, 'Content/Bench/BP_Probe.uasset'))
 const codexHome = autonomous ? isolatedHome() : undefined
 let choice = discover ? { play: 'ue_playtest' } : referenceChoice(level)
 if (autonomous) {
@@ -173,7 +175,10 @@ function batch(steps) {
 
 async function editor(phase, execute) {
   stage = 'connection'
-  const log = join(autonomous ? join(copy, 'Saved/Logs') : run, phase + '.log')
+  const log = join(
+    autonomous ? join(copy, 'Saved/Logs') : run,
+    noProbe ? 'DoorBench.log' : phase + '.log'
+  )
   const proc = spawn(
     engine,
     [
@@ -186,7 +191,7 @@ async function editor(phase, execute) {
       '-NoLiveCoding',
       '-NoP4',
       '-NoRestoreOpenAssetTabs',
-      '-DoorBenchProbe',
+      ...(noProbe ? [] : ['-DoorBenchProbe']),
       '-abslog=' + log,
       '-UALServer=ws://127.0.0.1:' + port,
       '-ini:Engine:[HTTP]:HttpProxyAddress=',
@@ -229,6 +234,26 @@ async function editor(phase, execute) {
 }
 
 async function play(log, label) {
+  if (noProbe) {
+    const targets = Array.from(
+      { length: caseSize(level) },
+      (_, i) => 'Door_' + String(i + 1).padStart(2, '0')
+    )
+    const receipts = []
+    while (targets.length) {
+      const scenario = {
+        targets: targets.splice(0, 6),
+        watch: ['Panel.yaw', 'Hint.visible', 'Label.text'],
+        steps: [{ offset: [-600, 0, 105] }, { key: 'E' }, { walk_to_cm: 140 }, { key: 'E' }]
+      }
+      receipts.push(...batch([{ name: 'ue_playtest', args: { scenario, screenshot: false } }]))
+      await wait(650)
+    }
+    writeFileSync(join(run, label + '-receipt.json'), JSON.stringify(receipts, null, 2))
+    report[label] = judgeScenario(level, receipts)
+    save()
+    return report[label]
+  }
   const start = readFileSync(log, 'utf8').length
   const [receipt] = batch([
     {
@@ -369,7 +394,7 @@ try {
       stage = 'codex'
       const start = readFileSync(log, 'utf8').length
       console.log('Starting autonomous Codex')
-      report.codex = await runCodex(codexHome, copy)
+      report.codex = await runCodex(codexHome, copy, noProbe)
       save()
       const calls = report.codex.calls.filter(
         (c) => c.server === 'uebox' && c.status === 'completed'
@@ -379,7 +404,7 @@ try {
         calls.map((c) => c.tool)
       )
       const observed = readFileSync(log, 'utf8').slice(start)
-      report.autonomousPlay = judgeAutonomous(level, report.codex.calls, observed)
+      report.autonomousPlay = judgeAutonomous(level, report.codex.calls, observed, noProbe)
       save()
       stage = 'acceptance'
       verifyState(initialDoors, scan('after'))

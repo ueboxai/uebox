@@ -65,6 +65,47 @@ beforeEach(() => {
   getConnectionCount.mockReturnValue(1)
 })
 
+describe('Codex 场景试玩', () => {
+  const scenario = {
+    targets: ['Panel'],
+    watch: ['hidden'],
+    steps: [{ key: 'F', hold: 2, frame: true, expect: [{ field: 'hidden', equals: true }] }]
+  }
+  it('keeps expectations on the host and never sends capture requests when disabled', async () => {
+    callRequest.mockResolvedValue({ ...CLEAN_RUN, frames: [{ at: 1, path: 'hidden.jpg' }] })
+    const result = await runWithEditorScreenshotScope(false, () => run({ scenario }))
+    const payload = callRequest.mock.calls[0][1]
+    expect(payload.screenshot).toBe(false)
+    expect(payload.scenario.steps).toEqual([{ key: 'F', frame: false, hold_frames: 2 }])
+    expect(result.scenario).toMatchObject({ status: 'inconclusive' })
+    expect(result).not.toHaveProperty('frames')
+    expect(result).not.toHaveProperty('images')
+  })
+  it('does not run multiplayer or console commands alongside a scenario', async () => {
+    expect(await run({ scenario, num_players: 2 })).toMatchObject({ success: false })
+    expect(await run({ scenario, events: [{ at: 1, command: 'test' }] })).toMatchObject({
+      success: false
+    })
+    expect(callRequest).not.toHaveBeenCalled()
+  })
+  it('cancels only the scenario started by this invocation on its own connection', async () => {
+    const abort = new AbortController()
+    callRequest.mockImplementation(async (method: string) => {
+      if (method === 'pie.run') abort.abort()
+      return CLEAN_RUN
+    })
+    await createPlaytestTool().execute!({ scenario }, { abortSignal: abort.signal })
+    const token = callRequest.mock.calls[0][1].scenario_id
+    expect(token).toBeTruthy()
+    expect(callRequest.mock.calls[1]).toEqual([
+      'pie.stop',
+      { scenario_id: token, reason: 'cancelled' },
+      'conn-1',
+      10000
+    ])
+  })
+})
+
 describe('正常跑完', () => {
   it('把报告的各栏原样带上，截图进上下文', async () => {
     callRequest.mockResolvedValue(CLEAN_RUN)

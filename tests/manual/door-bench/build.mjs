@@ -20,10 +20,25 @@ const descriptor = await readUeJsonFile(join(template, 'TP_ThirdPersonBP.uprojec
 mkdirSync(root, { recursive: true })
 const suite = mkdtempSync(join(root, 'suite-'))
 const seed = join(suite, 'seed')
+const noProbe = process.argv.includes('--no-probe')
 const project = join(seed, 'DoorBench.uproject')
 console.log('Suite:', suite)
 mkdirSync(seed)
 cpSync(join(here, 'Source'), join(seed, 'Source'), { recursive: true })
+// For an independent player test, omit the probe class from the game module
+// itself. Never modify a previously generated project or the normal fixture.
+if (noProbe) {
+  for (const [file, marker] of [
+    ['BenchDoor.h', '// Only active in test sessions'],
+    ['BenchDoor.cpp', 'ABenchProbe::ABenchProbe()']
+  ]) {
+    const path = join(seed, 'Source/DoorBench', file)
+    const text = readFileSync(path, 'utf8')
+    const end = text.indexOf(marker)
+    if (end < 0 || text.slice(0, end).includes('BenchProbe')) throw new Error('Unexpected fixture')
+    writeFileSync(path, text.slice(0, end))
+  }
+}
 cpSync(join(template, 'Content'), join(seed, 'Content'), { recursive: true })
 for (const pack of ['Input', 'Characters', 'LevelPrototyping']) {
   cpSync(
@@ -84,7 +99,7 @@ for (const asset of [
   'BP_Door.uasset',
   'BP_StandardDoor.uasset',
   'BP_HintDoor.uasset',
-  'BP_Probe.uasset'
+  ...(noProbe ? [] : ['BP_Probe.uasset'])
 ]) {
   if (!statSync(join(seed, 'Content/Bench', asset)).size) throw new Error('Empty ' + asset)
 }

@@ -91,6 +91,7 @@ import { inspectTools } from './ue-inspect'
 import { blueprintChangeTools } from './blueprintChanges'
 import { prepareProjectTool } from './prepareProject'
 import { taskHistoryTools } from './taskHistory'
+import { playDiagnosticsTool } from './playDiagnostics'
 import { dataTableTools } from './ue-datatable'
 
 // ── V2 工具工厂 ──────────────────────────────────────────────────────────
@@ -1281,6 +1282,7 @@ export function listToolRisks(): Record<string, ToolRisk> {
 
   table[assetGuidelinesTool.name] = assetGuidelinesTool.unrealBox.risk
   table[prepareProjectTool.name] = prepareProjectTool.unrealBox.risk
+  table[playDiagnosticsTool.name] = playDiagnosticsTool.unrealBox.risk
   for (const tool of taskHistoryTools()) table[tool.name] = tool.unrealBox.risk
 
   for (const tool of engineTools) {
@@ -1464,7 +1466,11 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
     ...inspectTools(),
     ...blueprintChangeTools(),
     ...(deps.workspaceLaunch
-      ? [prepareProjectTool as unknown as UnrealAgentTool<never>, ...taskHistoryTools()]
+      ? [
+          prepareProjectTool as unknown as UnrealAgentTool<never>,
+          playDiagnosticsTool as unknown as UnrealAgentTool<never>,
+          ...taskHistoryTools()
+        ]
       : []),
     // 内容浏览器整理（content.naming_audit / batch_move / dependencies / migrate）。
     // 同样走 C++；ue_content_move 从 REGISTRATIONS 里的单资产适配件换成了这里的批量版

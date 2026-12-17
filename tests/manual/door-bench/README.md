@@ -4,6 +4,10 @@
 
 ## Codex 原生插件全自主基准
 
+要验证没有测试探针的工程，先运行 `pnpm exec node tests/manual/door-bench/build.mjs --no-probe`。它会创建新套件，编译时移除探针类，关卡里没有探针 Actor。然后按下文运行新套件的 `Team codex-auto`。生成套件前，请确认对应版本的 UnrealAgentLink 已更新。
+
+无探针模式不传 `-DoorBenchProbe`。Codex 自行决定试玩步骤和修复方式。独立评分用 `ue_playtest.scenario` 把玩家放到各门前 600 厘米处，按 E，走近，再按 E。核对实际距离、控制器收到的按键、提示可见性、运行时文字和门板角度。起点、保存后和重开关卡后分别评分。起点布置不证明从出生点能走遍地图。
+
 先编译盒子及 CLI，按下文准备套件。设置 `UE_57_ROOT` 和 `UEBOX_BENCH_CODEX_CLI`（支持插件的 Codex 可执行文件绝对路径）。`UEBOX_BENCH_CODEX_HOME` 必须是本次专用的新目录，只允许已有测试登录文件 `auth.json`。可用 `UEBOX_BENCH_MODEL` 指定模型。运行会调用已登录的 Codex 服务并消耗模型额度，保留测试账号目录的隐私。
 
 ```powershell

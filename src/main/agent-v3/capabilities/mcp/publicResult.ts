@@ -37,6 +37,7 @@
  */
 
 import { impactResult } from '../../tools/ue-inspect/impactResult'
+import { publicScenario } from '../../tools/adapted/ue-editor/playScenario'
 import { blueprintHistory, blueprintRestored } from '../../tools/blueprintChangeResult'
 
 /** 有 serializer 的工具。其余工具不返回 structuredContent */
@@ -180,6 +181,7 @@ function serializePlaytest(d: Record<string, unknown>): Record<string, unknown> 
   const levels = obj(d.levels)
   const persistent = obj(levels?.persistent)
   return {
+    ...(d.scenario ? { scenario: publicScenario.parse(d.scenario) } : {}),
     success: bool(d.success),
     ran: bool(d.ran),
     ended_by: str(d.ended_by),

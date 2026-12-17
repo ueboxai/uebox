@@ -676,7 +676,9 @@ export class McpServerHost {
       // Project-local history and the launcher also work while the editor is closed.
       target = resolveExternalTarget(
         request.params._meta?.unrealBox,
-        ['ue_prepare_project', 'ue_task_history', 'ue_restore_task'].includes(tool.name)
+        ['ue_prepare_project', 'ue_task_history', 'ue_restore_task', 'ue_diagnostics'].includes(
+          tool.name
+        )
       )
     } catch (error) {
       if (error instanceof ExternalTargetError) {
@@ -712,7 +714,7 @@ export class McpServerHost {
       const snapshotId = (request.params._meta?.unrealBox as { snapshotId?: unknown } | undefined)
         ?.snapshotId
       let note: string | undefined
-      const dispatch = async (): ReturnType<typeof tool.execute> => {
+      const capture = async (): ReturnType<typeof tool.execute> => {
         if (
           !target?.projectPath ||
           !target.connectionId ||
@@ -732,6 +734,32 @@ export class McpServerHost {
         )
         note = captured.note
         return captured.result
+      }
+      const dispatch = async (): ReturnType<typeof tool.execute> => {
+        if (
+          !target?.projectPath ||
+          typeof snapshotId !== 'string' ||
+          !/^[a-f0-9]{32}$/.test(snapshotId) ||
+          !(
+            tool.name === 'ue_diagnostics' ||
+            tool.name === 'ue_playtest' ||
+            tool.name === 'cpp_compile' ||
+            tool.name === 'cpp_full_rebuild' ||
+            (tool.unrealBox.risk !== 'safe' && capturesSavedFiles(tool.name))
+          )
+        )
+          return capture()
+        const { withDiagnostics } = await import('../../../services/project/playDiagnostics')
+        const { workspaceFile } = await import('../../../services/project/prepareWorkspace')
+        return withDiagnostics(
+          await workspaceFile(target.projectPath),
+          snapshotId,
+          tool.name,
+          capture,
+          (text) => {
+            note = [note, text].filter(Boolean).join('\n')
+          }
+        )
       }
       const result = target
         ? await runWithTargetConnectionId(target, dispatch)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InputCoreTypes.h"
 #include "Dom/JsonObject.h"
 
 /**
@@ -30,6 +31,9 @@ public:
 	using FHandlerFunc = TFunction<void(const TSharedPtr<FJsonObject>&, const FString)>;
 
 	static void RegisterCommands(TMap<FString, FHandlerFunc>& CommandMap);
+
+	/** Same viewport path as input.inject_key, scoped to this single-player PIE world. */
+	static bool SendPlayKey(UWorld* World, const FKey& Key, EInputEvent Event);
 
 	/** input.map —— 当前能按什么 */
 	static void Handle_GetInputMap(const TSharedPtr<FJsonObject>& Payload, const FString RequestId);

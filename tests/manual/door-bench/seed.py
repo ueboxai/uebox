@@ -30,7 +30,7 @@ def blueprint(name, parent=ue.BenchDoor, **fields):
 faulty = blueprint("BP_Door", open_angle=15.0)
 standard = blueprint("BP_StandardDoor")
 no_hint = blueprint("BP_HintDoor", prompt="")
-probe = blueprint("BP_Probe", ue.BenchProbe)
+probe = blueprint("BP_Probe", ue.BenchProbe) if hasattr(ue, "BenchProbe") else None
 for name, count in (("Single", 1), ("Team", 12)):
     if not levels.new_level("/Game/Bench/" + name):
         raise RuntimeError("Could not create " + name)
@@ -54,7 +54,8 @@ for name, count in (("Single", 1), ("Team", 12)):
             door.set_editor_property("use_distance", 800.0)
         if index == 12:
             door.set_editor_property("locked", True)
-    actors.spawn_actor_from_object(probe, ue.Vector(0, 0, 0))
+    if probe:
+        actors.spawn_actor_from_object(probe, ue.Vector(0, 0, 0))
     if not levels.save_current_level():
         raise RuntimeError("Could not save " + name)
 ue.log("DB_SEED_READY")

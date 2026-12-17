@@ -98,6 +98,7 @@ describe('引擎回执', () => {
         ran: true,
         error_count: 1,
         levels: { persistent: { package: '/Game/L' } },
+        scenario: { status: 'inconclusive', samples: [], privateData: 'hidden' },
         events: [{ fired: true, accepted: false }]
       })
     ).toMatchObject({
@@ -105,9 +106,15 @@ describe('引擎回执', () => {
       ran: true,
       error_count: 1,
       ended_by: null,
+      scenario: { status: 'inconclusive', samples: [] },
       levels: { persistent: { package: '/Game/L' } },
       events: [{ fired: true, accepted: false }]
     })
+    expect(
+      toStructuredContent('ue_playtest', {
+        scenario: { status: 'observed', samples: [], privateData: 'hidden' }
+      })?.scenario
+    ).not.toHaveProperty('privateData')
   })
 })
 

@@ -1032,6 +1032,12 @@ namespace
 	}
 }
 
+bool FUAL_InputCommands::SendPlayKey(UWorld* World, const FKey& Key, EInputEvent Event)
+{
+	const FInjectScene Scene = ResolveInjectScene(0);
+	return Scene.IsValid() && Scene.World == World && InjectViewportKey(Scene, Key, Event);
+}
+
 void FUAL_InputCommands::Handle_InjectAction(const TSharedPtr<FJsonObject>& Payload, const FString RequestId)
 {
 	FString ActionName;

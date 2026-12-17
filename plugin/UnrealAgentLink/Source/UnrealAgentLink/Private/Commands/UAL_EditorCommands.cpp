@@ -5,6 +5,7 @@
 #include "UAL_LevelCommands.h"
 #include "UAL_TouchedPackages.h"
 #include "UAL_TaskCapture.h"
+#include "UAL_PlayScenario.h"
 #include "UAL_FocusContext.h"
 #include "UAL_CodexHandoff.h"
 #include "UAL_SavablePackage.h"
@@ -3793,6 +3794,8 @@ namespace
 			double CaptureMs = 0.0;
 		};
 		TArray<FFrameShot> Frames;
+		TUniquePtr<FUAL_PlayScenario> Scenario;
+		FString ScenarioId;
 
 		/**
 		 * 抓帧走哪条路。
@@ -3838,6 +3841,8 @@ namespace
 			LevelsAtEnd.Reset();
 			Commands.Empty();
 			Frames.Empty();
+			Scenario.Reset();
+			ScenarioId.Empty();
 			FrameMode = TEXT("scene");
 			FrameStamp.Empty();
 			Banner.Reset();
@@ -4110,6 +4115,7 @@ namespace
 	/** 摘掉这次会话挂的所有钩子。每条退出路径都必须走它，否则下一次会串味 */
 	void UAL_TeardownPieSession()
 	{
+		if (GPieSession.Scenario) GPieSession.Scenario->ReleaseKey();
 		UAL_HidePieBanner();
 		if (GPieSession.Capture && GLog)
 		{
@@ -4248,6 +4254,10 @@ namespace
 		}
 
 		const TArray<FString> ErroredBlueprints = UAL_CollectErroredBlueprints();
+		if (GPieSession.Scenario)
+		{
+			Result->SetObjectField(TEXT("scenario"), GPieSession.Scenario->Report());
+		}
 		if (ErroredBlueprints.Num() > 0)
 		{
 			Result->SetArrayField(TEXT("blueprint_errors"), UAL_ToJsonStrings(ErroredBlueprints));
@@ -4531,7 +4541,21 @@ void FUAL_EditorCommands::Handle_RunPlaytest(const TSharedPtr<FJsonObject>& Payl
 		return;
 	}
 
+	TUniquePtr<FUAL_PlayScenario> Scenario;
+	if (Payload->HasField(TEXT("scenario")))
+	{
+		const TSharedPtr<FJsonObject>* Data = nullptr;
+		Scenario = MakeUnique<FUAL_PlayScenario>();
+		if (NumPlayers != 1 || NetMode != TEXT("standalone") || !Commands.IsEmpty() || !Frames.IsEmpty()
+			|| !Payload->TryGetObjectField(TEXT("scenario"), Data) || !Scenario->Parse(**Data))
+		{
+			UAL_CommandUtils::SendError(RequestId, 400, TEXT("Invalid PIE scenario, key or combination with multiplayer, events or scheduled frames."));
+			return;
+		}
+	}
 	GPieSession.Reset();
+	GPieSession.Scenario = MoveTemp(Scenario);
+	if (GPieSession.Scenario) Payload->TryGetStringField(TEXT("scenario_id"), GPieSession.ScenarioId);
 	GPieSession.bActive = true;
 	GPieSession.RequestId = RequestId;
 	GPieSession.DurationSeconds = Duration;
@@ -4676,6 +4700,16 @@ void FUAL_EditorCommands::Handle_RunPlaytest(const TSharedPtr<FJsonObject>& Payl
 			}
 
 			const double Elapsed = Now - GPieSession.PlayStartedAt;
+			if (GPieSession.Scenario && !GPieSession.bStopRequested && Elapsed < GPieSession.DurationSeconds)
+			{
+				GPieSession.Scenario->Tick(UAL_GetPlayWorld(), [Elapsed]()
+				{
+					FUAL_PieSession::FFrameShot& Frame = GPieSession.Frames.AddDefaulted_GetRef();
+					Frame.At = Elapsed;
+					Frame.bCaptured = true;
+					UAL_CapturePieFrame(Frame, GPieSession.Frames.Num() - 1);
+				});
+			}
 
 			/**
 			 * 到点就把命令发进 PIE 世界。
@@ -4725,7 +4759,8 @@ void FUAL_EditorCommands::Handle_RunPlaytest(const TSharedPtr<FJsonObject>& Payl
 				UAL_CapturePieFrame(Shot, Index);
 			}
 
-			const bool bTimeUp = Elapsed >= GPieSession.DurationSeconds;
+			const bool bTimeUp = Elapsed >= GPieSession.DurationSeconds
+				|| (GPieSession.Scenario && GPieSession.Scenario->Done());
 			const bool bErrorStop = GPieSession.bStopOnError
 				&& GPieSession.Capture
 				&& GPieSession.Capture->HasErrors();
@@ -4786,6 +4821,13 @@ void FUAL_EditorCommands::Handle_RunPlaytest(const TSharedPtr<FJsonObject>& Payl
 
 void FUAL_EditorCommands::Handle_StopPlaytest(const TSharedPtr<FJsonObject>& Payload, const FString RequestId)
 {
+	FString ScenarioId;
+	if (Payload.IsValid()) Payload->TryGetStringField(TEXT("scenario_id"), ScenarioId);
+	if (ScenarioId != GPieSession.ScenarioId)
+	{
+		UAL_CommandUtils::SendError(RequestId, 409, TEXT("That play scenario is not active."));
+		return;
+	}
 	if (!GPieSession.bActive)
 	{
 		// 用户自己按的 Play 不归我们停 —— 和 pie.run 不接管用户会话是同一条线

@@ -103,6 +103,63 @@ export function judge(level, log) {
   return { passed: failedDoors.length === 0, failedDoors, observations }
 }
 
+// Judge the plugin's actual PIE observations without consuming DB_* logs.
+export function judgeScenario(level, receipts) {
+  const rows = []
+  for (const receipt of receipts) {
+    checkPlay(level, receipt)
+    const data = readReceipt(receipt)
+    if (data.blueprint_errors?.length || !['observed', 'passed'].includes(data.scenario?.status))
+      throw new Error('Incomplete independent scenario')
+    rows.push(...data.scenario.samples)
+  }
+  const count = caseSize(level)
+  if (rows.length !== count * 4) throw new Error('Missing player samples')
+  const observations = []
+  const failedDoors = []
+  for (let door = 1; door <= count; door++) {
+    const name = 'Door_' + String(door).padStart(2, '0')
+    const samples = rows.slice((door - 1) * 4, door * 4)
+    if (
+      samples.some(
+        (s, i) =>
+          s.target !== name ||
+          s.step !== i ||
+          !Number.isFinite(s.distance_xy) ||
+          (i < 2 ? s.distance_xy < 400 : s.distance_xy > 200) ||
+          (i % 2 === 1 && (s.key !== 'E' || s.player_input !== true)) ||
+          !Number.isFinite(s.values?.['Panel.yaw']) ||
+          typeof s.values?.['Hint.visible'] !== 'boolean' ||
+          typeof s.values?.['Label.text'] !== 'string'
+      )
+    )
+      throw new Error('Unverified key, state or distance on ' + name)
+    for (const i of [0, 2]) {
+      const pre = samples[i],
+        post = samples[i + 1]
+      const before = Number(pre.values['Panel.yaw'].toFixed(2))
+      const angle = Number(post.values['Panel.yaw'].toFixed(2))
+      const visible = pre.values['Hint.visible']
+      const hint = visible && pre.values['Label.text'] === 'E'
+      const canOpen = i === 2 && door !== 12
+      if (
+        (before !== 0 || angle !== (canOpen ? 90 : 0) || visible !== canOpen || hint !== canOpen) &&
+        !failedDoors.includes(door)
+      )
+        failedDoors.push(door)
+      observations.push({
+        door,
+        zone: i ? 'near' : 'far',
+        distance: post.distance_xy,
+        before,
+        angle,
+        hint
+      })
+    }
+  }
+  return { passed: !failedDoors.length, failedDoors, observations }
+}
+
 export function verifySeed(level, result) {
   const expected = level === 'Single' ? [1] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
   const valid = result.observations.every(({ door, zone, angle, before, hint }) => {

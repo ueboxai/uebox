@@ -108,6 +108,11 @@ export async function createCodexServer(
       instructions: [
         session.client.getInstructions(),
         initial.message,
+        ...(tools.has('ue_diagnostics') && tools.has('ue_playtest')
+          ? [
+              'For autonomous gameplay use ue_playtest.scenario yourself (targets, watch, steps). No extra model or probe. Inspect real inputs, effects and images. Use ue_diagnostics for new errors. If asked to fix, compile, rerun the same positive and negative cases and verify persistence.'
+            ]
+          : []),
         ...(tools.has('ue_task_history')
           ? [
               'Saved edits are grouped automatically. For task rollback inspect ue_task_history before launching UE. Use ue_restore_task only on explicit request, never force or bulk undo.'

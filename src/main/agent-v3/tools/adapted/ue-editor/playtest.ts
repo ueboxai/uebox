@@ -41,6 +41,8 @@
 
 import { defineV2Tool } from '../../adaptV2Tool'
 import { z } from 'zod'
+import { randomUUID } from 'node:crypto'
+import { scenarioSchema, scenarioIssue, assessScenario } from './playScenario'
 import { serviceManager } from '../../../../services'
 
 import {
@@ -71,6 +73,7 @@ interface PlaytestLevels {
 }
 
 interface PlaytestResponse {
+  scenario?: unknown
   ok: boolean
   ran: boolean
   ended_by: 'duration' | 'error' | 'failed_to_start' | 'stopped_externally' | string
@@ -102,6 +105,11 @@ interface PlaytestResponse {
 }
 
 const PlaytestSchema = z.object({
+  scenario: scenarioSchema
+    .optional()
+    .describe(
+      'Play a probe-free interaction scenario. Standalone only, defaults to a 60s limit and ends after the final step. Do not combine with events, frames or frame_times.'
+    ),
   duration_seconds: z
     .number()
     .optional()
@@ -494,6 +502,8 @@ export function createPlaytestTool() {
   return defineV2Tool({
     description: `把当前关卡跑起来（PIE），跑几秒后停下，回报这段时间里发生了什么。
 
+For Codex autonomous play use scenario. No judge, API key or test scripts. Inspect actual component names first. Example: scenario={targets:["Lever_1"],watch:["Handle.pitch","Hint.visible"],steps:[{offset:[-500,0,100]},{key:"E"},{walk_to_cm:140,frame:true},{key:"E",frame:true,expect:[{field:"Handle.pitch",equals:45}]}]}. Check positive and negative cases, inspect samples and images yourself, then fix and repeat the same scenario. Step indices start at 0. Placement, movement input and viewport keys are distinct. Only explicit checks can pass. Never infer gameplay from a clean log.
+
 做完东西之后**用它验一下真的能跑**——编译通过只说明语法对，不说明运行时不炸。
 
 返回里看三样：
@@ -552,7 +562,7 @@ Play，或者你之前在 Python 里调过 editor_play_simulate() 没停。停�
 
     inputSchema: PlaytestSchema,
 
-    execute: async (input) => {
+    execute: async (input, context) => {
       try {
         const wsService = serviceManager.getWebSocketService()
         if (wsService.getConnectionCount() === 0) {
@@ -574,6 +584,35 @@ Play，或者你之前在 Python 里调过 editor_play_simulate() 没停。停�
         const captureScreenshot = screenshotBlocked ? false : input.screenshot
 
         const params: Record<string, unknown> = {}
+        if (input.scenario) {
+          params.scenario_id = randomUUID()
+          const issue = scenarioIssue(input.scenario)
+          if (issue) return { success: false, error: issue }
+          if (
+            input.events?.length ||
+            input.frames ||
+            input.frame_times?.length ||
+            (input.net_mode && input.net_mode !== 'standalone') ||
+            (input.num_players ?? 1) > 1
+          )
+            return {
+              success: false,
+              error: 'Scenario requires standalone PIE without events, frames or frame_times.'
+            }
+          params.scenario = {
+            ...input.scenario,
+            steps: input.scenario.steps.map((step) => ({
+              offset: step.offset,
+              walk_to_cm: step.walk_to_cm,
+              key: step.key,
+              hold_frames: step.hold,
+              wait_frames: step.wait_frames,
+              frame: !!step.frame && !screenshotBlocked
+            }))
+          }
+          params.duration_seconds = 60
+          params.fixed_fps = 30
+        }
         if (input.duration_seconds !== undefined) params.duration_seconds = input.duration_seconds
         if (captureScreenshot !== undefined) params.screenshot = captureScreenshot
         if (input.stop_on_error !== undefined) params.stop_on_error = input.stop_on_error
@@ -599,15 +638,34 @@ Play，或者你之前在 Python 里调过 editor_play_simulate() 没停。停�
          * 卡在传输超时上会让一次正常的试跑看起来像失败，而 PIE 其实
          * 还在跑——那才是最糟的状态。
          */
-        const durationMs = (input.duration_seconds ?? 5) * 1000
+        const durationMs = (input.duration_seconds ?? (input.scenario ? 60 : 5)) * 1000
         const timeoutMs = durationMs + 120000
 
-        const response = await wsService.callRequest<PlaytestResponse>(
-          'pie.run',
-          params,
-          getTargetConnectionId(),
-          timeoutMs
-        )
+        const connection = getTargetConnectionId()
+        const signal = input.scenario ? context?.abortSignal : undefined
+        signal?.throwIfAborted()
+        const cancel = (): void => {
+          void wsService
+            .callRequest(
+              'pie.stop',
+              { scenario_id: params.scenario_id, reason: 'cancelled' },
+              connection,
+              10000
+            )
+            .catch(() => undefined)
+        }
+        signal?.addEventListener('abort', cancel, { once: true })
+        let response: PlaytestResponse
+        try {
+          response = await wsService.callRequest<PlaytestResponse>(
+            'pie.run',
+            params,
+            connection,
+            timeoutMs
+          )
+        } finally {
+          signal?.removeEventListener('abort', cancel)
+        }
 
         if (!response) {
           return { success: false, error: '插件没有响应（pie.run）' }
@@ -679,8 +737,23 @@ Play，或者你之前在 Python 里调过 editor_play_simulate() 没停。停�
           return { success: false, error: summarize(response), ended_by: response.ended_by }
         }
 
+        const scenario = input.scenario
+          ? assessScenario(
+              input.scenario,
+              response.scenario,
+              !response.ran ||
+                !!response.blueprint_errors?.length ||
+                response.error_count > 0 ||
+                response.errors.length > 0 ||
+                response.warnings.some((line) =>
+                  /Blueprint Runtime Error|Accessed None/i.test(line)
+                )
+            )
+          : undefined
+
         return {
           success: true,
+          ...(scenario ? { scenario } : {}),
           ran: response.ran,
           ended_by: response.ended_by,
           elapsed_seconds: response.elapsed_seconds,
@@ -710,7 +783,7 @@ Play，或者你之前在 Python 里调过 editor_play_simulate() 没停。停�
           ...(response.screenshot_error ? { screenshot_error: response.screenshot_error } : {}),
           // 每一帧的时刻和路径都留着：拼图里的格子很小，模型要核对哪一格是
           // 第几秒、或者想让用户去看原图时，靠的是这份清单
-          ...(response.frames?.length
+          ...(!screenshotBlocked && response.frames?.length
             ? { frames: response.frames, frame_mode: response.frame_mode ?? 'scene' }
             : {}),
           ...(response.net_mode
@@ -733,6 +806,7 @@ Play，或者你之前在 Python 里调过 editor_play_simulate() 没停。停�
           // 要了多人、插件却没回 net_mode：旧版插件不认这两个参数，照单人跑了。
           // 不说的话模型会把一份单人报告当成「客户端那边什么都没发生」来读
           summary:
+            (scenario ? 'Scenario ' + scenario.status + '. ' : '') +
             summarize(response) +
             (response.net_mode
               ? `\n${describeNetSession(response)}`
