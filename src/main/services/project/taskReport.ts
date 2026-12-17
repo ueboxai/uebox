@@ -114,7 +114,9 @@ export async function taskReport(
   else lines.push('', t('没有保留试玩或编译证据。', 'No retained play or compilation evidence.'))
   for (const event of events) {
     const isPlay = event.tool === 'ue_playtest'
-    const label = isPlay ? t('试玩 ', 'Play ') + ++run : event.tool
+    const label = isPlay
+      ? (event.replay ? t('自动回归 ', 'Auto regression ') : t('试玩 ', 'Play ')) + ++run
+      : event.tool
     const checks = event.checks === undefined ? '' : ' · ' + event.checks + t(' 项检查', ' checks')
     const failed = event.failed ? ' · ' + event.failed + t(' 失败', ' failed') : ''
     const names = [...event.targets, ...(event.fields ?? []), ...(event.keys ?? [])]

@@ -67,17 +67,34 @@ export async function captureTask<T>(
         )
       )
     const files = store(project)
+    // After attaching a new turn, keep checking files owned by earlier
+    // milestones too. A hand edit can land after the initial resume check.
+    const { ProjectMemory } = await import('./projectMemory')
+    const memory = new ProjectMemory(project, app.getPath('userData'))
+    const point = (await memory.read()).checkpoints.find(
+      (p) => p.turns.length > 1 && p.turns.includes(id)
+    )
+    if (point) {
+      const { resume } = await import('./taskContinuity')
+      const status = await resume(memory, files, async () => [], point.id)
+      if (!status.can_resume)
+        throw new Error('Resume blocked. Inspect ue_resume. ' + status.conflicts.join(', '))
+    }
     const task = await files.begin(id, name)
     const op = task.pending!
+    const created: { path: string; backup: string; after: string }[] = []
     // A tool can fail after saving some packages. Collect the receipt even then.
     const outcome = await taskCapture
-      .run({ id: op, owner: id, connectionId }, async () => execute())
+      .run({ id: op, owner: id, connectionId, created }, async () => execute())
       .then(
         (result) => ({ ok: true as const, result }),
         (error: unknown) => ({ ok: false as const, error })
       )
     try {
-      const data = await ws.callRequest('editor.task_receipt', { id: op }, connectionId, 30000)
+      const data = receipt.parse(
+        await ws.callRequest('editor.task_receipt', { id: op }, connectionId, 30000)
+      )
+      data.files.unshift(...created)
       await files.finish(task, data)
     } catch (error) {
       throw new Error(
@@ -102,7 +119,7 @@ export async function captureTask<T>(
   })
 }
 
-async function editorConflicts(project: string): Promise<string[]> {
+export async function editorConflicts(project: string): Promise<string[]> {
   const id = connection(project)
   if (!id)
     return (await UnrealProcessDetector.findRunningProjectByPath(project, { throwOnError: true }))

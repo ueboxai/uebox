@@ -92,6 +92,7 @@ import { blueprintChangeTools } from './blueprintChanges'
 import { prepareProjectTool } from './prepareProject'
 import { taskHistoryTools } from './taskHistory'
 import { projectMemoryTools } from './projectMemory'
+import { localLibraryTools } from './localLibrary'
 import { locateTool } from './locate'
 import { playDiagnosticsTool } from './playDiagnostics'
 import { dataTableTools } from './ue-datatable'
@@ -1286,7 +1287,7 @@ export function listToolRisks(): Record<string, ToolRisk> {
   table[prepareProjectTool.name] = prepareProjectTool.unrealBox.risk
   table[playDiagnosticsTool.name] = playDiagnosticsTool.unrealBox.risk
   table[locateTool.name] = locateTool.unrealBox.risk
-  for (const tool of [...taskHistoryTools(), ...projectMemoryTools()])
+  for (const tool of [...taskHistoryTools(), ...projectMemoryTools(), ...localLibraryTools()])
     table[tool.name] = tool.unrealBox.risk
 
   for (const tool of engineTools) {
@@ -1475,7 +1476,8 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
           prepareProjectTool as unknown as UnrealAgentTool<never>,
           playDiagnosticsTool as unknown as UnrealAgentTool<never>,
           ...taskHistoryTools(),
-          ...projectMemoryTools()
+          ...projectMemoryTools(),
+          ...localLibraryTools()
         ]
       : []),
     // 内容浏览器整理（content.naming_audit / batch_move / dependencies / migrate）。

@@ -105,6 +105,12 @@ interface PlaytestResponse {
 }
 
 const PlaytestSchema = z.object({
+  remember: z
+    .boolean()
+    .optional()
+    .describe(
+      'Codex can retain passing checks after saving for automatic regression. Set false for one-off probes.'
+    ),
   scenario: scenarioSchema
     .optional()
     .describe(

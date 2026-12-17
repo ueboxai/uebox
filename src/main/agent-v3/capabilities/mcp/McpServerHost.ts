@@ -30,7 +30,8 @@ import {
   type ServerResponse
 } from 'http'
 import { randomBytes, randomUUID } from 'crypto'
-import { capturesSavedFiles } from '../../../services/project/taskCapture'
+import { capturesSavedFiles, taskTurn } from '../../../services/project/taskCapture'
+import type { RegressionReport } from '../../../services/project/taskContinuity'
 import { editorScreenshotAllowed } from '../../core/editorScreenshotScope'
 import type { Duplex } from 'stream'
 
@@ -665,7 +666,8 @@ export class McpServerHost {
       params: { name: string; arguments?: unknown; _meta?: Record<string, unknown> }
     },
     signal?: AbortSignal,
-    onProgress?: (message: string) => void
+    onProgress?: (message: string) => void,
+    replay?: string
   ): Promise<CallToolOutcome> {
     const tool = session.tools.find((t) => t.name === request.params.name)
     if (!tool) {
@@ -683,6 +685,10 @@ export class McpServerHost {
           'ue_restore_task',
           'ue_diagnostics',
           'ue_project_memory',
+          'ue_library_search',
+          'ue_checkpoint',
+          'ue_resume',
+          'ue_regression',
           'ue_remember',
           'ue_task_report'
         ].includes(tool.name)
@@ -721,6 +727,7 @@ export class McpServerHost {
       const snapshotId = (request.params._meta?.unrealBox as { snapshotId?: unknown } | undefined)
         ?.snapshotId
       let note: string | undefined
+      let regression: RegressionReport | undefined
       const capture = async (): ReturnType<typeof tool.execute> => {
         if (
           !target?.projectPath ||
@@ -766,7 +773,7 @@ export class McpServerHost {
         if (tool.name === 'ue_diagnostics') return run()
         const { recordWork } = await import('../../../services/project/taskEvidence')
         const { app } = await import('electron')
-        return recordWork(
+        const result = await recordWork(
           project,
           app.getPath('userData'),
           snapshotId,
@@ -777,16 +784,86 @@ export class McpServerHost {
             note = [note, 'Task evidence unavailable. Check the original tool results.']
               .filter(Boolean)
               .join('\n')
-          }
+          },
+          args,
+          replay
         )
+        if (tool.name === 'ue_save' && target.connectionId) {
+          // Saving is already complete. A failed or unavailable PIE check must
+          // never cause the client to retry the write.
+          try {
+            const { ProjectMemory } = await import('../../../services/project/projectMemory')
+            const { replayRelated, savedBlueprints } = await import(
+              '../../../services/project/taskContinuity'
+            )
+            const { editorConflicts } = await import('../../../services/project/taskHistory')
+            const { callUe } = await import('../../tools/defineUeTool')
+            const state = await new ProjectMemory(project, app.getPath('userData')).read()
+            const enabled =
+              (args as { regression?: boolean }).regression !== false &&
+              session.tools.some(
+                (t) => t.name === 'ue_playtest' && !t.unrealBox.requiresExplicitApproval
+              )
+            regression = await replayRelated(
+              state.regressions,
+              result.details,
+              enabled,
+              async () => {
+                signal?.throwIfAborted()
+                if ((await editorConflicts(project)).length) return
+                const level = await callUe<{ package?: string; is_dirty?: boolean }>(
+                  'level.get_current',
+                  {},
+                  { signal, timeoutMs: 10000 }
+                )
+                return level.is_dirty ? undefined : level.package
+              },
+              async (test) => {
+                const outcome = await this.callTool(
+                  session,
+                  {
+                    params: {
+                      name: 'ue_playtest',
+                      arguments: { scenario: test.scenario, screenshot: false },
+                      _meta: request.params._meta
+                    }
+                  },
+                  signal,
+                  onProgress,
+                  test.id
+                )
+                return outcome.structuredContent
+              },
+              savedBlueprints(state.tasks.find((t) => t.id === snapshotId)?.events ?? [])
+            )
+          } catch {
+            regression = { status: 'inconclusive', runs: [], remaining: [] }
+          }
+        }
+        return result
       }
       const result = target
-        ? await runWithTargetConnectionId(target, dispatch)
+        ? await runWithTargetConnectionId(target, () =>
+            typeof snapshotId === 'string' ? taskTurn.run(snapshotId, dispatch) : dispatch()
+          )
         : store
           ? await runWithTargetStore(store, execute)
           : await execute()
 
       const structured = toStructuredContent(tool.name, result.details)
+      if (regression && structured) {
+        structured.regression = regression
+        const details = result.details as Record<string, unknown>
+        const summary = 'PIE ' + regression.status + ' · ' + String(details.summary ?? '')
+        const text = JSON.stringify({ ...details, summary, regression })
+        return {
+          content: [
+            { type: 'text', text },
+            ...(note ? [{ type: 'text', text: note }] : [])
+          ] as never[],
+          structuredContent: structured
+        }
+      }
       return {
         content: (note
           ? [...result.content, { type: 'text', text: note }]

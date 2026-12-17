@@ -1,16 +1,21 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
+export const taskTurn = new AsyncLocalStorage<string>()
+
 // A capture is per tool call, not global. Other clients and background RPCs must
 // not contribute writes to the same receipt.
 export const taskCapture = new AsyncLocalStorage<{
   id: string
   owner: string
   connectionId: string
+  /** Local vault files created exclusively by this call, outside UE's save hooks. */
+  created?: { path: string; backup: string; after: string }[]
 }>()
 
 // Synchronous package saves and explicitly checkpointed file writers only.
-// Excludes shell, Python, imports and asset moves.
+// Excludes shell, Python, generic imports and asset moves.
 const fileTools = new Set([
+  'ue_library_import',
   'cpp_add_class',
   'level_organize_actors',
   'ue_save',

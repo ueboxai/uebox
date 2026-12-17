@@ -144,6 +144,8 @@ it('shows brief data only once after connecting and only to the bound project', 
         text: JSON.stringify({
           defaults: {},
           notes: [{ topic: 'door', fact: 'E' }],
+          checkpoints: [{ id: 'pending-task', next: 'retest doors' }],
+          regressions: [{ scenario: 'omit me' }],
           historical: [],
           snapshots: [],
           private: 'omit me',
@@ -173,6 +175,7 @@ it('shows brief data only once after connecting and only to the bound project', 
     await openWorkspace()
     const first = await client.callTool({ name: 'ue_prepare_project' })
     expect(JSON.stringify(first.content)).toContain('door')
+    expect(JSON.stringify(first.content)).toContain('retest doors')
     expect(JSON.stringify(first.content)).not.toContain('omit me')
     expect(memory.mock.calls[0][1]).toBe(dir)
     await client.callTool({ name: 'ue_prepare_project' })

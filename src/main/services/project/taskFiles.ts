@@ -32,7 +32,7 @@ export const receipt = z.object({
   )
 })
 
-async function digest(file: string, algorithm = 'sha256'): Promise<string | null> {
+export async function digest(file: string, algorithm = 'sha256'): Promise<string | null> {
   const result = createHash(algorithm)
   try {
     for await (const chunk of createReadStream(file)) result.update(chunk)
@@ -43,7 +43,7 @@ async function digest(file: string, algorithm = 'sha256'): Promise<string | null
   return result.digest('hex')
 }
 
-async function checked(root: string, path: string): Promise<string> {
+export async function checked(root: string, path: string): Promise<string> {
   const parts = path.split('/')
   let current = root
   for (const part of parts) {

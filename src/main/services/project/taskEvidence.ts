@@ -111,7 +111,8 @@ export async function evidence(
     }
   } else if (tool === 'ue_save') {
     event.targets = strings(d.saved)
-    if (d.still_dirty_count)
+    if (strings(d.not_loaded).length || strings(d.skipped).length) event.status = 'partial'
+    else if (d.still_dirty_count)
       event.status = failed || d.success === false || d.failed ? 'failed' : 'dirty'
     else if (
       d.success === true &&
@@ -121,10 +122,27 @@ export async function evidence(
       event.targets.length
     )
       event.status = 'clean'
+    else if (
+      d.success === true &&
+      !failed &&
+      !d.failed &&
+      d.still_dirty_count === 0 &&
+      d.saved_count === 0
+    )
+      event.status = 'unchanged'
   } else {
     event.targets = unique(
-      strings([d.blueprint_path, d.path, ...objects(d.actors).map((a) => a.name ?? a.path)])
+      strings([
+        d.blueprint_path,
+        d.path,
+        ...objects(d.actors).map((a) => a.name ?? a.path),
+        ...objects(d.assets).map((a) => a.path)
+      ])
     )
+    if (d.success === true && !failed && d.saved === true && tool.startsWith('blueprint_')) {
+      const path = event.targets.find((name) => name.startsWith('/Game/'))
+      if (path) event.saved_package = path.split('.')[0]
+    }
     if (d.success === true && !failed && tool !== 'blueprint_compile') event.status = 'completed'
     event.fields = unique([
       ...strings(objects(d.modified_properties).map((p) => p.name)),
@@ -147,7 +165,9 @@ export async function recordWork<T extends { details?: unknown }>(
   tool: string,
   allowed: boolean,
   run: () => Promise<T>,
-  warn: () => void
+  warn: () => void,
+  args?: unknown,
+  replay?: string
 ): Promise<T> {
   let value: T | undefined
   try {
@@ -157,7 +177,9 @@ export async function recordWork<T extends { details?: unknown }>(
     try {
       await new ProjectMemory(project, storage).record(
         id,
-        await evidence(project, tool, value?.details, allowed)
+        { ...(await evidence(project, tool, value?.details, allowed)), replay },
+        args,
+        value?.details
       )
     } catch {
       warn()

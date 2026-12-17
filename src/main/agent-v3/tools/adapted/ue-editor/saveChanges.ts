@@ -87,6 +87,12 @@ interface DirtyResponse {
 }
 
 const SaveSchema = z.object({
+  regression: z
+    .boolean()
+    .optional()
+    .describe(
+      'Codex automatically retests related saved scenarios on the current clean map. Set false for save only.'
+    ),
   scope: z
     .enum(['touched', 'all', 'list'])
     .optional()

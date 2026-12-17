@@ -3,6 +3,15 @@ import { promises as fs } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { z } from 'zod'
 import { readUeJsonFile, readUeTextFile } from '../../utils/ueTextFile'
+import {
+  checkpoint,
+  checkpointInput,
+  learned,
+  regression,
+  sensitive,
+  type Checkpoint
+} from './taskContinuity'
+import { capturesSavedFiles } from './taskCapture'
 import { taskId, type Task } from './taskFiles'
 
 // Engine facts are refreshed from disk, never reconstructed from a conversation.
@@ -36,6 +45,8 @@ const event = z.object({
   fields: z.array(z.string()).optional(),
   keys: z.array(z.string()).optional(),
   checks: z.number().optional(),
+  replay: taskId.optional(),
+  saved_package: z.string().optional(),
   failed: z.number().optional(),
   images: z.array(z.string()).optional(),
   observations: z.array(z.string()).optional()
@@ -45,6 +56,8 @@ const memory = z.object({
   version: z.literal(1),
   project: z.string(),
   notes: z.array(z.object({ topic: identifier, fact: z.string(), at: z.number() })),
+  checkpoints: z.array(checkpoint).default([]),
+  regressions: z.array(regression).default([]),
   tasks: z.array(z.object({ id: taskId, omitted: z.number(), events: z.array(event) }))
 })
 type Memory = z.infer<typeof memory>
@@ -68,7 +81,14 @@ export class ProjectMemory {
       return state
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
-      return { version: 1, project: this.project, notes: [], tasks: [] }
+      return {
+        version: 1,
+        project: this.project,
+        notes: [],
+        tasks: [],
+        checkpoints: [],
+        regressions: []
+      }
     }
   }
 
@@ -98,13 +118,7 @@ export class ProjectMemory {
     input: z.infer<typeof convention>
   ): Promise<{ topic: string; fact: string | null }> {
     const { topic, fact } = convention.parse(input)
-    if (
-      fact &&
-      /(?:api[_ -]?key|access[_ -]?token|password|secret|密码|密钥)\s*[:=]|bearer\s+\S+|sk-[\w-]{15,}/i.test(
-        fact
-      )
-    )
-      throw new Error('Do not store secrets in project memory.')
+    if (fact && sensitive.test(fact)) throw new Error('Do not store secrets in project memory.')
     const state = await this.update((data) => {
       data.notes = data.notes.filter((n) => n.topic !== topic)
       if (fact) data.notes.unshift({ topic, fact, at: Date.now() })
@@ -114,12 +128,73 @@ export class ProjectMemory {
     return { topic, fact: state.notes.find((n) => n.topic === topic)?.fact ?? null }
   }
 
-  async record(id: string, item: Evidence): Promise<void> {
+  async checkpoint(
+    turn: string,
+    input: z.infer<typeof checkpointInput>,
+    expected?: number
+  ): Promise<Checkpoint | null> {
+    const { goal, next, checkpoint_id: id, close } = checkpointInput.parse(input)
+    const state = await this.update((data) => {
+      const point = data.checkpoints.find((p) => p.id === (id ?? turn))
+      if (id && !point) throw new Error('Unknown checkpoint.')
+      if (close) {
+        if (!id || goal || next) throw new Error('Close with just checkpoint_id and close.')
+        data.checkpoints = data.checkpoints.filter((p) => p.id !== id)
+        return
+      }
+      if (point && point.updated !== expected && id)
+        throw new Error('Checkpoint changed. Read it again.')
+      if (!point && (!goal || !next)) throw new Error('Provide goal and next for a new checkpoint.')
+      if (data.checkpoints.some((p) => p !== point && p.turns.includes(turn)))
+        throw new Error('This turn already belongs to another checkpoint.')
+      const row =
+        point ?? checkpoint.parse({ goal, next, id: turn, turns: [turn], writes: [], updated: 0 })
+      if (!row.turns.includes(turn)) row.turns.push(turn)
+      if (next) row.next = next
+      row.updated = Math.max(Date.now(), row.updated + 1)
+      if (
+        data.tasks.find((t) => t.id === turn)?.events.some((e) => capturesSavedFiles(e.tool)) &&
+        !row.writes.includes(turn)
+      )
+        row.writes.push(turn)
+      data.checkpoints = [row, ...data.checkpoints.filter((p) => p !== point)]
+      if (data.checkpoints.length > 8) throw new Error('Finish an existing task first.')
+    })
+    return state.checkpoints.find((p) => p.id === (id ?? turn)) ?? null
+  }
+
+  async forgetRegression(id: string): Promise<void> {
+    await this.update((data) => {
+      if (!data.regressions.some((r) => r.id === id))
+        throw new Error('Unknown regression in this project.')
+      data.regressions = data.regressions.filter((r) => r.id !== id)
+    })
+  }
+
+  async record(id: string, item: Evidence, args?: unknown, raw?: unknown): Promise<void> {
     await this.update((data) => {
       const row = data.tasks.find((t) => t.id === id) ?? {
         id,
         events: [] as Evidence[],
         omitted: 0
+      }
+      const point = data.checkpoints.find((p) => p.turns.includes(id))
+      if (point) {
+        point.updated = Math.max(Date.now(), point.updated + 1)
+        if (capturesSavedFiles(item.tool) && !point.writes.includes(id)) point.writes.push(id)
+      }
+      if (item.tool === 'ue_playtest' && item.status === 'passed' && !item.replay) {
+        const test = learned(id, row.events, args, raw)
+        if (test) {
+          // A map-only retest must not forget a previously verified Blueprint.
+          const previous = data.regressions.find((c) => c.id === test.id)
+          if (previous)
+            test.packages = [...new Set([...test.packages, ...previous.packages])].slice(0, 64)
+          data.regressions = [test, ...data.regressions.filter((c) => c.id !== test.id)].slice(
+            0,
+            24
+          )
+        }
       }
       row.events.push(item)
       if (row.events.length > 48) {
@@ -194,6 +269,8 @@ interface ProjectBrief {
   legacy_actions: string[][]
   asset_hints: Awaited<ReturnType<typeof catalog>>
   notes: Memory['notes']
+  checkpoints: Pick<Checkpoint, 'id' | 'goal' | 'next' | 'updated'>[]
+  regressions: { id: string; map: string; targets: string[] }[]
   note_count: number
   historical: {
     task_id: string
@@ -278,6 +355,12 @@ export async function projectBrief(
     asset_hints: inventory,
     notes: state.notes.filter(matches).slice(0, search ? 32 : 8),
     note_count: state.notes.length,
+    checkpoints: state.checkpoints
+      .map(({ id, goal, next, updated }) => ({ id, goal, next, updated }))
+      .filter(matches),
+    regressions: state.regressions
+      .map(({ id, map, scenario }) => ({ id, map, targets: scenario.targets }))
+      .filter(matches),
     historical: recent.filter(matches).slice(0, 3),
     snapshots: tasks
       .filter((t) => matches(t.files.map((f) => f.path)))
