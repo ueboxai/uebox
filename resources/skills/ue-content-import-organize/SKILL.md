@@ -22,7 +22,9 @@ description: Bring external files into the project, find and download free asset
 用户要现成素材（「找个免费的科幻走廊套件」「Fab 上有没有合适的树」）时，先 `fab_search`，再 `fab_listing` 看许可证和支持的版本，最后 `fab_download`。
 
 - `fab_search` 默认只搜 UE 格式并按当前工程的引擎版本过滤。给用户列候选时写清免费还是付费、评分条数、支持的版本。
-- 盒子是匿名访问 Fab：拿不到价格，付费商品下不了，也不能购买、加入用户的 Fab 资产库。这些情况给商品页地址，让用户自己去 fab.com。
+- `fab_search` / `fab_download` 是匿名访问：拿不到价格，付费商品下不了。
+- 用户问「我买过的」「多少钱」，或要装买过的付费商品，用 `fab_editor`：它借用户打开着的 UE 5.8+ 编辑器里的 Fab 工具集，用他自己的 Epic 账号查资产库、看价格、安装。工程低于 5.8 时没有这条路，买过的只能让用户在 Fab 插件或启动器里装。
+- 哪条路都不能购买，也不能把商品加入用户的 Fab 资产库，这两件事给商品页地址，让用户自己去 fab.com。
 - 第一次下载会被拒绝并给出一句协议原文。用 `ask_user` 原样问用户，用户同意后才带 `user_accepted_eula: true` 重来，不能替用户同意。
 - UE 素材包直接落进工程 `Content/<包名>`，编辑器会自动发现。下完用 `ue_content_search` 确认资产在，再按下面的验收检查看材质和尺寸。代码插件落进工程 `Plugins`，要启用插件并重启编辑器。
 - FBX 等其他格式下到工程 `Saved/Fab/<uid>`，再用 `ue_content_import` 导入。
