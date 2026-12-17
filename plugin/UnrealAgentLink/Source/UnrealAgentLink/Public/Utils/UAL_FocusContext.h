@@ -42,4 +42,5 @@ public:
 	 * 「有就用，没有就走别的路径」。
 	 */
 	static TSharedPtr<FJsonObject> Build();
+	static TSharedPtr<FJsonObject> Locate(const TSharedPtr<FJsonObject>& Payload, FString& Error);
 };

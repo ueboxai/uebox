@@ -91,6 +91,8 @@ import { inspectTools } from './ue-inspect'
 import { blueprintChangeTools } from './blueprintChanges'
 import { prepareProjectTool } from './prepareProject'
 import { taskHistoryTools } from './taskHistory'
+import { projectMemoryTools } from './projectMemory'
+import { locateTool } from './locate'
 import { playDiagnosticsTool } from './playDiagnostics'
 import { dataTableTools } from './ue-datatable'
 
@@ -1283,7 +1285,9 @@ export function listToolRisks(): Record<string, ToolRisk> {
   table[assetGuidelinesTool.name] = assetGuidelinesTool.unrealBox.risk
   table[prepareProjectTool.name] = prepareProjectTool.unrealBox.risk
   table[playDiagnosticsTool.name] = playDiagnosticsTool.unrealBox.risk
-  for (const tool of taskHistoryTools()) table[tool.name] = tool.unrealBox.risk
+  table[locateTool.name] = locateTool.unrealBox.risk
+  for (const tool of [...taskHistoryTools(), ...projectMemoryTools()])
+    table[tool.name] = tool.unrealBox.risk
 
   for (const tool of engineTools) {
     table[tool.name] = tool.unrealBox.risk
@@ -1465,11 +1469,13 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
     // 细粒度只读：组件级回读（actor.inspect_components）、材质图切片（复用 material.get_graph）
     ...inspectTools(),
     ...blueprintChangeTools(),
+    locateTool as unknown as UnrealAgentTool<never>,
     ...(deps.workspaceLaunch
       ? [
           prepareProjectTool as unknown as UnrealAgentTool<never>,
           playDiagnosticsTool as unknown as UnrealAgentTool<never>,
-          ...taskHistoryTools()
+          ...taskHistoryTools(),
+          ...projectMemoryTools()
         ]
       : []),
     // 内容浏览器整理（content.naming_audit / batch_move / dependencies / migrate）。

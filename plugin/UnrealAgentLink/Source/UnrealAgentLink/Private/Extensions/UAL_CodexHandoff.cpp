@@ -100,7 +100,7 @@ struct FCapture
 	}
 };
 
-static FString MakeLink(const FSnapshot& Data)
+static FString MakeLink(const FSnapshot& Data, const FString& Intent = FString())
 {
 	const FString Id = FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	const FSnapshot Snapshot = MakeShared<FJsonObject>(*Data);
@@ -126,17 +126,17 @@ static FString MakeLink(const FSnapshot& Data)
 	const FString Request = IsChinese()
 		? FString::Printf(TEXT("请在当前工程用 %s 读取我在 UE 右键选中的 %s（%d 项）。如无其他要求，先分析并给出建议。\n"), *Tool, *Kind, Count)
 		: FString::Printf(TEXT("Use %s in this project to inspect my UE selection (%s, %d). Unless otherwise requested, analyze and suggest next steps.\n"), *Tool, *Kind, Count);
-	const FString Prompt = TEXT("[@Unreal Box](plugin://uebox@unreal-box-local) ") + Request;
+	const FString Prompt = TEXT("[@Unreal Box](plugin://uebox@unreal-box-local) ") + Request + Intent;
 	return TEXT("codex://new?path=") + FGenericPlatformHttp::UrlEncode(ProjectDir)
 		+ TEXT("&prompt=") + FGenericPlatformHttp::UrlEncode(Prompt);
 }
 
-static FUIAction Action(const FSnapshot& Data)
+static FUIAction Action(const FSnapshot& Data, const FString& Intent = FString())
 {
-	return FUIAction(FExecuteAction::CreateLambda([Data]()
+	return FUIAction(FExecuteAction::CreateLambda([Data, Intent]()
 	{
 		FString Error;
-		FPlatformProcess::LaunchURL(*MakeLink(Data), nullptr, &Error);
+		FPlatformProcess::LaunchURL(*MakeLink(Data, Intent), nullptr, &Error);
 		if (!Error.IsEmpty())
 		{
 			FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(IsChinese()
@@ -146,12 +146,38 @@ static FUIAction Action(const FSnapshot& Data)
 	}));
 }
 
+static FString FixRequest()
+{
+	return IsChinese() ? TEXT("先复现问题，只修复选区相关错误，验证后展示改动和恢复状态。")
+		: TEXT("Reproduce the problem, fix only related errors, verify and show changes and restore status.");
+}
+
 static void AddEntry(UToolMenu* Menu, FCapture& Capture)
 {
 	if (Capture.Total > 0)
 	{
-		Menu->FindOrAddSection(TEXT("UnrealBox")).AddMenuEntry(
-			TEXT("UALSendToCodex"), Label(), Tooltip(), FSlateIcon(), Action(Capture.Finish()));
+		const FSnapshot Data = Capture.Finish();
+		auto& Section = Menu->FindOrAddSection(TEXT("UnrealBox"));
+		Section.AddMenuEntry(TEXT("UALSendToCodex"), Label(), Tooltip(), FSlateIcon(), Action(Data));
+		Section.AddSubMenu(TEXT("UALCodexActions"), FText::FromString(IsChinese() ? TEXT("Codex 快捷操作") : TEXT("Codex actions")),
+			Tooltip(), FNewToolMenuDelegate::CreateLambda([Data](UToolMenu* Sub)
+			{
+				auto& Actions = Sub->FindOrAddSection(TEXT("UnrealBox"));
+				auto Add = [&Actions, Data](const TCHAR* Name, const TCHAR* Title, const FString& Prompt)
+				{
+					Actions.AddMenuEntry(Name, FText::FromString(Title), FText::FromString(Prompt), FSlateIcon(), Action(Data, Prompt));
+				};
+				const bool Zh = IsChinese();
+				Add(TEXT("Explain"), Zh ? TEXT("解释选区") : TEXT("Explain selection"),
+					Zh ? TEXT("解释选区的用途、相关逻辑和依赖，不修改工程。") : TEXT("Explain the selection, logic and dependencies without editing."));
+				Add(TEXT("Fix"), Zh ? TEXT("修复并验证") : TEXT("Fix and verify"), FixRequest());
+				Add(TEXT("Optimize"), Zh ? TEXT("检查优化空间") : TEXT("Find optimizations"),
+					Zh ? TEXT("检查性能和可维护性，先列出有依据的优化建议，不修改工程。") : TEXT("Suggest evidence-based performance and maintenance improvements without editing."));
+				Add(TEXT("Extend"), Zh ? TEXT("扩展功能…") : TEXT("Extend…"),
+					Zh ? TEXT("保留现有行为，扩展以下功能（未说明时先询问我）：") : TEXT("Keep existing behavior and add this feature (ask if unspecified): "));
+				Add(TEXT("Play"), Zh ? TEXT("只试玩并验收") : TEXT("Playtest only"),
+					Zh ? TEXT("试玩验证选区相关行为，给出关键画面和实测结果，不修改工程。") : TEXT("Playtest related behavior and show key frames and results without editing."));
+			}));
 	}
 }
 
@@ -410,6 +436,8 @@ public:
 				{
 					FMenuBuilder Menu(true, nullptr);
 					Menu.AddMenuEntry(Label(), Tooltip(), FSlateIcon(), Action(Data.ToSharedRef()));
+					Menu.AddMenuEntry(FText::FromString(IsChinese() ? TEXT("用 Codex 修复并验证") : TEXT("Fix and verify with Codex")),
+						FText::FromString(FixRequest()), FSlateIcon(), Action(Data.ToSharedRef(), FixRequest()));
 					App.PushMenu(Log.ToSharedRef(), FWidgetPath(), Menu.MakeWidget(), Position, FPopupTransitionEffect::ContextMenu);
 				}
 			}
@@ -469,6 +497,10 @@ bool FUALCodexSnapshotTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Bound plugin and selection lookup"), Link.Contains(TEXT("uebox%40unreal-box-local"))
 		&& Link.Contains(TEXT("ue_get_selection")) && Link.Contains(Id));
 	TestFalse(TEXT("No actor data in URL"), Link.Contains(TEXT("PrivateActorName")));
+	const FString Fix = MakeLink(Data, FixRequest());
+	TestTrue(TEXT("Action includes encoded request and a distinct snapshot"),
+		Fix.EndsWith(FGenericPlatformHttp::UrlEncode(FixRequest())) && !Fix.Contains(Id)
+		&& Fix.Contains(Recent.Last()->GetStringField(TEXT("handoff_id"))) && !Fix.Contains(TEXT("PrivateActorName")));
 	const auto Stored = FindSnapshot(Id);
 	if (!TestTrue(TEXT("Snapshot available"), Stored.IsValid())) return false;
 	TestTrue(TEXT("Selection truncation is explicit"), Stored->GetBoolField(TEXT("truncated")));

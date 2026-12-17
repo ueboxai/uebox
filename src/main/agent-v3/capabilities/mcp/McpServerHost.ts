@@ -31,6 +31,7 @@ import {
 } from 'http'
 import { randomBytes, randomUUID } from 'crypto'
 import { capturesSavedFiles } from '../../../services/project/taskCapture'
+import { editorScreenshotAllowed } from '../../core/editorScreenshotScope'
 import type { Duplex } from 'stream'
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
@@ -676,9 +677,15 @@ export class McpServerHost {
       // Project-local history and the launcher also work while the editor is closed.
       target = resolveExternalTarget(
         request.params._meta?.unrealBox,
-        ['ue_prepare_project', 'ue_task_history', 'ue_restore_task', 'ue_diagnostics'].includes(
-          tool.name
-        )
+        [
+          'ue_prepare_project',
+          'ue_task_history',
+          'ue_restore_task',
+          'ue_diagnostics',
+          'ue_project_memory',
+          'ue_remember',
+          'ue_task_report'
+        ].includes(tool.name)
       )
     } catch (error) {
       if (error instanceof ExternalTargetError) {
@@ -751,13 +758,25 @@ export class McpServerHost {
           return capture()
         const { withDiagnostics } = await import('../../../services/project/playDiagnostics')
         const { workspaceFile } = await import('../../../services/project/prepareWorkspace')
-        return withDiagnostics(
-          await workspaceFile(target.projectPath),
+        const project = await workspaceFile(target.projectPath)
+        const run = (): ReturnType<typeof capture> =>
+          withDiagnostics(project, snapshotId, tool.name, capture, (text) => {
+            note = [note, text].filter(Boolean).join('\n')
+          })
+        if (tool.name === 'ue_diagnostics') return run()
+        const { recordWork } = await import('../../../services/project/taskEvidence')
+        const { app } = await import('electron')
+        return recordWork(
+          project,
+          app.getPath('userData'),
           snapshotId,
           tool.name,
-          capture,
-          (text) => {
-            note = [note, text].filter(Boolean).join('\n')
+          editorScreenshotAllowed(),
+          run,
+          () => {
+            note = [note, 'Task evidence unavailable. Check the original tool results.']
+              .filter(Boolean)
+              .join('\n')
           }
         )
       }

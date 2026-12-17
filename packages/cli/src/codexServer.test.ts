@@ -136,6 +136,54 @@ it('rejects a host that would silently ignore project targeting', async () => {
   ).rejects.toThrow('binding')
 })
 
+it('shows brief data only once after connecting and only to the bound project', async () => {
+  const memory = vi.fn((_args: unknown, path?: string) => ({
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify({
+          defaults: {},
+          notes: [{ topic: 'door', fact: 'E' }],
+          historical: [],
+          snapshots: [],
+          private: 'omit me',
+          path
+        })
+      }
+    ]
+  }))
+  const local = await startFakeBox({
+    token: 'fixture',
+    tools: [
+      {
+        name: 'ue_prepare_project',
+        meta: { namespace: 'ue.system', risk: 'mutating', projectScoped: true },
+        handle: edit
+      },
+      {
+        name: 'ue_project_memory',
+        meta: { namespace: 'ue.system', risk: 'safe', projectScoped: true },
+        handle: memory
+      }
+    ]
+  })
+  await session.close()
+  session = await connect({ url: local.url, token: 'fixture', source: 'test' })
+  try {
+    await openWorkspace()
+    const first = await client.callTool({ name: 'ue_prepare_project' })
+    expect(JSON.stringify(first.content)).toContain('door')
+    expect(JSON.stringify(first.content)).not.toContain('omit me')
+    expect(memory.mock.calls[0][1]).toBe(dir)
+    await client.callTool({ name: 'ue_prepare_project' })
+    expect(memory).toHaveBeenCalledOnce()
+  } finally {
+    await client.close()
+    await session.close()
+    await local.close()
+  }
+})
+
 it('revokes stale tools if the host restarts with stricter permissions', async () => {
   const limited = await startFakeBox({ token: 'fixture', tools: [] })
   try {

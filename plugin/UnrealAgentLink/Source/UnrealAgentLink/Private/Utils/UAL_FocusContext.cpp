@@ -4,6 +4,11 @@
 #include "UAL_VersionCompat.h"
 
 #include "Editor.h"
+#include "EngineUtils.h"
+#include "LevelEditor.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Misc/PackageName.h"
+#include "GraphEditor.h"
 #include "Engine/Selection.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -374,5 +379,134 @@ TSharedPtr<FJsonObject> FUAL_FocusContext::Build()
 	AddLevelSelection(Result);
 	AddContentBrowserSelection(Result);
 
+	return Result;
+}
+
+// Use the same stable ids as editor.get_focus_context and Send to Codex.
+// Never load another map or guess which of two equally named actors was intended.
+TSharedPtr<FJsonObject> FUAL_FocusContext::Locate(const TSharedPtr<FJsonObject>& Payload, FString& Error)
+{
+	auto Fail = [&Error](const TCHAR* Reason) -> TSharedPtr<FJsonObject>
+	{
+		Error = Reason;
+		return nullptr;
+	};
+	if (!Payload || !GEditor || GEditor->PlayWorld || GEditor->IsPlaySessionRequestQueued())
+		return Fail(TEXT("Finish PIE before navigating. / 请先结束试玩。"));
+
+	FString ActorName, AssetPath, NodeId;
+	Payload->TryGetStringField(TEXT("actor"), ActorName);
+	Payload->TryGetStringField(TEXT("asset"), AssetPath);
+	Payload->TryGetStringField(TEXT("node_id"), NodeId);
+	FGuid Guid;
+	if (ActorName.IsEmpty() == AssetPath.IsEmpty() ||
+		(!NodeId.IsEmpty() && (AssetPath.IsEmpty() || !FGuid::Parse(NodeId, Guid) || !Guid.IsValid())))
+		return Fail(TEXT("Expected one exact actor or asset with optional node GUID. / 请指定唯一对象。"));
+
+	auto Result = MakeShared<FJsonObject>();
+	if (!ActorName.IsEmpty())
+	{
+		UWorld* World = GEditor->GetEditorWorldContext().World();
+		if (!World) return Fail(TEXT("No editor world. / 未打开关卡。"));
+		AActor* Target = nullptr;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->GetPathName() != ActorName && It->GetActorLabel() != ActorName && It->GetName() != ActorName) continue;
+			if (Target) return Fail(TEXT("Ambiguous actor. Use its full path. / 有同名对象，请用完整路径。"));
+			Target = *It;
+		}
+		if (!Target || !Target->GetLevel() || !Target->GetLevel()->bIsVisible || Target->IsHiddenEd())
+			return Fail(TEXT("No visible match in this level. / 本关卡未找到可见目标。"));
+		auto* Level = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+		auto Tab = Level ? Level->GetLevelEditorTab() : nullptr;
+		if (!Tab) return Fail(TEXT("No level tab. / 没有关卡编辑器。"));
+		Tab->ActivateInParent(ETabActivationCause::SetDirectly);
+		Tab->DrawAttention();
+		GEditor->SelectNone(false, true, false);
+		GEditor->SelectActor(Target, true, true);
+		GEditor->MoveViewportCamerasToActor(*Target, true);
+		if (!GEditor->GetSelectedActors()->IsSelected(Target))
+			return Fail(TEXT("Selection not confirmed. / 未确认选中目标。"));
+		AddLevelSelection(Result);
+		return Result;
+	}
+
+	const FString Package = FPackageName::ObjectPathToPackageName(AssetPath);
+	FString Filename;
+	if (!Package.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidLongPackageName(Package) ||
+		!FPackageName::DoesPackageExist(Package, &Filename) || !Filename.EndsWith(TEXT(".uasset")))
+		return Fail(TEXT("Expected an existing /Game asset, not a map. / 请提供已保存的工程资产路径。"));
+	const FString ObjectPath = Package + TEXT(".") + FPackageName::GetLongPackageAssetName(Package);
+	if (AssetPath != Package && AssetPath != ObjectPath)
+		return Fail(TEXT("Invalid object path. / 资产路径无效。"));
+	UObject* Asset = LoadObject<UObject>(nullptr, *ObjectPath);
+	if (!Asset || Asset->GetPathName() != ObjectPath ||
+		(!Asset->IsA<UBlueprint>() && !Asset->IsA<UMaterialInterface>()))
+		return Fail(TEXT("Expected an exact Blueprint or material. / 请指定蓝图或材质。"));
+
+	UEdGraphNode* Node = nullptr;
+	if (Guid.IsValid() && Asset->IsA<UBlueprint>())
+	{
+		TArray<UEdGraph*> Graphs;
+		CastChecked<UBlueprint>(Asset)->GetAllGraphs(Graphs);
+		for (UEdGraph* Graph : Graphs)
+		{
+			if (!Graph) continue;
+			for (UEdGraphNode* Candidate : Graph->Nodes)
+			{
+				if (!Candidate || Candidate->NodeGuid != Guid) continue;
+				if (Node && Node != Candidate) return Fail(TEXT("Ambiguous node. / 节点标识重复。"));
+				Node = Candidate;
+			}
+		}
+		if (!Node) return Fail(TEXT("Refresh the Blueprint graph. / 蓝图节点已失效，请重新查图。"));
+	}
+	auto* Editors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	if (!Editors) return Fail(TEXT("Asset editors unavailable. / 资产编辑器不可用。"));
+	Editors->OpenEditorForAsset(Asset);
+	auto* Instance = Editors->FindEditorForAsset(Asset, true);
+	if (!Instance) return Fail(TEXT("Could not open editor. / 资产未打开。"));
+	if (Node)
+	{
+		auto Editor = FKismetEditorUtilities::GetIBlueprintEditorForObject(Asset, false);
+		if (!Editor) return Fail(TEXT("Blueprint editor unavailable. / 蓝图编辑器不可用。"));
+		Editor->JumpToHyperlink(Node, false);
+	}
+	else if (Guid.IsValid())
+	{
+		if (Instance->GetEditorName() != TEXT("MaterialEditor"))
+			return Fail(TEXT("Not a material graph. / 此材质没有节点图。"));
+		auto* Editor = static_cast<IMaterialEditor*>(Instance);
+		// The editor graph is built on a transient copy, not the saved material.
+		TMap<UMaterialExpression*, FString> Expressions;
+		FUAL_MaterialCommands::BuildExpressionIds(Cast<UMaterial>(Editor->GetMaterialInterface()), Expressions);
+		UMaterialExpression* Match = nullptr;
+		for (const auto& Entry : Expressions)
+		{
+			if (Entry.Key->GetMaterialExpressionId() != Guid) continue;
+			if (Match) return Fail(TEXT("Ambiguous expression. / 材质节点标识重复。"));
+			Match = Entry.Key;
+		}
+		if (!Match) return Fail(TEXT("Refresh the material graph. / 材质节点已失效，请重新查图。"));
+		Editor->JumpToExpression(Match);
+		Node = Match->GraphNode;
+	}
+	if (Guid.IsValid())
+	{
+		auto Graph = Node ? SGraphEditor::FindGraphEditorForGraph(Node->GetGraph()) : nullptr;
+		if (!Graph) return Fail(TEXT("Graph not ready. / 节点图未就绪。"));
+		Graph->ClearSelectionSet();
+		Graph->JumpToNode(Node);
+		// JumpToNode can defer centering until the first layout of a new tab.
+		// Apply the selection now so both the receipt and the details panel see it.
+		Graph->SetNodeSelection(Node, true);
+		if (!Graph->GetSelectedNodes().Contains(Node))
+			return Fail(TEXT("Node selection not confirmed. / 未确认选中节点。"));
+		Result->SetStringField(TEXT("node_id"), Node->IsA<UMaterialGraphNode>() ?
+			CastChecked<UMaterialGraphNode>(Node)->MaterialExpression->GetMaterialExpressionId().ToString() : NodeGuidToString(Node->NodeGuid));
+		Result->SetStringField(TEXT("graph"), Node->GetGraph()->GetName());
+		Result->SetStringField(TEXT("title"), NodeTitle(Node));
+	}
+	Result->SetObjectField(TEXT("opened"), DescribeEditedAsset(Asset));
 	return Result;
 }

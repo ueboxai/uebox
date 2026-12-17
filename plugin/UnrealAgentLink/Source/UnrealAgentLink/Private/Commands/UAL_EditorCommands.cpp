@@ -298,6 +298,19 @@ void FUAL_EditorCommands::RegisterCommands(TMap<FString, TFunction<void(const TS
 		Handle_GetFocusContext(Payload, RequestId);
 	});
 
+	CommandMap.Add(TEXT("editor.locate"), [](const TSharedPtr<FJsonObject>& Payload, const FString RequestId)
+	{
+		FString Error;
+		if (auto Result = FUAL_FocusContext::Locate(Payload, Error))
+		{
+			UAL_CommandUtils::SendResponse(RequestId, 200, Result);
+		}
+		else
+		{
+			UAL_CommandUtils::SendError(RequestId, 409, Error);
+		}
+	});
+
 	// editor.save - 把改动落盘（默认只存本插件改过的）
 	CommandMap.Add(TEXT("editor.save"), [](const TSharedPtr<FJsonObject>& Payload, const FString RequestId)
 	{
