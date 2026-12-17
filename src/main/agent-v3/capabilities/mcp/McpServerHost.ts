@@ -681,6 +681,7 @@ export class McpServerHost {
         request.params._meta?.unrealBox,
         [
           'ue_prepare_project',
+          'ue_create_project',
           'ue_task_history',
           'ue_restore_task',
           'ue_diagnostics',

@@ -11,6 +11,10 @@ Use explicit expectations during post-save gameplay verification. Passing intera
 
 Use the installed uebox MCP tools directly. No other account, AI assistant or API key is needed.
 
+For a requested new third-person game in an empty folder, call `ue_create_project` first. Stay in the same workspace. For C++ choose cpp=true, implement the gameplay in Source with Codex, then use `ue_prepare_project` with build=true to compile and connect. Correct reported compiler errors before retrying. For Blueprint projects omit build. Never copy an existing project or overwrite files to bypass workspace checks.
+
+For multi-step gameplay test in one PIE session with `ue_explore` route (exact labels, names or unique Actor tags), watch_actor ($player, $gameMode or a unique actor) and watch (actual Blueprint-visible properties). Use key=null for walking and overlap interactions. Compare departure, arrival and settled values for each step. Test invalid order and repeated interactions too. Report incomplete evidence honestly.
+
 For exploration use `ue_explore` from the actual spawn. It navigates the current loaded level and tries E by default. Adapt key, radius, match and watch fields to the project. Use a null key for movement alone. Check reached targets, player input, before and after values, blocked routes and incomplete coverage. A changed component alone cannot prove the goal. Recheck specific expectations with `ue_playtest`.
 
 For an explicit local Windows game packaging request, first check `ue_delivery_status`. Rejoin active work. For a new build of a trusted registered project use `ue_deliver` once. It runs the project's build steps and game on this machine. No need to start the editor. Respect unsaved changes. Poll `ue_delivery_status` with wait_seconds 30 until finished. Report the observed map and give local links to the whole ZIP and instructions only when ready. Distinguish startup from gameplay testing. On failure inspect the new logs. Never upload or publish automatically.

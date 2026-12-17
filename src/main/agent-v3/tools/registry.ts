@@ -90,6 +90,7 @@ import { sequencerTools } from './ue-sequencer'
 import { inspectTools } from './ue-inspect'
 import { blueprintChangeTools } from './blueprintChanges'
 import { prepareProjectTool } from './prepareProject'
+import { createProjectTool as createWorkspaceTool } from './createProject'
 import { taskHistoryTools } from './taskHistory'
 import { projectMemoryTools } from './projectMemory'
 import { localLibraryTools } from './localLibrary'
@@ -1287,6 +1288,7 @@ export function listToolRisks(): Record<string, ToolRisk> {
 
   table[assetGuidelinesTool.name] = assetGuidelinesTool.unrealBox.risk
   table[prepareProjectTool.name] = prepareProjectTool.unrealBox.risk
+  table[createWorkspaceTool.name] = createWorkspaceTool.unrealBox.risk
   table[playDiagnosticsTool.name] = playDiagnosticsTool.unrealBox.risk
   table[locateTool.name] = locateTool.unrealBox.risk
   table[exploreTool.name] = exploreTool.unrealBox.risk
@@ -1478,6 +1480,7 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
     ...(deps.workspaceLaunch
       ? [
           prepareProjectTool as unknown as UnrealAgentTool<never>,
+          createWorkspaceTool as unknown as UnrealAgentTool<never>,
           playDiagnosticsTool as unknown as UnrealAgentTool<never>,
           exploreTool as unknown as UnrealAgentTool<never>,
           ...deliveryTools(),

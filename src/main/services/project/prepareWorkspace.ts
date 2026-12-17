@@ -44,10 +44,34 @@ function active(file: string): string | undefined {
   return resolveExternalTarget({ projectPath: dirname(file) }, true)?.connectionId
 }
 
-async function start(file: string, port: number, signal?: AbortSignal): Promise<string> {
-  if (active(file)) return 'connected'
-  if (await UnrealProcessDetector.findRunningProjectByPath(file, { throwOnError: true }))
-    return 'running'
+async function exists(file: string): Promise<boolean> {
+  return fs.stat(file).then(
+    (stat) => stat.isFile(),
+    (e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return false
+      throw e
+    }
+  )
+}
+
+async function start(
+  file: string,
+  port: number,
+  signal?: AbortSignal,
+  build = false,
+  report?: (text: string) => void
+): Promise<string> {
+  const connected = active(file)
+  if (
+    connected ||
+    (await UnrealProcessDetector.findRunningProjectByPath(file, { throwOnError: true }))
+  ) {
+    if (build)
+      throw new Error(
+        'Editor already running. No rebuild performed. Use cpp_compile in the live editor.'
+      )
+    return connected ? 'connected' : 'running'
+  }
   const root = dirname(file)
   const data = await readUeJsonFile<{
     EngineAssociation?: string
@@ -79,6 +103,21 @@ async function start(file: string, port: number, signal?: AbortSignal): Promise<
     (await UnrealPathManager.isProjectPluginUpToDate(plugin, engine.comparableVersion ?? ''))
   const record = getProjectByPath(getPublicDatabase(), root)
   const registered = record?.originPath && resolve(record.originPath) === file
+  const name = basename(file, '.uproject')
+  const target = name + 'Editor'
+  const source = join(root, 'Source', target + '.Target.cs')
+  const firstBuild =
+    registered &&
+    process.platform === 'win32' &&
+    (await exists(source)) &&
+    !(await exists(join(root, 'Binaries', 'Win64', target + '.target')))
+  build = build || !!firstBuild
+  if (
+    build &&
+    (!registered ||
+      appSettingsManager.getSettings().agentDisabledTools?.includes('cpp_full_rebuild'))
+  )
+    throw new Error('Register this trusted project and enable C++ rebuilds in Unreal Box first.')
   // A new workspace can run arbitrary project code. A disabled auto-install is not consent.
   if (!registered || (!installed && !appSettingsManager.getAutoEnableUnrealAgentLink())) {
     const title = msg('用 Codex 开发', 'Develop with Codex')
@@ -120,6 +159,32 @@ async function start(file: string, port: number, signal?: AbortSignal): Promise<
       )
   }
   signal?.throwIfAborted()
+  if (build) {
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name) || !engineRoot)
+      throw new Error('Cannot determine the native editor target.')
+    await fs.access(source)
+    const { buildArgs, buildScript, describeBuild, runBuild } = await import(
+      '../../agent-v3/tools/adapted/ue-cpp/fullRebuild'
+    )
+    signal?.throwIfAborted()
+    const args = buildArgs(target, file)
+    // A new target has no loaded DLLs. Build it offline without IDE hot reload
+    // so a different project's Live Coding session stays open. Never for a
+    // source engine, an existing target or an editor already running here.
+    if (firstBuild && (await exists(join(engineRoot, 'Engine', 'Build', 'InstalledBuild.txt'))))
+      args.push('-NoHotReloadFromIDE')
+    const result = await runBuild(buildScript(engineRoot), args, signal, (line) => {
+      if (/^\[\d+\/\d+\]/.test(line)) report?.(line.slice(0, 150))
+    })
+    signal?.throwIfAborted()
+    const outcome = describeBuild(result)
+    if (!outcome.ok) throw new Error(outcome.text)
+    if (
+      active(file) ||
+      (await UnrealProcessDetector.findRunningProjectByPath(file, { throwOnError: true }))
+    )
+      return 'running'
+  }
   const executable =
     process.platform === 'darwin'
       ? join(editor, 'Contents', 'MacOS', basename(editor, '.app'))
@@ -143,7 +208,8 @@ async function start(file: string, port: number, signal?: AbortSignal): Promise<
 export async function prepareWorkspace(
   input: string,
   signal?: AbortSignal,
-  report?: (text: string) => void
+  report?: (text: string) => void,
+  build = false
 ): Promise<{ project: string; status: string; live: true }> {
   const file = await workspaceFile(input)
   const ws = serviceManager.getWebSocketService()
@@ -154,8 +220,9 @@ export async function prepareWorkspace(
     )
   const key = normalizeProjectPath(file)
   let starting = pending.get(key)
+  if (starting && build) throw new Error('Already preparing this editor. No second build started.')
   if (!starting) {
-    starting = start(file, state.port, signal)
+    starting = start(file, state.port, signal, build, report)
     pending.set(key, starting)
     void starting.catch(() => pending.delete(key))
   }

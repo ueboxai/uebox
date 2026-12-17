@@ -27,6 +27,15 @@ beforeEach(async () => {
     token: 'fixture',
     tools: [
       {
+        name: 'ue_create_project',
+        meta: { namespace: 'ue.system', risk: 'mutating', projectScoped: true },
+        handle: async (_args, path) => {
+          if (path !== dir + '/Source') throw new Error('wrong target')
+          await fs.writeFile(join(path, 'New.uproject'), '{}', { flag: 'wx' })
+          return { content: [{ type: 'text', text: 'created' }] }
+        }
+      },
+      {
         name: 'edit',
         meta: { namespace: 'ue.test', risk: 'mutating', projectScoped: true },
         handle: edit
@@ -66,6 +75,31 @@ async function openWorkspace(reconnect?: () => Promise<Session>): Promise<void> 
   await server.connect(a)
   await client.connect(b)
 }
+
+it('pins creation to an empty directory and verifies the binding on every subsequent call', async () => {
+  await fs.unlink(join(dir, 'Game.uproject'))
+  await openWorkspace()
+  expect((await client.callTool({ name: 'edit' })).isError).toBe(true)
+  const created = await client.callTool({
+    name: 'ue_create_project',
+    _meta: { unrealBox: { projectPath: 'elsewhere' } }
+  })
+  expect(created.isError).not.toBe(true)
+  expect((await client.callTool({ name: 'ue_create_project' })).isError).toBe(true)
+  expect((await client.callTool({ name: 'edit' })).structuredContent).toEqual({
+    path: dir + '/Source'
+  })
+  await fs.writeFile(join(dir, 'Source/Another.uproject'), '{}')
+  expect((await client.callTool({ name: 'edit' })).isError).toBe(true)
+})
+
+it('refuses a directory populated after the empty workspace handshake', async () => {
+  await fs.unlink(join(dir, 'Game.uproject'))
+  await openWorkspace()
+  await fs.writeFile(join(dir, 'Source/User.txt'), 'important')
+  expect((await client.callTool({ name: 'ue_create_project' })).isError).toBe(true)
+  expect(await fs.readdir(join(dir, 'Source'))).toEqual(['User.txt'])
+})
 
 it('groups calls by Codex thread and turn without passing private metadata downstream', async () => {
   const metadata = (thread_id: string, turn_id: string): Record<string, unknown> => ({

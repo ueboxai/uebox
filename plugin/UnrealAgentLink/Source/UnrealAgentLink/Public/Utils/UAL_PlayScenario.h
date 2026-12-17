@@ -48,7 +48,9 @@ private:
 	bool bExplore = false, bFinished = false;
 	int32 Limit = 24, Waypoint = 0, Discovered = 0, Retries = 0;
 	double RadiusCm = 130, Deadline = 0, LastProgress = 0, BestDistance = 0;
-	FString Filter;
+	FString Filter, WatchActor;
+	TWeakObjectPtr<AActor> Observer;
+	double SettleSeconds = 0.35;
 	FKey UseKey;
 	TSet<TWeakObjectPtr<AActor>> Visited;
 	TArray<FVector> Route;

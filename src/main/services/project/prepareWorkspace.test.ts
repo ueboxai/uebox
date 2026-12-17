@@ -14,9 +14,16 @@ const f = vi.hoisted(() => ({
   registered: vi.fn(),
   current: vi.fn(),
   optedOut: vi.fn(),
-  spawn: vi.fn()
+  spawn: vi.fn(),
+  build: vi.fn()
 }))
 vi.mock('node:child_process', () => ({ spawn: f.spawn }))
+vi.mock('../../agent-v3/tools/adapted/ue-cpp/fullRebuild', () => ({
+  buildScript: () => 'build',
+  buildArgs: (target: string) => [target],
+  runBuild: f.build,
+  describeBuild: () => ({ ok: false, text: 'native compile failed' })
+}))
 vi.mock('electron', () => ({ dialog: { showMessageBox: f.confirm } }))
 vi.mock('../../i18n', () => ({ currentMainLanguage: () => 'zh-CN' }))
 vi.mock('../../agent-v3/capabilities/mcp/externalTarget', () => ({
@@ -26,6 +33,7 @@ vi.mock('../../agent-v3/capabilities/mcp/externalTarget', () => ({
 vi.mock('../../appSettingsManager', () => ({
   appSettingsManager: {
     isUALinkOptedOut: f.optedOut,
+    getSettings: () => ({}),
     getAutoEnableUnrealAgentLink: () => true
   }
 }))
@@ -87,6 +95,27 @@ it('probes an already live project without installing or launching', async () =>
   expect(await prepareWorkspace(file)).toEqual({ project: file, status: 'connected', live: true })
   expect(f.probe).toHaveBeenCalledWith('system.get_project_info', {}, 'A', 10000)
   expect(f.install).not.toHaveBeenCalled()
+  expect(f.spawn).not.toHaveBeenCalled()
+})
+
+it('refuses to rebuild a live or unknown project', async () => {
+  f.target.mockReturnValueOnce({ connectionId: 'A' })
+  await expect(prepareWorkspace(root, undefined, undefined, true)).rejects.toThrow(
+    /already running/
+  )
+  f.registered.mockReturnValueOnce(undefined)
+  await expect(prepareWorkspace(root, undefined, undefined, true)).rejects.toThrow(/trusted/)
+  expect(f.build).not.toHaveBeenCalled()
+  expect(f.spawn).not.toHaveBeenCalled()
+})
+
+it('blocks launch on a failed native build and passes only the bound editor target', async () => {
+  await fs.mkdir(join(root, 'Source'))
+  await fs.writeFile(join(root, 'Source', 'DemoEditor.Target.cs'), '')
+  await expect(prepareWorkspace(root, undefined, undefined, true)).rejects.toThrow(
+    /native compile failed/
+  )
+  expect(f.build.mock.calls[0][1][0]).toBe('DemoEditor')
   expect(f.spawn).not.toHaveBeenCalled()
 })
 

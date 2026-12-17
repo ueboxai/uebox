@@ -18,6 +18,28 @@ afterEach(() => {
   delete process.env.HTTP_ENABLED
 })
 
+it('安装版从 Codex 唤醒时保留当前配置的引擎端口，忽略越界端口', async () => {
+  vi.resetModules()
+  const { app } = await import('electron')
+  const argv = process.argv
+  const packaged = app.isPackaged
+  try {
+    Object.assign(app, { isPackaged: true })
+    process.argv = ['box.exe', '--hidden']
+    const { loadConfig } = await import('./config')
+    const fallback = loadConfig().ws.port
+    process.argv.push('--uebox-ws-port=29842')
+    expect(loadConfig().ws.port).toBe(29842)
+    process.argv = ['box.exe', '--hidden', '--uebox-ws-port=99999']
+    expect(loadConfig().ws.port).toBe(fallback)
+    process.argv = ['box.exe', '--uebox-ws-port=29842']
+    expect(loadConfig().ws.port).toBe(fallback)
+  } finally {
+    process.argv = argv
+    Object.assign(app, { isPackaged: packaged })
+  }
+})
+
 describe('本地 HTTP 服务的默认状态', () => {
   it('默认不启动', async () => {
     // 这个服务器只剩一组没有鉴权的 debug 路由（跑工具、跑 Agent、导数据库）。

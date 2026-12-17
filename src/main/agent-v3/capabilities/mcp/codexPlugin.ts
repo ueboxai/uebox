@@ -231,8 +231,9 @@ export async function installCodexPlugin(
       '--hidden',
       '--user-data-dir=' + app.getPath('userData')
     ]
-    if (!app.isPackaged && /^\d{1,5}$/.test(process.env.WS_PORT ?? ''))
-      args.push('--uebox-ws-port=' + process.env.WS_PORT)
+    const { config } = await import('../../../services/config')
+    if (Number.isInteger(config.ws.port) && config.ws.port > 0 && config.ws.port <= 65535)
+      args.push('--uebox-ws-port=' + config.ws.port)
     const written = shell.writeShortcutLink(join(root, 'Open Unreal Box.lnk'), 'create', {
       target: process.execPath,
       cwd: app.isPackaged ? process.resourcesPath : app.getAppPath(),

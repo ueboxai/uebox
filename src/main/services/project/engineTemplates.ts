@@ -485,7 +485,7 @@ async function copyTemplateTree(
 
       const extension = path.extname(childRelative).replace(/^\./, '').toLowerCase()
       if (texts.has(extension)) {
-        const content = await fs.readFile(path.join(template.dir, childRelative), 'utf-8')
+        const content = await readUeTextFile(path.join(template.dir, childRelative))
         await fs.writeFile(
           target,
           rewriteFileContent(

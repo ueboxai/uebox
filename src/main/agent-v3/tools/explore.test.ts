@@ -91,7 +91,51 @@ it('keeps the actual unchanged value when a peer of the same class moved', () =>
   })
 })
 it('refuses arbitrary input or placements before starting PIE', async () => {
+  await expect(exploreTool.execute('tour', { route: ['A'], limit: 1 })).rejects.toThrow()
+  await expect(exploreTool.execute('tour', { watch_actor: '$player' })).rejects.toThrow()
   await expect(exploreTool.execute('tour', { offset: [0, 0, 0] })).rejects.toThrow()
   await expect(exploreTool.execute('tour', { key: 'Tilde' })).rejects.toThrow()
   expect(rpc).not.toHaveBeenCalled()
+})
+
+it('checks actual order and keeps movement effects separate from key effects in one run', async () => {
+  const options = { route: ['A', 'B', 'A'], key: null, watch_actor: '$player', watch: ['Score'] }
+  const samples = options.route.map((requested, i) => ({
+    ...visit,
+    requested,
+    observer: 'Pawn_1',
+    departure: { Score: Math.min(i, 2) },
+    before: { Score: Math.min(i + 1, 2) },
+    after: { Score: Math.min(i + 1, 2) }
+  }))
+  const scenario = { spawn, ordered: true, complete: true, discovered: 3, samples }
+  rpc.mockResolvedValue({ ...report, scenario })
+  const result = await exploreTool.execute('walk', options)
+  expect(rpc).toHaveBeenCalledOnce()
+  expect(result.details).toMatchObject({
+    status: 'observed',
+    reached: 3,
+    visits: [
+      { departure: { Score: 0 }, observed: { Score: [1, 1] } },
+      { departure: { Score: 1 }, observed: { Score: [2, 2] } },
+      { departure: { Score: 2 }, observed: { Score: [2, 2] } }
+    ]
+  })
+  expect(() =>
+    summarizeTour({ ...report, scenario }, { ...options, route: ['B', 'A', 'A'] })
+  ).toThrow(/route/)
+  expect(
+    summarizeTour(
+      {
+        ...report,
+        scenario: {
+          ...scenario,
+          complete: false,
+          error: 'Missing route target: B',
+          samples: samples.slice(0, 1)
+        }
+      },
+      options
+    )
+  ).toMatchObject({ status: 'incomplete', reason: 'Missing route target: B', unvisited: 2 })
 })

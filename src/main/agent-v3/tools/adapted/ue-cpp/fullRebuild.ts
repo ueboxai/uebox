@@ -155,7 +155,7 @@ async function readTargets(projectDir: string): Promise<Array<{ file: string; co
   return out
 }
 
-async function runBuild(
+export async function runBuild(
   script: string,
   args: string[],
   signal: AbortSignal | undefined,

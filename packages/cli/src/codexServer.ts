@@ -1,6 +1,8 @@
 /** One stdio connection per Codex workspace. Never use the single-editor fallback. */
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { createHash, randomUUID } from 'node:crypto'
+import { promises as fs } from 'node:fs'
+import { resolve } from 'node:path'
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
@@ -27,10 +29,19 @@ export function snapshotId(meta: Record<string, unknown> | undefined, fallback: 
     : fallback
 }
 
-async function binding(cwd: string): Promise<{ path?: string; message: string }> {
+export async function binding(
+  cwd: string
+): Promise<{ path?: string; empty?: boolean; message: string }> {
   try {
     const path = await findProjectUpwards(cwd, true)
     if (path) return { path, message: 'Codex workspace target: ' + JSON.stringify(path) }
+    const entries = await fs.readdir(cwd, { withFileTypes: true })
+    if (entries.every((entry) => entry.name === '.git' && entry.isDirectory()))
+      return {
+        empty: true,
+        message:
+          'Empty workspace. Only on an explicit new project request use ue_create_project here. It binds this same session. Then use ue_prepare_project for live work.'
+      }
     return { message: 'No .uproject in this workspace. Open the Unreal project folder in Codex.' }
   } catch (error) {
     return {
@@ -64,8 +75,16 @@ export async function createCodexServer(
   cwd: string,
   reconnect?: () => Promise<Session>
 ): Promise<Server> {
-  const initial = await binding(cwd)
-  const tools = await listWorkspaceTools(session, !!initial.path)
+  let initial = await binding(cwd)
+  const root = resolve(cwd).replaceAll('\\', '/')
+  const tools = await listWorkspaceTools(session, !!initial.path || !!initial.empty)
+  const create = 'ue_create_project'
+  if (!initial.empty) tools.delete(create)
+  if (initial.empty && !tools.has(create)) {
+    for (const name of tools.keys()) if (!helpers.has(name)) tools.delete(name)
+    initial.message =
+      'Empty workspace. Project creation is unavailable. Check Unreal Box permissions.'
+  }
   let batch = randomUUID().replaceAll('-', '')
   let checkpointOpen = false
   let recovering: Promise<void> | undefined
@@ -83,7 +102,7 @@ export async function createCodexServer(
             try {
               // A restarted host may be read-only or have stricter per-tool permissions.
               // Reconnection can revoke old tools but must not grant new ones mid-session.
-              const allowed = await listWorkspaceTools(next, !!initial.path)
+              const allowed = await listWorkspaceTools(next, !!initial.path || !!initial.empty)
               for (const name of tools.keys()) {
                 if (!allowed.has(name)) tools.delete(name)
               }
@@ -177,7 +196,11 @@ export async function createCodexServer(
     })
     if (!tools.has(params.name)) return fail('Tool unavailable in this workspace.')
     const scoped = !helpers.has(params.name)
-    if (scoped) {
+    const creating = params.name === create
+    if (creating) {
+      if (!initial.empty || !(await binding(cwd)).empty)
+        return fail('Creation requires an empty local workspace. No project was changed.')
+    } else if (scoped) {
       if (!initial.path) return fail(initial.message)
       const current = await binding(cwd)
       if (current.path !== initial.path)
@@ -200,7 +223,7 @@ export async function createCodexServer(
           unrealBox: {
             cliContractVersion: CLI_CONTRACT_VERSION,
             ...(scoped && {
-              projectPath: initial.path,
+              projectPath: creating ? root : initial.path,
               snapshotId: snapshotId(params._meta, batch)
             })
           }
@@ -210,7 +233,7 @@ export async function createCodexServer(
       {
         signal: extra.signal,
         timeout:
-          params.name === 'ue_save'
+          params.name === 'ue_save' || params.name === 'ue_prepare_project'
             ? 360_000
             : params.name === 'ue_restore_task'
               ? 270_000
@@ -226,6 +249,15 @@ export async function createCodexServer(
         })
       }
     )
+    if (creating && !result.isError) {
+      const current = await binding(cwd)
+      if (current.path !== root)
+        return fail(
+          'Could not verify the new project in the workspace. Inspect it before retrying.'
+        )
+      initial = current
+      tools.delete(create)
+    }
     if (params.name === 'ue_checkpoint' && !result.isError)
       checkpointOpen = params.arguments?.close !== true
     if (

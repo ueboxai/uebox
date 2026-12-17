@@ -603,7 +603,10 @@ export interface RegisterProjectResult {
  *
  * @param filePath `.uproject` 文件的绝对路径
  */
-export async function registerProjectByUproject(filePath: string): Promise<RegisterProjectResult> {
+export async function registerProjectByUproject(
+  filePath: string,
+  options?: { connectNewWorkspace: boolean }
+): Promise<RegisterProjectResult> {
   try {
     const db = getPublicDatabase()
     // 统一成本机写法再入库：UE 插件上报的是 `I:/UE Project/X.uproject`，
@@ -644,9 +647,12 @@ export async function registerProjectByUproject(filePath: string): Promise<Regis
 
     // 根据设置决定是否自动添加 UnrealAgentLink 插件到 .uproject 文件
     let pluginFailure: string | undefined
-    if (appSettingsManager.getAutoEnableUnrealAgentLink()) {
+    if (options?.connectNewWorkspace || appSettingsManager.getAutoEnableUnrealAgentLink()) {
       try {
-        const outcome = await ensureUnrealAgentLinkPlugin(uprojectPath)
+        const outcome = await ensureUnrealAgentLinkPlugin(
+          uprojectPath,
+          options?.connectNewWorkspace ? { projectOnly: true } : undefined
+        )
         pluginFailure = outcome.pluginFailure ?? undefined
       } catch (pluginError) {
         console.warn('添加 UnrealAgentLink 插件失败:', pluginError)

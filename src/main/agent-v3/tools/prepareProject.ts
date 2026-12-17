@@ -9,12 +9,21 @@ export const prepareProjectTool = defineTool({
   concurrency: 'sequential',
   description:
     'Start or reconnect the bound Unreal workspace for a live editor request. Reuses a running editor, checks UnrealAgentLink and waits for an engine response. No path arguments. Never opens another project. Do not call for file-only work.',
-  input: z.object({}).strict(),
-  execute: async (_, ctx) => {
+  input: z
+    .object({
+      build: z
+        .boolean()
+        .optional()
+        .describe(
+          'Compile the registered C++ Editor target before launch. Use true after editing new native code while UE is closed. Does not close a running editor.'
+        )
+    })
+    .strict(),
+  execute: async ({ build }, ctx) => {
     const root = getCallTargetProjectPath()
     if (!root) throw new Error('请打开含唯一 .uproject 的工程目录。')
     const { prepareWorkspace } = await import('../../services/project/prepareWorkspace')
-    const result = await prepareWorkspace(root, ctx.signal, (text) => ctx.report({ text }))
+    const result = await prepareWorkspace(root, ctx.signal, (text) => ctx.report({ text }), build)
     return { text: JSON.stringify(result), details: result }
   }
 })

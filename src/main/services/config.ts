@@ -101,14 +101,18 @@ function getEnvValue(key: string, defaultValue: any): any {
 
 // 加载配置
 function loadConfig(): ServiceConfig {
-  // A development Codex installation can run alongside the packaged app. The desktop
-  // shell does not inherit the development process's WS_PORT.
-  const override = !app.isPackaged && process.argv.find((arg) => /^--uebox-ws-port=\d+$/.test(arg))
-  const devPort = override ? Number(override.split('=')[1]) : 0
+  // Explorer launches the Codex shortcut outside the installing process's
+  // environment. Keep the UE bridge on the port of that particular profile.
+  const override =
+    (!app.isPackaged || process.argv.includes('--hidden')) &&
+    process.argv.find((arg) => /^--uebox-ws-port=\d{1,5}$/.test(arg))
+  const bridgePort = override ? Number(override.split('=')[1]) : 0
   return {
     ws: {
       port:
-        devPort > 0 && devPort <= 65535 ? devPort : getEnvValue('WS_PORT', DEFAULT_CONFIG.ws.port),
+        bridgePort > 0 && bridgePort <= 65535
+          ? bridgePort
+          : getEnvValue('WS_PORT', DEFAULT_CONFIG.ws.port),
       heartbeatInterval: getEnvValue('WS_HEARTBEAT_INTERVAL', DEFAULT_CONFIG.ws.heartbeatInterval),
       heartbeatTimeout: getEnvValue('WS_HEARTBEAT_TIMEOUT', DEFAULT_CONFIG.ws.heartbeatTimeout)
     },

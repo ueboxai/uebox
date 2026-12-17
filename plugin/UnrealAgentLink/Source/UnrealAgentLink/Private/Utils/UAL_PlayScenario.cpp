@@ -8,6 +8,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/TextBlock.h"
 #include "EngineUtils.h"
+#include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PawnMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -78,6 +79,16 @@ bool FUAL_PlayScenario::Parse(const FJsonObject& Data)
 	{
 		FString Key;
 		Data.TryGetStringField(TEXT("match"), Filter);
+		Data.TryGetStringField(TEXT("watch_actor"), WatchActor);
+		Data.TryGetNumberField(TEXT("settle_seconds"), SettleSeconds);
+		if (WatchActor.Len() > 128 || SettleSeconds < 0.1 || SettleSeconds > 3) return false;
+		if (Data.HasField(TEXT("route")))
+		{
+			if (!Data.TryGetStringArrayField(TEXT("route"), Targets) || Targets.IsEmpty() ||
+				Targets.Num() > 48 || !Filter.IsEmpty() || Data.HasField(TEXT("limit"))) return false;
+			for (const FString& Name : Targets) if (Name.IsEmpty() || Name.Len() > 128) return false;
+			Limit = Discovered = Targets.Num();
+		}
 		Data.TryGetStringArrayField(TEXT("watch"), Watch);
 		Data.TryGetNumberField(TEXT("limit"), Limit);
 		Data.TryGetNumberField(TEXT("radius_cm"), RadiusCm);
@@ -244,6 +255,8 @@ TSharedPtr<FJsonObject> FUAL_PlayScenario::Report() const
 	if (bExplore)
 	{
 		if (Spawn) Out->SetObjectField(TEXT("spawn"), Spawn);
+		if (!Targets.IsEmpty()) Out->SetBoolField(TEXT("ordered"), true);
+		if (!Error.IsEmpty()) Out->SetStringField(TEXT("error"), Error);
 		Out->SetNumberField(TEXT("discovered"), Discovered);
 		Out->SetBoolField(TEXT("complete"), bFinished && Discovered == Samples.Num());
 		if (Visit) Out->SetObjectField(TEXT("interrupted"), Visit);
@@ -260,7 +273,13 @@ TSharedPtr<FJsonObject> FUAL_PlayScenario::Report() const
 TSharedPtr<FJsonObject> FUAL_PlayScenario::Observe(AActor* Actor) const
 {
 	TSharedPtr<FJsonObject> Values = MakeShared<FJsonObject>();
-	for (const FString& Field : Watch) Values->SetField(Field, ReadObservedValue(Actor, Field));
+	AActor* Source = WatchActor.IsEmpty() ? Actor : Observer.Get();
+	for (const FString& Field : Watch)
+	{
+		if (Source) Values->SetField(Field, ReadObservedValue(Source, Field));
+		else Values->SetField(Field, MakeShared<FJsonValueNull>());
+	}
+	if (!WatchActor.IsEmpty()) return Values;
 	for (UActorComponent* C : Actor->GetComponents())
 	{
 		USceneComponent* Scene = Cast<USceneComponent>(C);
@@ -283,6 +302,8 @@ TSharedPtr<FJsonObject> FUAL_PlayScenario::Observe(AActor* Actor) const
 void FUAL_PlayScenario::FinishVisit(const FString& Status)
 {
 	ReleaseKey();
+	if (!Targets.IsEmpty() && Status != TEXT("reached"))
+		Error = TEXT("Route stopped at ") + Targets[Samples.Num()] + TEXT(": ") + Status;
 	Visit->SetStringField(TEXT("status"), Status);
 	Samples.Add(MakeShared<FJsonValueObject>(Visit));
 	Visit.Reset();
@@ -299,12 +320,35 @@ void FUAL_PlayScenario::Explore(UWorld* World, APlayerController* PC, APawn* Paw
 	if (!Spawn) Spawn = UAL_CommandUtils::MakeVectorJson(Here);
 	if (!Visit)
 	{
+		if (Samples.Num() >= Limit) { bFinished = true; return; }
+		if (!WatchActor.IsEmpty() && !Observer.IsValid())
+		{
+			if (WatchActor == TEXT("$player")) Observer = Pawn;
+			else if (WatchActor == TEXT("$gameMode")) Observer = World->GetAuthGameMode();
+			else for (TActorIterator<AActor> It(World); It; ++It)
+			{
+				if (It->GetActorLabel(false) != WatchActor && It->GetName() != WatchActor &&
+					!It->ActorHasTag(FName(*WatchActor))) continue;
+				if (Observer.IsValid()) { Error = TEXT("Ambiguous watch_actor: ") + WatchActor; return; }
+				Observer = *It;
+			}
+			if (!Observer.IsValid()) { Error = TEXT("Missing watch_actor: ") + WatchActor; return; }
+		}
 		// Rescan after each visit so spawned objects and streamed actors can join the tour.
 		double Nearest = TNumericLimits<double>::Max();
 		int32 Remaining = 0;
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
 			AActor* A = *It;
+			if (!Targets.IsEmpty())
+			{
+				const FString& Name = Targets[Samples.Num()];
+				if (A == Pawn || (A->GetActorLabel(false) != Name && A->GetName() != Name &&
+					!A->ActorHasTag(FName(*Name)))) continue;
+				if (Target.IsValid()) { Error = TEXT("Ambiguous route target: ") + Name; return; }
+				Target = A;
+				continue;
+			}
 			if (Visited.Contains(A) || !FUAL_PieBotCommands::IsCandidate(A, Pawn)) continue;
 			FString Description = A->GetActorLabel(false) + TEXT(" ") + A->GetClass()->GetName();
 			for (const FName Tag : A->Tags) Description += TEXT(" ") + Tag.ToString();
@@ -326,7 +370,12 @@ void FUAL_PlayScenario::Explore(UWorld* World, APlayerController* PC, APawn* Paw
 			if (Distance < Nearest) { Target = A; Nearest = Distance; }
 		}
 		Discovered = FMath::Max(Discovered, Samples.Num() + Remaining);
-		if (!Target.IsValid() || Samples.Num() >= Limit) { bFinished = true; return; }
+		if (!Target.IsValid())
+		{
+			if (!Targets.IsEmpty()) Error = TEXT("Missing route target: ") + Targets[Samples.Num()];
+			else bFinished = true;
+			return;
+		}
 		Visited.Add(Target);
 		const FVector Goal = Target->GetActorLocation();
 		// Approach a usable side of the object instead of aiming at a solid
@@ -335,6 +384,9 @@ void FUAL_PlayScenario::Explore(UWorld* World, APlayerController* PC, APawn* Paw
 		const double Side = FVector::DotProduct((Here - Goal).GetSafeNormal2D(), Normal) < -0.25 ? -1.0 : 1.0;
 		const FVector Approach = Goal + Normal * (Side * RadiusCm * 0.60);
 		Visit = MakeShared<FJsonObject>();
+		if (!Targets.IsEmpty()) Visit->SetStringField(TEXT("requested"), Targets[Samples.Num()]);
+		if (Observer.IsValid()) Visit->SetStringField(TEXT("observer"), Observer->GetName());
+		if (!Watch.IsEmpty()) Visit->SetObjectField(TEXT("departure"), Observe(Target.Get()));
 		Visit->SetStringField(TEXT("target"), Target->GetActorLabel());
 		Visit->SetStringField(TEXT("name"), Target->GetName());
 		Visit->SetStringField(TEXT("class"), Target->GetClass()->GetName());
@@ -438,7 +490,7 @@ void FUAL_PlayScenario::Explore(UWorld* World, APlayerController* PC, APawn* Paw
 		Visit->SetBoolField(TEXT("player_input"), PC->WasInputKeyJustPressed(UseKey) || PC->IsInputKeyDown(UseKey));
 		ReleaseKey();
 	}
-	if (Ticks < 2 || LastTime - LastProgress < 0.35) return;
+	if (Ticks < 2 || LastTime - LastProgress < SettleSeconds) return;
 	Visit->SetObjectField(TEXT("after"), Observe(Target.Get()));
 	FinishVisit(TEXT("reached"));
 }
