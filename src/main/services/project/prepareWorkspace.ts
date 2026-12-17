@@ -19,6 +19,7 @@ import UnrealPathManager from '../../utils/UnrealPathManager'
 import UnrealProcessDetector from '../../utils/UnrealProcessDetector'
 import { serviceManager } from '..'
 import { ServerState } from '../websocket/types'
+import { projectManager } from './projectManager'
 import { resolveEngineRoot } from './requiredPlugins'
 
 const pending = new Map<string, Promise<string>>()
@@ -59,7 +60,8 @@ async function start(
   port: number,
   signal?: AbortSignal,
   build = false,
-  report?: (text: string) => void
+  report?: (text: string) => void,
+  offscreen = false
 ): Promise<string> {
   const connected = active(file)
   if (
@@ -190,7 +192,10 @@ async function start(
       ? join(editor, 'Contents', 'MacOS', basename(editor, '.app'))
       : editor
   await new Promise<void>((done, reject) => {
-    const child = spawn(executable, [file, '-UALServer=ws://127.0.0.1:' + port], {
+    const args = [file, '-UALServer=ws://127.0.0.1:' + port]
+    // Keep the interactive editor + RHI. Commandlets cannot serve live editor requests.
+    if (offscreen) args.push('-RenderOffscreen', '-NoSound', '-NoSplash')
+    const child = spawn(executable, args, {
       cwd: dirname(executable),
       detached: true,
       stdio: 'ignore',
@@ -209,7 +214,8 @@ export async function prepareWorkspace(
   input: string,
   signal?: AbortSignal,
   report?: (text: string) => void,
-  build = false
+  build = false,
+  offscreen = false
 ): Promise<{ project: string; status: string; live: true }> {
   const file = await workspaceFile(input)
   const ws = serviceManager.getWebSocketService()
@@ -222,7 +228,7 @@ export async function prepareWorkspace(
   let starting = pending.get(key)
   if (starting && build) throw new Error('Already preparing this editor. No second build started.')
   if (!starting) {
-    starting = start(file, state.port, signal, build, report)
+    starting = start(file, state.port, signal, build, report, offscreen)
     pending.set(key, starting)
     void starting.catch(() => pending.delete(key))
   }
@@ -238,6 +244,18 @@ export async function prepareWorkspace(
           .callRequest('system.get_project_info', {}, id, 10000)
           .catch(() => null)
         if (reply && active(file) === id) return { project: file, status, live: true }
+      } else if (
+        status === 'running' &&
+        projectManager
+          .getNonInteractiveProjects()
+          .some((p) => normalizeProjectPath(p.projectPath) === key)
+      ) {
+        throw new Error(
+          msg(
+            '此工程仅有批处理连接。待其结束后用 ue_prepare_project(offscreen=true) 启动离屏编辑器，勿使用 -unattended 或 -nullrhi。',
+            'Only a batch connection exists for this project. Once it exits use ue_prepare_project(offscreen=true), without -unattended or -nullrhi.'
+          )
+        )
       }
       await sleep(1000, undefined, { signal })
     } while (Date.now() < deadline)

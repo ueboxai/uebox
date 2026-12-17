@@ -20,6 +20,7 @@ export const blueprintHistory = z.object({
       action: z.string(),
       time: z.string(),
       total: z.number().int().positive(),
+      counts: z.record(z.string(), z.number().int().positive()).optional(),
       restored: z.boolean(),
       can_restore: z.boolean().optional(),
       blocked_reason: z.string().optional(),

@@ -53,7 +53,12 @@ const ComponentSchema = z.object({
     })
     .optional()
     .describe('Relative scale'),
-  properties: z.unknown().optional().describe('Component property map')
+  properties: z
+    .unknown()
+    .optional()
+    .describe(
+      'Component properties, including StaticMesh, OverrideMaterials, CollisionProfileName. Use nested objects for structs, not dotted keys.'
+    )
 })
 
 const CreateBlueprintSchema = z.object({
@@ -209,6 +214,8 @@ export function createBlueprintTool() {
               failures
             ),
             success: true,
+            created: true,
+            failed_count: failures.length,
             name: response.name,
             blueprint_path: response.path,
             path: response.path,

@@ -89,6 +89,7 @@ import { pcgTools } from './ue-pcg'
 import { sequencerTools } from './ue-sequencer'
 import { inspectTools } from './ue-inspect'
 import { blueprintChangeTools } from './blueprintChanges'
+import { meshActorTools } from './meshActors'
 import { prepareProjectTool } from './prepareProject'
 import { createProjectTool as createWorkspaceTool } from './createProject'
 import { taskHistoryTools } from './taskHistory'
@@ -1274,7 +1275,7 @@ export function listToolRisks(): Record<string, ToolRisk> {
   for (const tool of animationTools()) {
     table[tool.name] = tool.unrealBox.risk
   }
-  for (const tool of [...inspectTools(), ...blueprintChangeTools()]) {
+  for (const tool of [...inspectTools(), ...blueprintChangeTools(), ...meshActorTools()]) {
     table[tool.name] = tool.unrealBox.risk
   }
 
@@ -1476,6 +1477,7 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
     // 细粒度只读：组件级回读（actor.inspect_components）、材质图切片（复用 material.get_graph）
     ...inspectTools(),
     ...blueprintChangeTools(),
+    ...meshActorTools(),
     locateTool as unknown as UnrealAgentTool<never>,
     ...(deps.workspaceLaunch
       ? [

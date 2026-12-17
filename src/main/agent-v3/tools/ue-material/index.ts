@@ -199,18 +199,39 @@ const createMaterialInstance = defineUeTool<z.ZodTypeAny, CreateInstanceResponse
 VectorParameter 节点，然后用本工具建实例，再用 material_set_param 逐个调参数。
 不要为每个变体复制一份母材质 —— 每一份都会单独编译一套 shader。
 
-返回的 instance_path 可以直接喂给 material_set_param 和 material_apply。`,
-  input: z.object({
-    path: z.string().describe('母材质路径，如 /Game/Materials/M_Wood'),
-    instance_name: z
-      .string()
-      .optional()
-      .describe(
-        '实例名称（可选，默认 MI_<母材质名>）。同名资产会被就地覆盖，连同它已有的参数改动一起没'
-      ),
-    destination_path: z.string().optional().describe('保存路径（可选，默认与母材质同目录）')
-  }),
-  toParams: toParentPath,
+推荐直接传 instance_path 完整包名，不用创建后改名。返回的 instance_path 可以直接喂给 material_set_param 和 material_apply。`,
+  input: z
+    .object({
+      path: z.string().describe('母材质路径，如 /Game/Materials/M_Wood'),
+      instance_path: z
+        .string()
+        .regex(/^\/Game(?:\/[^./\\:]+)+$/)
+        .optional()
+        .describe('新实例完整包路径，如 /Game/Materials/MI_Wood。与以下两个参数互斥。'),
+      instance_name: z
+        .string()
+        .regex(/^[^./\\:]+$/)
+        .optional()
+        .describe('仅资产名，默认 MI_<母材质名>'),
+      destination_path: z
+        .string()
+        .optional()
+        .describe('仅目录，如 /Game/Materials，默认与母材质同目录')
+    })
+    .strict(),
+  toParams: (args) => {
+    const params = toParentPath(args)
+    const path = params.instance_path
+    if (typeof path !== 'string') return params
+    if (params.instance_name !== undefined || params.destination_path !== undefined)
+      throw new Error('instance_path 不能与 instance_name 或 destination_path 同时使用。')
+    const slash = path.lastIndexOf('/')
+    return {
+      parent_path: params.parent_path,
+      destination_path: path.slice(0, slash),
+      instance_name: path.slice(slash + 1)
+    }
+  },
   /**
    * 把父材质暴露的参数名原样报给模型。
    *

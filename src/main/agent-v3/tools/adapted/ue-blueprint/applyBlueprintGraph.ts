@@ -766,6 +766,8 @@ AnimGraph、状态机、状态内部、转换条件都用这个工具写，graph
           connection_count: response.connection_count,
           ...(response.removed_count ? { removed_count: response.removed_count } : {}),
           compiled: response.compiled,
+          compile_error_count: response.compile_error_count,
+          compile_warning_count: response.compile_warning_count,
           ...(response.nodes ? describeWrittenNodes(response.nodes) : {}),
           ...(response.transitions ? { transitions: response.transitions } : {}),
           ...(response.entry_state ? { entry_state: response.entry_state } : {}),

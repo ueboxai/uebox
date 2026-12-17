@@ -48,6 +48,22 @@ describe('Blueprint history', () => {
     await expect(read.execute('r', { offset: 25 })).rejects.toThrow()
     expect(rpc).not.toHaveBeenCalled()
   })
+  it('returns aggregate counts and explicit coverage without paging through the diff', async () => {
+    const change = {
+      ...entry,
+      diff: undefined,
+      total: 530,
+      truncated: true,
+      counts: { 'pin.changed': 510, 'node.added': 2 },
+      can_restore: false,
+      blocked_reason: 'manual'
+    }
+    rpc.mockResolvedValue({ changes: [change] })
+    expect((await read.execute('r', { summary: true })).details).toEqual({ changes: [change] })
+    await expect(read.execute('r', {})).rejects.toThrow()
+    await expect(read.execute('r', { summary: true, offset: 0 })).rejects.toThrow()
+    expect(rpc).toHaveBeenCalledTimes(2)
+  })
   it('refuses mismatched asset and ID responses', async () => {
     rpc.mockResolvedValue({ changes: [entry] })
     await expect(read.execute('r', { blueprint_path: '/Game/Other' })).rejects.toThrow()

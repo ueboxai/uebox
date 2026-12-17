@@ -516,6 +516,27 @@ describe('模型侧统一用 path，线上键名由 toParams 负责换', () => {
     ['material_get_referencers', 'asset_path', '/Game/M_Wood', {}]
   ]
 
+  it('按完整包名直接创建实例，回执以实际路径为准', async () => {
+    callRequest.mockResolvedValue({
+      instance_name: 'MI_Read',
+      instance_path: '/Game/Test/MI_Read',
+      parent_path: '/Game/M'
+    })
+    const input = { path: '/Game/M', instance_path: '/Game/Test/MI_New' }
+    const r = await byName('material_create_instance').execute('c1', input)
+    expect(lastCall().params).toEqual({
+      parent_path: '/Game/M',
+      destination_path: '/Game/Test',
+      instance_name: 'MI_New'
+    })
+    expect(r).toMatchObject({ details: { instance_path: '/Game/Test/MI_Read' } })
+    await expect(
+      byName('material_create_instance').execute('c1', { ...input, instance_name: 'other' })
+    ).rejects.toThrow()
+    await expect(
+      byName('material_create_instance').execute('c1', { ...input, instance_path: '/Game/../MI' })
+    ).rejects.toThrow()
+  })
   for (const [tool, wireKey, path, rest] of cases) {
     it(`${tool}：模型传 path → 引擎收到 ${wireKey}`, async () => {
       callRequest.mockResolvedValue({})

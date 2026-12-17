@@ -43,6 +43,28 @@ import { blueprintHistory, blueprintRestored } from '../../tools/blueprintChange
 /** 有 serializer 的工具。其余工具不返回 structuredContent */
 const SERIALIZERS: Record<string, (details: Record<string, unknown>) => Record<string, unknown>> = {
   blueprint_impact: impactResult,
+  blueprint_create: (d) => ({
+    created: bool(d.created),
+    blueprint_path: str(d.blueprint_path),
+    generated_class: str(d.generated_class),
+    saved: bool(d.saved),
+    failed_count: num(d.failed_count),
+    components: rows(d.components, (item) => ({
+      name: str(item.name),
+      class: str(item.class),
+      attach_to: str(item.attach_to)
+    }))
+  }),
+  blueprint_apply_graph: (d) => ({
+    blueprint_path: str(d.blueprint_path),
+    graph_name: str(d.graph_name),
+    created_count: num(d.created_count),
+    connection_count: num(d.connection_count),
+    compiled: bool(d.compiled),
+    compile_error_count: num(d.compile_error_count),
+    compile_warning_count: num(d.compile_warning_count),
+    warnings: strings(d.warnings)
+  }),
   blueprint_changes: (details) => blueprintHistory.parse(details),
   blueprint_restore_change: (details) => blueprintRestored.parse(details),
   blueprint_compile: (d) => ({

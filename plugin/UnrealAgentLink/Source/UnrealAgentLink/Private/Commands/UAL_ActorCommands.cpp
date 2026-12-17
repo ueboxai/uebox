@@ -120,6 +120,8 @@ namespace UAL_SnapToFloor
 void FUAL_ActorCommands::RegisterCommands(TMap<FString, TFunction<void(const TSharedPtr<FJsonObject>&, const FString)>>& CommandMap)
 {
 	CommandMap.Add(TEXT("actor.blueprint_impact"), &FUAL_ActorCommands::Handle_BlueprintImpact);
+	CommandMap.Add(TEXT("actor.find_mesh"), &FUAL_ActorCommands::FindMeshActors);
+	CommandMap.Add(TEXT("actor.replace_mesh"), &FUAL_ActorCommands::ReplaceMeshActors);
 	CommandMap.Add(TEXT("actor.spawn"), [](const TSharedPtr<FJsonObject>& Payload, const FString RequestId)
 	{
 		Handle_SpawnActor(Payload, RequestId);

@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"  // GEngine->GetWorldContexts()：找正在跑的 PIE 世界
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/PointLight.h"
 #include "Engine/SpotLight.h"
 #include "Engine/DirectionalLight.h"
@@ -2094,6 +2095,29 @@ bool UAL_CommandUtils::SetSimpleProperty(FProperty* Prop, UObject* Obj, const TS
 	// === FObjectProperty 支持（硬引用，如 StaticMesh, Material 等） ===
 	if (FObjectProperty* ObjProp = CastField<FObjectProperty>(Prop))
 	{
+		// The engine tracks KnownStaticMesh even for Blueprint SCS templates.
+		// A raw FObjectProperty write bypasses the mesh change notification.
+		auto AssignReference = [&](void* Ptr, UObject* Asset)
+		{
+			if (UStaticMeshComponent* Component = Cast<UStaticMeshComponent>(Obj))
+			{
+				if (Prop->GetFName() == TEXT("StaticMesh"))
+				{
+					UStaticMesh* Mesh = Cast<UStaticMesh>(Asset);
+					if (Asset && !Mesh)
+					{
+						OutError = TEXT("Expected a StaticMesh asset");
+						return false;
+					}
+					Component->SetStaticMesh(Mesh);
+					if (Component->GetStaticMesh() == Mesh) return true;
+					OutError = TEXT("Component rejected the static mesh change");
+					return false;
+				}
+			}
+			ObjProp->SetPropertyValue(Ptr, Asset);
+			return true;
+		};
 		// 从 JSON 获取资产路径字符串
 		FString AssetPath;
 		if (Value->Type == EJson::String)
@@ -2115,7 +2139,7 @@ bool UAL_CommandUtils::SetSimpleProperty(FProperty* Prop, UObject* Obj, const TS
 			void* Ptr = ObjProp->ContainerPtrToValuePtr<void>(Obj);
 			if (Ptr)
 			{
-				ObjProp->SetPropertyValue(Ptr, nullptr);
+				if (!AssignReference(Ptr, nullptr)) return false;
 				UE_LOG(LogUALUtils, Log, TEXT("[SetSimpleProperty] Cleared object reference for '%s'"), *Prop->GetName());
 				return true;
 			}
@@ -2231,7 +2255,7 @@ bool UAL_CommandUtils::SetSimpleProperty(FProperty* Prop, UObject* Obj, const TS
 			OutError = TEXT("Failed to get property value pointer");
 			return false;
 		}
-		ObjProp->SetPropertyValue(Ptr, LoadedAsset);
+		if (!AssignReference(Ptr, LoadedAsset)) return false;
 		UE_LOG(LogUALUtils, Log, TEXT("[SetSimpleProperty] Successfully set object property '%s' to '%s'"),
 			*Prop->GetName(), *LoadedAsset->GetPathName());
 		return true;

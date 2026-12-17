@@ -6131,6 +6131,16 @@ void FUAL_MaterialCommands::Handle_CreateMaterialInstance(
 
 	// 4. 创建材质实例
 	FString PackageName = DestPath / InstanceName;
+	if (!FPackageName::IsValidLongPackageName(PackageName) || InstanceName.Contains(TEXT("/")) || InstanceName.Contains(TEXT("\\")))
+	{
+		UAL_CommandUtils::SendError(RequestId, 400, TEXT("Expected a package directory and a separate asset name"));
+		return;
+	}
+	if (FPackageName::DoesPackageExist(PackageName) || FindPackage(nullptr, *PackageName))
+	{
+		UAL_CommandUtils::SendError(RequestId, 409, TEXT("Package already exists. Inspect it or choose another instance_name: ") + PackageName);
+		return;
+	}
 	UPackage* Package = CreatePackage(*PackageName);
 	if (!Package)
 	{
@@ -6198,9 +6208,9 @@ void FUAL_MaterialCommands::Handle_CreateMaterialInstance(
 	
 	// 7. 构建响应
 	TSharedPtr<FJsonObject> Data = MakeShared<FJsonObject>();
-	Data->SetStringField(TEXT("instance_path"), PackageName);
-	Data->SetStringField(TEXT("instance_name"), InstanceName);
-	Data->SetStringField(TEXT("parent_path"), ParentPath);
+	Data->SetStringField(TEXT("instance_path"), NewInstance->GetOutermost()->GetName());
+	Data->SetStringField(TEXT("instance_name"), NewInstance->GetName());
+	Data->SetStringField(TEXT("parent_path"), NewInstance->Parent ? NewInstance->Parent->GetOutermost()->GetName() : FString());
 	
 	TSharedPtr<FJsonObject> AvailableParams = MakeShared<FJsonObject>();
 	AvailableParams->SetArrayField(TEXT("scalar_params"), ScalarParams);

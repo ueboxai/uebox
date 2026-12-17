@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { TaskFiles } from './taskFiles'
+import { capturesSavedFiles } from './taskCapture'
 
 let root: string
 let store: TaskFiles
@@ -29,8 +30,8 @@ beforeEach(async () => {
 })
 afterEach(async () => fs.rm(root, { recursive: true, force: true }))
 
-async function save(path: string, after: string | null): Promise<void> {
-  const task = await store.begin(id, 'edit')
+async function save(path: string, after: string | null, tool = 'edit'): Promise<void> {
+  const task = await store.begin(id, tool)
   const dir = join(root, 'Saved/UnrealBox/TaskStaging', task.pending!)
   await fs.mkdir(dir, { recursive: true })
   const backup = await fs.copyFile(join(root, path), join(dir, '0')).then(
@@ -63,6 +64,20 @@ it('restores the earliest bytes of a multi-save turn after restart, including cr
   expect(await read(map)).toBe('level')
   await expect(read(created)).rejects.toMatchObject({ code: 'ENOENT' })
   await expect(store.restore(await reopen().load(id), closed)).rejects.toThrow('已恢复')
+})
+
+it('groups in-editor Python and native level writes but protects a later manual edit', async () => {
+  expect(capturesSavedFiles('ue_run_python_script')).toBe(true)
+  expect(capturesSavedFiles('ue_run_console_command')).toBe(false)
+  await save(map, 'placed', 'ue_replace_mesh_actors')
+  await save(map, 'adjusted', 'ue_run_python_script')
+  const task = await reopen().load(id)
+  expect(task.tools).toEqual(['ue_replace_mesh_actors', 'ue_run_python_script'])
+  expect(task.files).toHaveLength(1)
+  await write(map, 'manual')
+  await expect(store.begin(id, 'ue_run_python_script')).rejects.toThrow(map)
+  await expect(store.restore(task, closed)).rejects.toThrow(map)
+  expect(await read(map)).toBe('manual')
 })
 
 it('a user edit to one file blocks the whole task and any further writes in that turn', async () => {

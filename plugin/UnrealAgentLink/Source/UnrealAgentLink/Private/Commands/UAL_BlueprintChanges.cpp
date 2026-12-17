@@ -242,6 +242,8 @@ static void Query(const TSharedPtr<FJsonObject>& Payload, const FString RequestI
 	FString Id, Package;
 	Payload->TryGetStringField(TEXT("change_id"), Id);
 	Payload->TryGetStringField(TEXT("blueprint_path"), Package);
+	bool bSummary = false;
+	Payload->TryGetBoolField(TEXT("summary"), bSummary);
 	int32 Offset = 0;
 	Payload->TryGetNumberField(TEXT("offset"), Offset);
 	Offset = FMath::Clamp(Offset, 0, MaxRows);
@@ -258,17 +260,34 @@ static void Query(const TSharedPtr<FJsonObject>& Payload, const FString RequestI
 		Entry->SetStringField(TEXT("time"), Record.Time);
 		Entry->SetNumberField(TEXT("total"), Record.Total);
 		Entry->SetBoolField(TEXT("restored"), Record.bRestored);
+		if (bSummary)
+		{
+			auto Counts = MakeShared<FJsonObject>();
+			for (const auto& Row : Record.Rows)
+			{
+				const auto& Item = Row->AsObject();
+				const FString Key = Item->GetStringField(TEXT("kind")) + TEXT(".") + Item->GetStringField(TEXT("change"));
+				int32 Count = 0;
+				Counts->TryGetNumberField(Key, Count);
+				Counts->SetNumberField(Key, Count + 1);
+			}
+			Entry->SetObjectField(TEXT("counts"), Counts);
+			Entry->SetBoolField(TEXT("truncated"), Record.Total > Record.Rows.Num());
+		}
 		if (!Entries.Num())
 		{
 			const FString Reason = Blocked(Record);
 			Entry->SetBoolField(TEXT("can_restore"), Reason.IsEmpty());
 			if (Reason.Len()) Entry->SetStringField(TEXT("blocked_reason"), Reason);
-			TArray<TSharedPtr<FJsonValue>> Page;
-			const int32 End = FMath::Min(Offset + PageSize, Record.Rows.Num());
-			for (int32 Row = Offset; Row < End; ++Row) Page.Add(Record.Rows[Row]);
-			Entry->SetArrayField(TEXT("diff"), Page);
-			Entry->SetBoolField(TEXT("truncated"), Record.Total > Record.Rows.Num());
-			if (End < Record.Rows.Num()) Entry->SetNumberField(TEXT("next_offset"), End);
+			if (!bSummary)
+			{
+				TArray<TSharedPtr<FJsonValue>> Page;
+				const int32 End = FMath::Min(Offset + PageSize, Record.Rows.Num());
+				for (int32 Row = Offset; Row < End; ++Row) Page.Add(Record.Rows[Row]);
+				Entry->SetArrayField(TEXT("diff"), Page);
+				Entry->SetBoolField(TEXT("truncated"), Record.Total > Record.Rows.Num());
+				if (End < Record.Rows.Num()) Entry->SetNumberField(TEXT("next_offset"), End);
+			}
 		}
 		Entries.Add(MakeShared<FJsonValueObject>(Entry));
 	}

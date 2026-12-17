@@ -9,6 +9,7 @@ const f = vi.hoisted(() => ({
   target: vi.fn(),
   probe: vi.fn(),
   running: vi.fn(),
+  batch: vi.fn(),
   install: vi.fn(),
   confirm: vi.fn(),
   registered: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock('../../utils/unrealEnginePlatform', () => ({
   resolveEngineExecutable: () => 'UnrealEditor.exe'
 }))
 vi.mock('./requiredPlugins', () => ({ resolveEngineRoot: () => 'UE_5.7' }))
+vi.mock('./projectManager', () => ({ projectManager: { getNonInteractiveProjects: f.batch } }))
 vi.mock('../../utils/UnrealProcessDetector', () => ({
   default: { findRunningProjectByPath: f.running }
 }))
@@ -73,6 +75,7 @@ beforeEach(async () => {
     })
   )
   f.target.mockReturnValue({})
+  f.batch.mockReturnValue([])
   f.registered.mockReturnValue({ originPath: file })
   f.current.mockResolvedValue(true)
   f.probe.mockResolvedValue({ name: 'Demo' })
@@ -156,6 +159,37 @@ it('keeps installation project-local, deduplicates launches and verifies the liv
   expect(f.spawn).toHaveBeenCalledOnce()
   expect(f.spawn.mock.calls[0][1]).toEqual([file, '-UALServer=ws://127.0.0.1:29884'])
   expect(results.every((r) => r.live)).toBe(true)
+})
+
+it('starts a silent rendering editor on the host port and verifies the bound project', async () => {
+  f.spawn.mockImplementation(() => ({
+    unref: vi.fn(),
+    once: (event: string, handler: () => void) => {
+      if (event === 'spawn') {
+        f.target.mockReturnValue({ connectionId: 'offscreen' })
+        handler()
+      }
+    }
+  }))
+  expect(await prepareWorkspace(root, undefined, undefined, false, true)).toMatchObject({
+    live: true
+  })
+  expect(f.spawn.mock.calls[0][1]).toEqual([
+    file,
+    '-UALServer=ws://127.0.0.1:29884',
+    '-RenderOffscreen',
+    '-NoSound',
+    '-NoSplash'
+  ])
+  expect(f.probe).toHaveBeenCalledWith('system.get_project_info', {}, 'offscreen', 10000)
+})
+
+it('diagnoses a batch-only editor without opening or taking it over', async () => {
+  f.running.mockResolvedValue({ pid: 10 })
+  f.batch.mockReturnValue([{ projectPath: file }])
+  await expect(prepareWorkspace(file)).rejects.toThrow('offscreen=true')
+  expect(f.spawn).not.toHaveBeenCalled()
+  expect(f.probe).not.toHaveBeenCalled()
 })
 
 it('does not report readiness after a failed probe or a cancelled wait', async () => {

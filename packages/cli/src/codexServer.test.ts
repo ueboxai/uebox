@@ -208,6 +208,9 @@ it('shows brief data only once after connecting and only to the bound project', 
   try {
     await openWorkspace()
     const first = await client.callTool({ name: 'ue_prepare_project' })
+    expect(client.getInstructions()).toContain('offscreen=true')
+    expect(client.getInstructions()).not.toContain('blueprint_build')
+    expect(client.getInstructions()!.length).toBeLessThan(900)
     expect(JSON.stringify(first.content)).toContain('door')
     expect(JSON.stringify(first.content)).toContain('retest doors')
     expect(JSON.stringify(first.content)).not.toContain('omit me')

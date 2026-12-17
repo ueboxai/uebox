@@ -4983,13 +4983,18 @@ void FUAL_BlueprintCommands::Handle_CreateBlueprint(const TSharedPtr<FJsonObject
 				CompObj->TryGetStringField(TEXT("component_name"), CompName);
 				CompObj->TryGetStringField(TEXT("attach_to"), AttachTo);
 
-				if (CompType.IsEmpty()) continue;
+				if (CompType.IsEmpty())
+				{
+					ComponentPropertyErrors.Add(TEXT("missing component type"));
+					continue;
+				}
 
 				FString CompError;
 				UClass* CompClass = UAL_CommandUtils::ResolveClassFromIdentifier(CompType, USceneComponent::StaticClass(), CompError);
 				if (!CompClass)
 				{
 					UE_LOG(LogUALBlueprint, Warning, TEXT("Component class not found: %s"), *CompType);
+					ComponentPropertyErrors.Add(TEXT("unknown component class: ") + CompType);
 					continue;
 				}
 
@@ -5018,9 +5023,6 @@ void FUAL_BlueprintCommands::Handle_CreateBlueprint(const TSharedPtr<FJsonObject
 						if (ExistingRoot && ExistingRoot != NewNode)
 						{
 							ExistingRoot->AddChildNode(NewNode);
-							ComponentAttachNotes.Add(FString::Printf(
-								TEXT("%s: attached to root component '%s'"),
-								*CompName, *ExistingRoot->GetVariableName().ToString()));
 						}
 						else
 						{
@@ -5191,6 +5193,7 @@ void FUAL_BlueprintCommands::Handle_CreateBlueprint(const TSharedPtr<FJsonObject
 			TEXT("components were ignored - an Animation Blueprint has no components; add them to the Actor Blueprint that uses it")));
 	}
 	Result->SetArrayField(TEXT("warnings"), CreateWarnings);
+	Result->SetNumberField(TEXT("failed_count"), CreateWarnings.Num() + (bCreateSaved ? 0 : 1));
 
 	UAL_CommandUtils::SendResponse(RequestId, 200, Result);
 }

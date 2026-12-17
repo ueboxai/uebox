@@ -31,8 +31,10 @@ describe('toStructuredContent', () => {
    */
   it('对外有结构化结果的就这几个', () => {
     expect(PUBLIC_RESULT_TOOLS.sort()).toEqual([
+      'blueprint_apply_graph',
       'blueprint_changes',
       'blueprint_compile',
+      'blueprint_create',
       'blueprint_impact',
       'blueprint_restore_change',
       'blueprint_set_property',
@@ -52,6 +54,15 @@ describe('toStructuredContent', () => {
 })
 
 describe('引擎回执', () => {
+  it('keeps reused assets and unknown compilation results distinct from verified success', () => {
+    expect(
+      toStructuredContent('blueprint_create', { created: false, blueprint_path: '/Game/Old' })
+    ).toMatchObject({ created: false, blueprint_path: '/Game/Old', failed_count: null })
+    expect(toStructuredContent('blueprint_apply_graph', { compiled: true })).toMatchObject({
+      compiled: true,
+      compile_error_count: null
+    })
+  })
   it('用实际读回值，保留未读出和部分失败，不泄漏内部字段', () => {
     expect(
       toStructuredContent('blueprint_set_property', {

@@ -13,8 +13,11 @@ export const taskCapture = new AsyncLocalStorage<{
 }>()
 
 // Synchronous package saves and explicitly checkpointed file writers only.
-// Excludes shell, Python, generic imports and asset moves.
+// cmd.run_python executes synchronously on the editor thread. Keep its dirty
+// packages in the same task, including edits to already placed Blueprint instances.
+// File IO outside the UE save hooks and deferred Python callbacks remain uncovered.
 const fileTools = new Set([
+  'ue_run_python_script',
   'ue_library_import',
   'cpp_add_class',
   'level_organize_actors',
@@ -24,6 +27,7 @@ const fileTools = new Set([
   'ue_set_property',
   'ue_set_transform',
   'ue_spawn_actor',
+  'ue_replace_mesh_actors',
   'ue_destroy_actor',
   'ue_set_config',
   'ue_set_level_streaming',

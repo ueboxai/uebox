@@ -19,6 +19,8 @@ public:
 	static void RegisterCommands(TMap<FString, TFunction<void(const TSharedPtr<FJsonObject>&, const FString)>>& CommandMap);
 
 	// Public Handlers called by Dispatcher
+	static void FindMeshActors(const TSharedPtr<FJsonObject>& Payload, const FString RequestId);
+	static void ReplaceMeshActors(const TSharedPtr<FJsonObject>& Payload, const FString RequestId);
 	// actor.spawn - 全能生成 v2.0
 	static void Handle_SpawnActor(const TSharedPtr<FJsonObject>& Payload, const FString RequestId);
 	
