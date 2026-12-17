@@ -93,6 +93,9 @@ public:
 	/** 还能撤几步 */
 	static int32 UndoableCount();
 
+	/** Only a single-package transaction at the top can be restored by ID. */
+	static FGuid TopTransactionFor(const FString& PackageName);
+
 	/** 撤销之后还能重做几步 */
 	static int32 RedoableCount();
 

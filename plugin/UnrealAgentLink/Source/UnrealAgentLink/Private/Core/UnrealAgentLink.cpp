@@ -14,6 +14,7 @@
 #include "UAL_CommandHandler.h"
 #include "UAL_LogInterceptor.h"
 #include "UAL_AgentUndo.h"
+#include "UAL_BlueprintChanges.h"
 #include "UAL_TouchedPackages.h"
 #include "UAL_RegistryReady.h"
 #include "UAL_EditorHealth.h"
@@ -164,6 +165,7 @@ void FUnrealAgentLinkModule::ShutdownModule()
 
 	// 必须把全局撤销缓冲还给编辑器再撒手 —— 少了这一步，编辑器会带着一条
 	// 即将被 GC 的缓冲继续跑，用户下一次 Ctrl+Z 就崩
+	FUAL_BlueprintChange::Shutdown();
 	FUAL_AgentUndo::Shutdown();
 
 	// 摘掉注册表进度委托，别留一个指向已卸载代码的回调

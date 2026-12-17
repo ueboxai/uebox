@@ -64,6 +64,8 @@ Docs (Chinese): [First run](https://uebox.ai/guide/first-run) · [Model setup](h
 
 **From UE to Codex**　Right-click an actor, a Blueprint or material graph node, a material or instance in the Content Browser, or an error in Blueprint Compiler Results. Select **Send to Codex**. The desktop app opens a new chat in the project folder. Add your request to the draft and send it. Keep the UE project open. Changing the selection won't affect the snapshot. The current editor session retains the last 32 snapshots of up to 50 items each.
 
+**Review and restore Blueprint edits**　Ask “Which nodes, wires and defaults changed?” or “Revert the last edit to BP_Door.” The current UE session automatically keeps the last 32 tool edits to existing Blueprints. `blueprint_changes` shows the latest diff by default and accepts a package path or change ID. `blueprint_restore_change` requires an isolated transaction at the top of the stack and a matching live state. It verifies the result. Compile, test and save as needed. Closing the editor clears the records.
+
 | Method | Use                                            | Default   | Docs                              |
 | ------ | ---------------------------------------------- | --------- | --------------------------------- |
 | MCP    | Codex / Claude Code / Cursor call engine tools | Writable  | [MCP](https://uebox.ai/guide/mcp) |

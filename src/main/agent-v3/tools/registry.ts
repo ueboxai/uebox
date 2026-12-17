@@ -87,6 +87,7 @@ import { assetGuidelinesTool } from './adapted/ue-editor/assetGuidelines'
 import { pcgTools } from './ue-pcg'
 import { sequencerTools } from './ue-sequencer'
 import { inspectTools } from './ue-inspect'
+import { blueprintChangeTools } from './blueprintChanges'
 import { dataTableTools } from './ue-datatable'
 
 // ── V2 工具工厂 ──────────────────────────────────────────────────────────
@@ -1263,7 +1264,7 @@ export function listToolRisks(): Record<string, ToolRisk> {
   for (const tool of animationTools()) {
     table[tool.name] = tool.unrealBox.risk
   }
-  for (const tool of inspectTools()) {
+  for (const tool of [...inspectTools(), ...blueprintChangeTools()]) {
     table[tool.name] = tool.unrealBox.risk
   }
 
@@ -1452,6 +1453,7 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
     ...animationTools(),
     // 细粒度只读：组件级回读（actor.inspect_components）、材质图切片（复用 material.get_graph）
     ...inspectTools(),
+    ...blueprintChangeTools(),
     // 内容浏览器整理（content.naming_audit / batch_move / dependencies / migrate）。
     // 同样走 C++；ue_content_move 从 REGISTRATIONS 里的单资产适配件换成了这里的批量版
     ...contentOrganizeTools(),

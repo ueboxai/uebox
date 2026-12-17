@@ -161,7 +161,7 @@ function buildMcpInstructions(
     lines.push(
       'Before graph writes, look up node types, functions and exact pin names with `blueprint_search_nodes` or `material_search_nodes`. Read existing IDs and pins with `blueprint_get_graph` or `material_get_graph`. Never guess or create scratch nodes.',
       'Submit all Blueprint nodes and wires together in one `blueprint_apply_graph` call. After rollback, fix and resend the complete batch. Add material nodes and wires together with `material_apply_graph`. It stops without rollback. Resume from the reported state. After a timeout, read back before retrying.',
-      'Changes stay in memory. Save your edits with `ue_save` (`ue_save_level` for a new untitled level). For your own undo use `ue_undo_history` then `ue_undo` and save.',
+      'Save in-memory edits with `ue_save` (`ue_save_level` for a new untitled level). Review Blueprint edits with `blueprint_changes`. For requested recovery use `blueprint_restore_change` by ID. If blocked, stop. For other edits check `ue_undo_history` before `ue_undo`.',
       'After saving gameplay, run `ue_playtest` and check print_strings and errors. Compilation and passive play do not verify input. Check visible changes with permitted previews and measurements. Report missing evidence.'
     )
   }

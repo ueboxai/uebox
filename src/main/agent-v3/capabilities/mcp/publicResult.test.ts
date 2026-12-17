@@ -31,8 +31,10 @@ describe('toStructuredContent', () => {
    */
   it('对外有结构化结果的就这几个', () => {
     expect(PUBLIC_RESULT_TOOLS.sort()).toEqual([
+      'blueprint_changes',
       'blueprint_compile',
       'blueprint_impact',
+      'blueprint_restore_change',
       'blueprint_set_property',
       'team_gate',
       'team_list',

@@ -37,10 +37,13 @@
  */
 
 import { impactResult } from '../../tools/ue-inspect/impactResult'
+import { blueprintHistory, blueprintRestored } from '../../tools/blueprintChangeResult'
 
 /** 有 serializer 的工具。其余工具不返回 structuredContent */
 const SERIALIZERS: Record<string, (details: Record<string, unknown>) => Record<string, unknown>> = {
   blueprint_impact: impactResult,
+  blueprint_changes: (details) => blueprintHistory.parse(details),
+  blueprint_restore_change: (details) => blueprintRestored.parse(details),
   blueprint_compile: (d) => ({
     success: bool(d.success),
     status: str(d.status),

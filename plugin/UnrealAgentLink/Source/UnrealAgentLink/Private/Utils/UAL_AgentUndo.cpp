@@ -509,6 +509,24 @@ bool FUAL_AgentUndo::IsOverrideActive()
 	return GbUALUndoOverrideActive;
 }
 
+FGuid FUAL_AgentUndo::TopTransactionFor(const FString& PackageName)
+{
+	const int32 Count = UAL_ActiveUndoCount();
+	const FTransaction* Top = Count ? GUALAgentBuffer->GetTransaction(Count - 1) : nullptr;
+	if (!Top) return FGuid();
+	TArray<UObject*> Objects;
+	Top->GetTransactionObjects(Objects);
+	bool bFound = false;
+	for (const UObject* Object : Objects)
+	{
+		const UPackage* Package = Object ? Object->GetOutermost() : nullptr;
+		if (!UAL_IsInterestingUndoPackage(Package)) continue;
+		if (Package->GetName() != PackageName) return FGuid();
+		bFound = true;
+	}
+	return bFound ? Top->GetId() : FGuid();
+}
+
 int32 FUAL_AgentUndo::UndoableCount()
 {
 	return UAL_ActiveUndoCount();

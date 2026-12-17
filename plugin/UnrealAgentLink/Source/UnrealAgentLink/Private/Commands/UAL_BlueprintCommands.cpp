@@ -31,6 +31,7 @@
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
 #include "UAL_ScopedTransaction.h"
+#include "UAL_BlueprintChanges.h"
 #include "UAL_TouchedPackages.h"
 // blueprint.export_t3d / import_t3d —— 引擎自己的节点序列化（编辑器 Ctrl+C/V 走的同一对）
 #include "EdGraphUtilities.h"
@@ -92,6 +93,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogUALBlueprint, Log, All);
 
 void FUAL_BlueprintCommands::RegisterCommands(TMap<FString, TFunction<void(const TSharedPtr<FJsonObject>&, const FString)>>& CommandMap)
 {
+	FUAL_BlueprintChange::RegisterCommands(CommandMap);
 	// blueprint.describe - 获取蓝图完整结构信息
 	CommandMap.Add(TEXT("blueprint.describe"), [](const TSharedPtr<FJsonObject>& Payload, const FString RequestId)
 	{
@@ -5294,6 +5296,7 @@ void FUAL_BlueprintCommands::Handle_AddComponentToBlueprint(const TSharedPtr<FJs
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintName));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("add_component"));
 
 	// 3. 解析组件类
 	FString ClassError;
@@ -5701,6 +5704,7 @@ void FUAL_BlueprintCommands::Handle_SetBlueprintProperty(const TSharedPtr<FJsonO
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("set_property"));
 
 	// 5. 确定目标对象（CDO 或 SCS 组件）
 	//
@@ -6100,6 +6104,7 @@ void FUAL_BlueprintCommands::Handle_AddVariableToBlueprint(const TSharedPtr<FJso
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("add_variable"));
 
 	const FName VarName(*VarNameStr);
 
@@ -6567,6 +6572,7 @@ void FUAL_BlueprintCommands::Handle_CreateFunctionGraph(const TSharedPtr<FJsonOb
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("create_function"));
 
 	// 重名检测：函数图表是否已存在
 	{
@@ -6771,6 +6777,7 @@ void FUAL_BlueprintCommands::Handle_CreateEventGraph(const TSharedPtr<FJsonObjec
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("create_event_graph"));
 
 	// 函数库、宏库、接口没有事件图。不挡的话图建得出来，编译时才报，而且报的不是这个原因
 	if (!FBlueprintEditorUtils::DoesSupportEventGraphs(Blueprint))
@@ -7482,6 +7489,7 @@ void FUAL_BlueprintCommands::Handle_DeleteNode(const TSharedPtr<FJsonObject>& Pa
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("delete_node"));
 
 	UEdGraph* Graph = UAL_FindGraph(Blueprint, GraphName);
 	if (!Graph)
@@ -7563,6 +7571,7 @@ void FUAL_BlueprintCommands::Handle_DisconnectBlueprintPins(const TSharedPtr<FJs
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("disconnect_pins"));
 
 	UEdGraph* Graph = UAL_FindGraph(Blueprint, GraphName);
 	if (!Graph)
@@ -8040,6 +8049,7 @@ void FUAL_BlueprintCommands::Handle_CreateGraphDeclarative(const TSharedPtr<FJso
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("create_graph"));
 
 	UEdGraph* Graph = UAL_FindGraph(Blueprint, GraphName);
 	if (!Graph)
@@ -9446,6 +9456,7 @@ void FUAL_BlueprintCommands::Handle_SetNodePositions(const TSharedPtr<FJsonObjec
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("set_node_positions"));
 
 	FString GraphName;
 	Payload->TryGetStringField(TEXT("graph_name"), GraphName);
@@ -9553,6 +9564,7 @@ void FUAL_BlueprintCommands::Handle_SetComment(const TSharedPtr<FJsonObject>& Pa
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("set_comment"));
 
 	FString GraphName;
 	Payload->TryGetStringField(TEXT("graph_name"), GraphName);
@@ -9824,6 +9836,7 @@ void FUAL_BlueprintCommands::Handle_SetVariableMeta(const TSharedPtr<FJsonObject
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("set_variable_meta"));
 
 	const FName VarName(*VarNameStr);
 	FString Available;
@@ -10012,6 +10025,7 @@ void FUAL_BlueprintCommands::Handle_RemoveVariable(const TSharedPtr<FJsonObject>
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("remove_variable"));
 
 	const FName VarName(*VarNameStr);
 
@@ -10138,6 +10152,7 @@ void FUAL_BlueprintCommands::Handle_EventDispatcher(const TSharedPtr<FJsonObject
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("event_dispatcher"));
 
 	FString Action = TEXT("list");
 	Payload->TryGetStringField(TEXT("action"), Action);
@@ -10412,6 +10427,7 @@ void FUAL_BlueprintCommands::Handle_ComponentEvent(const TSharedPtr<FJsonObject>
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("component_event"));
 
 	FName ComponentName(*ComponentNameStr);
 	TArray<FString> AvailableComponents;
@@ -10731,6 +10747,7 @@ void FUAL_BlueprintCommands::Handle_FunctionSignature(const TSharedPtr<FJsonObje
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("function_signature"));
 
 	UEdGraph* Graph = UAL_FindGraph(Blueprint, GraphName);
 	if (!Graph)
@@ -10961,6 +10978,7 @@ void FUAL_BlueprintCommands::Handle_SetParentClass(const TSharedPtr<FJsonObject>
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("set_parent_class"));
 
 	FString ClassError;
 	UClass* NewParent = UAL_CommandUtils::ResolveClassFromIdentifier(ParentClassName, UObject::StaticClass(), ClassError);
@@ -11189,6 +11207,7 @@ void FUAL_BlueprintCommands::Handle_ImportNodesT3D(const TSharedPtr<FJsonObject>
 		UAL_CommandUtils::SendError(RequestId, 404, FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
 		return;
 	}
+	FUAL_BlueprintChange ChangeRecord(Blueprint, TEXT("import_t3d"));
 
 	FString GraphName;
 	Payload->TryGetStringField(TEXT("graph_name"), GraphName);
