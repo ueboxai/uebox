@@ -5,6 +5,7 @@
 #include "UAL_LevelCommands.h"
 #include "UAL_TouchedPackages.h"
 #include "UAL_FocusContext.h"
+#include "UAL_CodexHandoff.h"
 #include "UAL_SavablePackage.h"
 #include "UAL_WindowCapture.h"
 #include "UAL_ScopedDialogAutoAnswer.h"
@@ -2855,6 +2856,21 @@ void FUAL_EditorCommands::Handle_CaptureAppWindow(const TSharedPtr<FJsonObject>&
 void FUAL_EditorCommands::Handle_GetFocusContext(const TSharedPtr<FJsonObject>& Payload, const FString RequestId)
 {
 #if WITH_EDITOR
+    if (Payload.IsValid() && Payload->HasField(TEXT("handoff_id")))
+    {
+        FString Id;
+        Payload->TryGetStringField(TEXT("handoff_id"), Id);
+        if (TSharedPtr<FJsonObject> Snapshot = UAL_CodexHandoff::FindSnapshot(Id))
+        {
+            UAL_CommandUtils::SendResponse(RequestId, 200, Snapshot);
+        }
+        else
+        {
+            UAL_CommandUtils::SendError(RequestId, 404, TEXT("Snapshot unavailable in this project. Use Send to Codex again. / 当前工程找不到快照，请重新右键交给 Codex。"));
+        }
+        return;
+    }
+
     TSharedPtr<FJsonObject> Result = FUAL_FocusContext::Build();
 
     const TArray<TSharedPtr<FJsonValue>>* OpenEditors = nullptr;

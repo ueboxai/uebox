@@ -30,8 +30,8 @@ import { createGetSelectionTool, summarizeSelection } from './selectionContext'
 type ToolResult = Record<string, unknown>
 type Executable = { execute: (input: unknown) => Promise<ToolResult> }
 
-const getSelection = (): Promise<ToolResult> =>
-  (createGetSelectionTool() as unknown as Executable).execute({})
+const getSelection = (input = {}): Promise<ToolResult> =>
+  (createGetSelectionTool() as unknown as Executable).execute(input)
 
 beforeEach(() => {
   callRequest.mockReset()
@@ -39,6 +39,47 @@ beforeEach(() => {
 })
 
 describe('ue_get_selection', () => {
+  const handoff_id = '0123456789abcdef0123456789abcdef'
+
+  it('在绑定的工程读取指定快照，保留编译诊断且不生成实时选区摘要', async () => {
+    const snapshot = { handoff_id, kind: 'compiler', items: [{ message: 'Pin disconnected' }] }
+    callRequest.mockResolvedValue(snapshot)
+    const result = await getSelection({ handoff_id })
+    expect(callRequest).toHaveBeenCalledWith(
+      'editor.get_focus_context',
+      { handoff_id },
+      'conn-1',
+      10_000,
+      undefined
+    )
+    expect(result).toMatchObject({
+      success: true,
+      ...snapshot,
+      summary: expect.stringContaining('快照')
+    })
+  })
+
+  it.each([{}, { handoff_id: 'another' }])('拒绝旧版插件的实时选区和其他快照 %j', async (reply) => {
+    callRequest.mockResolvedValue({ ...reply, selectedActors: [{ name: 'WrongDoor' }] })
+    const result = await getSelection({ handoff_id })
+    expect(result.success).toBe(false)
+    expect(result).not.toHaveProperty('selectedActors')
+  })
+
+  it('保留引擎返回的快照失效原因', async () => {
+    callRequest.mockResolvedValue({ success: false, error: 'Snapshot unavailable', code: 404 })
+    const result = await getSelection({ handoff_id })
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('Snapshot unavailable')
+    expect(callRequest).toHaveBeenCalledTimes(1)
+  })
+
+  it('快照失效时不重试读取当前选区', async () => {
+    callRequest.mockRejectedValue(new Error('expired'))
+    expect(await getSelection({ handoff_id })).toEqual({ success: false, error: 'expired' })
+    expect(callRequest).toHaveBeenCalledTimes(1)
+  })
+
   it('把选中节点的 node_id 原样带上来', async () => {
     callRequest.mockResolvedValue({
       focusedEditor: { type: 'blueprint', name: 'BP_Door', path: '/Game/BP_Door.BP_Door' },
@@ -73,7 +114,13 @@ describe('ue_get_selection', () => {
     await getSelection()
 
     // 参数必须是空的：任何「顺便聚焦」的开关都会让一个只读工具动用户的窗口
-    expect(callRequest).toHaveBeenCalledWith('editor.get_focus_context', {}, 'conn-1', 10_000)
+    expect(callRequest).toHaveBeenCalledWith(
+      'editor.get_focus_context',
+      {},
+      'conn-1',
+      10_000,
+      undefined
+    )
   })
 
   it('什么都没选中时明说，不给模型留想象空间', async () => {

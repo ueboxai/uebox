@@ -19,6 +19,7 @@
 #include "UAL_EditorHealth.h"
 #include "UAL_ContentBrowserExt.h"
 #include "UAL_LevelViewportExt.h"
+#include "UAL_CodexHandoff.h"
 #include "UAL_AssetLockState.h"
 #include "UAL_AssetLockBanner.h"
 #include "Async/Async.h"
@@ -139,6 +140,7 @@ void FUnrealAgentLinkModule::ShutdownModule()
 
 	UToolMenus::UnRegisterStartupCallback(this);
 
+	UAL_CodexHandoff::Shutdown();
 	UToolMenus::UnregisterOwner(this);
 
 	FUnrealAgentLinkStyle::Shutdown();
@@ -197,6 +199,7 @@ void FUnrealAgentLinkModule::RegisterMenus()
 {
 	// Owner will be used for cleanup in call to UToolMenus::UnregisterOwner
 	FToolMenuOwnerScoped OwnerScoped(this);
+	UAL_CodexHandoff::RegisterMenus();
 
 	{
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Window");
