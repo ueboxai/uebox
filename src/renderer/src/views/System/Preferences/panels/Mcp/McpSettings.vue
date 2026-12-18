@@ -355,7 +355,7 @@ async function load(): Promise<void> {
   } catch (error) {
     console.warn('[MCP] 读取第三方 server 配置失败:', error)
   }
-  await Promise.all([refreshHost(), refreshEpic(), refreshBlender()])
+  await Promise.all([refreshHost(), refreshEpic(), refreshBlender(), refreshClients()])
 }
 
 /**
@@ -1120,6 +1120,7 @@ async function persistConfig(): Promise<void> {
     // 没法分辨「存好了」和「什么都没发生」；失败时更糟 —— 原来只进 console
     configSaved.value = true
     setTimeout(() => (configSaved.value = false), 2000)
+    void refreshClients()
   } catch (error) {
     configError.value = (error as Error).message
     await refreshHost()
@@ -1141,8 +1142,6 @@ async function toggleHost(): Promise<void> {
         port: port.value
       })
       applyHost(result.status)
-      // 刚开启时自动把配置摊开 —— 这时候用户正要去配外部客户端
-      if (host.value.running) showConfig.value = true
     }
   } catch (error) {
     // 整条 IPC 挂了也不能把开关锁死在错误状态上
@@ -1161,16 +1160,26 @@ async function toggleHost(): Promise<void> {
  * 得挨个重新粘配置。用户想要的场景是「令牌泄露了」，不该手滑触发。
  */
 type InstallTarget = 'claude-code' | 'codex' | 'unreal-editor' | 'unreal-canvas'
+/** 外部客户端一行一个，Codex 排第一 */
+const CLIENTS: InstallTarget[] = ['codex', 'claude-code', 'unreal-editor', 'unreal-canvas']
 const installing = ref<'' | InstallTarget>('')
-const codexReady = ref(false)
+/** 已配好连这台盒子的客户端，以主进程从磁盘读到的为准 */
+const installedClients = ref<InstallTarget[]>([])
+
+async function refreshClients(): Promise<void> {
+  const status = await mcpServerAPI.clientStatus()
+  // 旧主进程没这个接口：保留这次页面里点成功的那几个
+  if (status) installedClients.value = CLIENTS.filter((client) => status[client])
+}
 
 async function installClient(client: InstallTarget): Promise<void> {
   if (installing.value) return
   installing.value = client
-  if (client === 'codex') codexReady.value = false
+  installedClients.value = installedClients.value.filter((item) => item !== client)
   try {
     const result = await mcpServerAPI.installClient(client)
     if (result.status) applyHost(result.status)
+    if (result.success && !result.failed?.length) installedClients.value.push(client)
     if (result.success && result.failed?.length) {
       // 有的工程没写成：第一句就说清几成几败，不先报成功
       message.warning(
@@ -1181,7 +1190,7 @@ async function installClient(client: InstallTarget): Promise<void> {
         })
       )
     } else if (result.success && client === 'codex') {
-      codexReady.value = true
+      // 成功提示写在 Codex 那一行下面
     } else if (result.success && client === 'unreal-canvas') {
       message.success(t('mcp.server.installedUnrealCanvas'))
     } else if (result.success && client === 'unreal-editor') {
@@ -1193,6 +1202,7 @@ async function installClient(client: InstallTarget): Promise<void> {
     }
   } finally {
     installing.value = ''
+    await refreshClients()
   }
 }
 
@@ -1206,6 +1216,8 @@ async function rotateToken(): Promise<void> {
     revealToken.value = false
   } finally {
     hostBusy.value = false
+    // 旧令牌写进去的配置连不上了，「已配置」要跟着撤掉
+    await refreshClients()
   }
 }
 
@@ -1286,7 +1298,164 @@ onMounted(load)
 
 <template>
   <div class="settings-content">
-    <CapabilityIdle kind="mcp" @changed="refreshIdleStatuses" />
+    <!--
+      外部客户端排在最前面：Codex 是这一页最常用的入口。
+      每个客户端一行、一个「一键配置」，配置时主进程会顺手把服务开起来，
+      所以服务开关退到下面那张「对外服务」卡片上，不再挡在客户端前面。
+    -->
+    <section class="settings-section host">
+      <h4 class="section-title">{{ t('mcp.server.title') }}</h4>
+
+      <ul class="category-list">
+        <li v-for="client in CLIENTS" :key="client" class="category client">
+          <div class="category-head">
+            <span class="client-name">
+              {{ t(`mcp.server.clients.${client}`) }}
+              <span v-if="installedClients.includes(client)" class="status ok">
+                {{ t('mcp.server.configured') }}
+              </span>
+            </span>
+            <AppButton
+              class="row-action"
+              :variant="client === 'codex' ? 'primary' : 'default'"
+              size="small"
+              :disabled="installing !== '' || hostBusy || !!portError"
+              @click="installClient(client)"
+            >
+              {{ t(installing === client ? 'mcp.server.codexBusy' : 'mcp.server.configure') }}
+            </AppButton>
+          </div>
+          <p v-if="client === 'codex' && installedClients.includes('codex')" class="client-note">
+            {{ t('mcp.server.installedCodex') }}
+          </p>
+        </li>
+
+        <!-- 列表里没有的客户端：拿 JSON 自己粘 -->
+        <li class="category">
+          <div class="category-head">
+            <button class="category-open" @click="showConfig = !showConfig">
+              <PhCaretRight class="caret" :class="{ open: showConfig }" />
+              <span class="client-name">{{ t('mcp.server.clients.other') }}</span>
+            </button>
+          </div>
+
+          <div v-if="showConfig" class="category-body">
+            <!-- 代码块里的令牌也打码，复制拿到的始终是完整值 -->
+            <div class="config-wrap">
+              <pre class="config"><code>{{ displayedConfig }}</code></pre>
+              <button
+                class="reveal"
+                :title="t('mcp.server.tokenMasked')"
+                :aria-label="revealToken ? t('mcp.server.hideToken') : t('mcp.server.showToken')"
+                @click="revealToken = !revealToken"
+              >
+                {{ revealToken ? t('mcp.server.hideToken') : t('mcp.server.showToken') }}
+              </button>
+            </div>
+
+            <!-- 只有复制是按钮；破坏性的重置降级成最右边的链接 -->
+            <div class="row-actions">
+              <AppButton variant="primary" size="medium" @click="copy('config')">
+                {{ copied === 'config' ? t('mcp.server.copied') : t('mcp.server.copyConfig') }}
+              </AppButton>
+              <button class="link" @click="copy('token')">
+                {{ copied === 'token' ? t('mcp.server.copied') : t('mcp.server.copyToken') }}
+              </button>
+              <button class="link danger" :disabled="hostBusy" @click="rotateToken">
+                {{ t('mcp.server.rotate') }}
+              </button>
+            </div>
+          </div>
+        </li>
+      </ul>
+
+      <!--
+        服务本身：开关、运行状态、权限档和端口合成一张卡片。
+        标题行上就能看到开没开、开了多少工具、只读还是可写、哪个端口，
+        要改权限或端口再摊开。
+      -->
+      <ul class="category-list">
+        <li class="category service">
+          <div class="category-head">
+            <button class="category-open" @click="showAdvanced = !showAdvanced">
+              <PhCaretRight class="caret" :class="{ open: showAdvanced }" />
+              <span class="client-name">{{ t('mcp.server.service') }}</span>
+              <span
+                class="status service-state"
+                :class="host.running ? 'ok' : 'muted'"
+                :title="host.running ? t('mcp.server.toolsNote') : ''"
+              >
+                {{
+                  host.running
+                    ? t('mcp.server.runningShort', { count: host.exposedTools })
+                    : t('mcp.server.stopped')
+                }}
+              </span>
+              <span class="scope-tag" :class="{ writable: includeMutating }">
+                {{
+                  includeMutating
+                    ? t('mcp.server.scopeTagWritable')
+                    : t('mcp.server.scopeTagReadOnly')
+                }}
+              </span>
+              <code class="category-count">:{{ port }}</code>
+            </button>
+            <AppSwitch
+              class="row-action"
+              :checked="host.running"
+              :disabled="hostBusy || (!host.running && !!portError)"
+              :aria-label="t('mcp.server.service')"
+              @change="toggleHost"
+            />
+          </div>
+          <p v-if="host.error" class="row-error">{{ host.error }}</p>
+
+          <div v-if="showAdvanced" class="category-body">
+            <div class="setting-item">
+              <div class="setting-info">
+                <div class="setting-label">{{ t('mcp.server.includeMutating') }}</div>
+                <div class="setting-desc">
+                  {{
+                    includeMutating ? t('mcp.server.scopeWritable') : t('mcp.server.scopeReadOnly')
+                  }}
+                </div>
+              </div>
+              <AppSwitch
+                v-model:checked="includeMutating"
+                :disabled="hostBusy"
+                @change="persistConfig"
+              />
+            </div>
+
+            <!-- 长警告只在可写时出现；服务停着时用将来时 -->
+            <p v-if="includeMutating" class="warning">
+              {{ host.running ? t('mcp.server.securityNote') : t('mcp.server.securityNoteIdle') }}
+            </p>
+
+            <div class="setting-item">
+              <div class="setting-label">{{ t('mcp.server.port') }}</div>
+              <input
+                v-model.number="port"
+                class="threshold-input"
+                type="number"
+                :disabled="host.running || hostBusy"
+                :title="host.running ? t('mcp.server.stopToChange') : ''"
+                min="1024"
+                @blur="persistConfig"
+                @keyup.enter="persistConfig"
+              />
+            </div>
+            <p v-if="portError" class="error">{{ portError }}</p>
+            <!-- 失焦即落盘是看不见的动作，成败都要有回执 -->
+            <p v-else-if="configError" class="error">{{ configError }}</p>
+            <p v-else-if="configSaved" class="section-note">
+              {{ t('mcp.server.configSaved') }}
+            </p>
+          </div>
+        </li>
+      </ul>
+    </section>
+
     <!-- ── 接入第三方 server ─────────────────────────────────── -->
     <!--
       这里不重复标题：页面 Header 已经写着「接入外部 MCP 服务」和同一句描述，
@@ -1744,7 +1913,9 @@ onMounted(load)
           </div>
         </li>
       </ul>
+    </section>
 
+    <section class="settings-section">
       <!--
         手动配置的那几条自成一组。
 
@@ -1944,236 +2115,7 @@ onMounted(load)
       </p>
     </section>
 
-    <!-- ── 对外暴露虚幻引擎能力 ──────────────────────────────── -->
-    <section class="settings-section host">
-      <h4 class="section-title">{{ t('mcp.server.title') }}</h4>
-
-      <div class="settings-list">
-        <!-- 第一层：只有开关和一行说明 -->
-        <div class="setting-item">
-          <div class="setting-info">
-            <div class="setting-label">{{ t('mcp.server.label') }}</div>
-            <div class="setting-desc">{{ t('mcp.server.shortNote') }}</div>
-          </div>
-          <AppSwitch
-            :checked="host.running"
-            :disabled="hostBusy || (!host.running && !!portError)"
-            @change="toggleHost"
-          />
-        </div>
-
-        <p v-if="host.error" class="error">{{ host.error }}</p>
-        <div class="setting-item">
-          <div class="setting-info">
-            <div class="setting-label">{{ t('mcp.server.codexHeading') }}</div>
-            <div class="setting-desc" role="status">
-              {{
-                t(codexReady && host.running ? 'mcp.server.installedCodex' : 'mcp.server.codexHint')
-              }}
-            </div>
-          </div>
-          <AppButton
-            variant="primary"
-            size="medium"
-            :disabled="installing !== '' || hostBusy || !!portError"
-            @click="installClient('codex')"
-          >
-            {{ t(installing === 'codex' ? 'mcp.server.codexBusy' : 'mcp.server.installCodex') }}
-          </AppButton>
-        </div>
-
-        <!--
-          运行中才有状态行。停着的时候一个字都不多说。
-
-          不再用 `setting-item`：那是个两端对齐的布局，而这一行右边没有任何控件，
-          于是整块歪在左边，和上面开关那行的节奏对不上。
-        -->
-        <!--
-          一行说完。原来这里是三行：地址一行、工具数一行、口径说明一行 ——
-          而**地址和令牌本来就完整印在下面那段 JSON 里**，同一份连接信息
-          在一屏上说了三遍。现在 JSON 块是唯一来源，这行只管「通没通」。
-
-          三个「工具数」口径不同那句免责声明也不再常驻：两节现在各有标题，
-          「引擎工具」四个字自己说清了。要对账的人还够得着 —— 挂在 title 上。
-        -->
-        <div v-if="host.running" class="running-row" :title="t('mcp.server.toolsNote')">
-          <span class="dot"></span>
-          {{ t('mcp.server.runningShort', { count: host.exposedTools }) }}
-        </div>
-
-        <!--
-          「连接配置」不跟着运行状态走。
-          端口和令牌是持久化的，停着也算得出来，而用户的典型顺序恰恰是
-          **先把配置粘进 Claude Code，再回来开服务** —— 上一版把这个入口
-          藏在 `v-if="host.running"` 里面，服务没开时根本够不着复制按钮。
-        -->
-        <ul class="category-list">
-          <li class="category">
-            <div class="category-head">
-              <button class="category-open" @click="showConfig = !showConfig">
-                <PhCaretRight class="caret" :class="{ open: showConfig }" />
-                <span class="category-name">{{ t('mcp.server.clientConfig') }}</span>
-              </button>
-            </div>
-
-            <!-- 第二层：粘给外部客户端的东西。配一次就不用再看 -->
-            <div v-if="showConfig" class="category-body">
-              <p class="section-note">{{ t('mcp.server.clientHint') }}</p>
-              <!--
-            这块里的令牌**也**要打码。下面那行头尾打码原来完全是白做的：
-            同一把令牌一字不差地印在这儿，字号还更大。屏幕上多一个人、
-            或者正在录屏共享，泄露的是这一块。复制拿到的始终是完整值。
-          -->
-              <!--
-              「显示 / 隐藏」挪到代码块自己的右上角。它改的就是这一块里显示什么，
-              放在下面那排动作里，用户得先读完四个按钮才知道哪个管这块。
-            -->
-              <div class="config-wrap">
-                <pre class="config"><code>{{ displayedConfig }}</code></pre>
-                <button
-                  class="reveal"
-                  :title="t('mcp.server.tokenMasked')"
-                  :aria-label="revealToken ? t('mcp.server.hideToken') : t('mcp.server.showToken')"
-                  @click="revealToken = !revealToken"
-                >
-                  {{ revealToken ? t('mcp.server.hideToken') : t('mcp.server.showToken') }}
-                </button>
-              </div>
-
-              <!--
-              五个动作砍到三个，且只有一个是按钮。
-
-              原来这一排是：复制配置、一段打码令牌、显示、复制令牌、重置 ——
-              全都长得一样重，而最右那个红色的「重置」紧挨着「复制令牌」。
-              这跟同一页把「删除」推到最右、和状态胶囊隔开的规矩正好相反。
-            -->
-              <div class="row-actions">
-                <AppButton variant="primary" size="medium" @click="copy('config')">
-                  {{ copied === 'config' ? t('mcp.server.copied') : t('mcp.server.copyConfig') }}
-                </AppButton>
-                <button
-                  class="link"
-                  :disabled="installing !== ''"
-                  @click="installClient('claude-code')"
-                >
-                  {{ t('mcp.server.installClaudeCode') }}
-                </button>
-                <button
-                  class="link"
-                  :disabled="installing !== ''"
-                  @click="installClient('unreal-editor')"
-                >
-                  {{ t('mcp.server.installUnrealEditor') }}
-                </button>
-                <button
-                  class="link"
-                  :disabled="installing !== ''"
-                  @click="installClient('unreal-canvas')"
-                >
-                  {{ t('mcp.server.installUnrealCanvas') }}
-                </button>
-                <button class="link" @click="copy('token')">
-                  {{ copied === 'token' ? t('mcp.server.copied') : t('mcp.server.copyToken') }}
-                </button>
-                <button class="link danger" :disabled="hostBusy" @click="rotateToken">
-                  {{ t('mcp.server.rotate') }}
-                </button>
-              </div>
-              <p class="section-note">{{ t('mcp.server.autoStartHint') }}</p>
-            </div>
-          </li>
-
-          <!--
-          第三层：端口和权限档。
-
-          ## 权限档回到折叠区里，但标题要点名
-
-          上一版把它提到了主开关同层，理由是「不能把风险藏进『高级』」。
-          **那个理由只对了一半**：真正的毛病是「高级」这两个字不预告里面有什么，
-          而不是它折起来了 —— 位置不是问题，标签才是。提上来之后第一屏多了一整块
-          两行的设置项，而 99% 的访问根本不需要动它，这就又违背了整页的渐进披露。
-
-          所以折回去，但标题直接写「端口和权限」，并且**把当前档位写在标题上**：
-          不展开也看得见现在是只读还是可写。风险照样在明面上，第一屏少一块。
-        -->
-          <li class="category">
-            <div class="category-head">
-              <button class="category-open" @click="showAdvanced = !showAdvanced">
-                <PhCaretRight class="caret" :class="{ open: showAdvanced }" />
-                <span class="category-name">{{ t('mcp.server.advanced') }}</span>
-                <span class="scope-tag" :class="{ writable: includeMutating }">
-                  {{
-                    includeMutating
-                      ? t('mcp.server.scopeTagWritable')
-                      : t('mcp.server.scopeTagReadOnly')
-                  }}
-                </span>
-              </button>
-              <!-- 当前端口也挂在标题行上，和「可写」一个套路：不展开也看得见 -->
-              <code class="category-count">:{{ port }}</code>
-            </div>
-
-            <div v-if="showAdvanced" class="category-body">
-              <div class="setting-item">
-                <div class="setting-info">
-                  <div class="setting-label">{{ t('mcp.server.includeMutating') }}</div>
-                  <div class="setting-desc">
-                    {{
-                      includeMutating
-                        ? t('mcp.server.scopeWritable')
-                        : t('mcp.server.scopeReadOnly')
-                    }}
-                  </div>
-                </div>
-                <AppSwitch
-                  v-model:checked="includeMutating"
-                  :disabled="hostBusy"
-                  @change="persistConfig"
-                />
-              </div>
-
-              <!--
-            长警告只在**风险真的变了**的时候出现。常驻的警告等于没有警告 ——
-            用户第三次进这个页面就不看了。
-
-            分现在时/将来时两句：服务停着的时候说「写操作会直接执行」，
-            讲的是一件此刻并没有在发生的事，而屏幕上主开关明明是关的。
-          -->
-              <p v-if="includeMutating" class="warning">
-                {{ host.running ? t('mcp.server.securityNote') : t('mcp.server.securityNoteIdle') }}
-              </p>
-
-              <div class="setting-item">
-                <div class="setting-info">
-                  <div class="setting-label">{{ t('mcp.server.port') }}</div>
-                  <!--
-                描述里不再写「更改前请先停止服务」：控件在运行时本来就 disabled，
-                点不动的原因没必要每次都读一遍。真去点的时候用 title 说。
-              -->
-                  <div class="setting-desc">{{ t('mcp.server.portDesc') }}</div>
-                </div>
-                <input
-                  v-model.number="port"
-                  class="threshold-input"
-                  type="number"
-                  :disabled="host.running || hostBusy"
-                  :title="host.running ? t('mcp.server.stopToChange') : ''"
-                  min="1024"
-                  @blur="persistConfig"
-                  @keyup.enter="persistConfig"
-                />
-              </div>
-              <p v-if="portError" class="error">{{ portError }}</p>
-              <!-- 失焦即落盘是看不见的动作，成败都要有回执 -->
-              <p v-else-if="configError" class="error">{{ configError }}</p>
-              <p v-else-if="configSaved" class="section-note">
-                {{ t('mcp.server.configSaved') }}
-              </p>
-            </div>
-          </li>
-        </ul>
-      </div>
-    </section>
+    <CapabilityIdle kind="mcp" @changed="refreshIdleStatuses" />
   </div>
 </template>
 
@@ -2233,29 +2175,6 @@ onMounted(load)
   font-size: 12px;
   color: var(--color-text-muted);
   overflow-wrap: anywhere;
-}
-
-/*
- * 运行中那一行。
- *
- * 原来是三行（地址、工具数、口径说明），而且一行里混了三种字号两种字体。
- * 现在只剩一句话加一个点，字号统一到 12px —— 它是状态，不是标题。
- */
-.running-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-/* 运行中的绿点。一眼看到状态，不用读文字 */
-.dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-success-solid);
-  box-shadow: 0 0 6px var(--color-success-border);
 }
 
 /* ── 折叠列表（与「工具」页同一套）───────────────────────── */
@@ -2324,6 +2243,44 @@ onMounted(load)
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
+}
+
+/* 内置那几条是中文名，不用等宽 */
+.category.builtin .category-name {
+  font-family: inherit;
+}
+
+/* 外部客户端的名字：产品名，不用等宽 */
+.client-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+/* 外部客户端那几行一样高，不管右边是按钮、开关还是空 */
+.host .category-head {
+  min-height: 48px;
+  box-sizing: border-box;
+}
+
+/* 没有折叠箭头的行，名字和有箭头的行对齐 */
+.client > .category-head > .client-name {
+  padding-left: calc(16px + var(--space-2));
+}
+
+.client-note {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-3) var(--space-8);
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+/* 端口贴到开关左边 */
+.service .category-count {
+  margin-left: auto;
 }
 
 /* 头部右侧的动作。和「工具」页那个开关同一个位置 */

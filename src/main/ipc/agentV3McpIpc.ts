@@ -333,6 +333,34 @@ export function registerAgentV3McpIPC(): void {
     }
   })
 
+  /** 设置页「外部客户端」各行的「已配置」：从磁盘读，只认指向当前盒子的配置 */
+  ipcMain.handle('agent-v3:mcp-server:client-status', async () => {
+    const { app } = await import('electron')
+    const { join } = await import('node:path')
+    const { detectClients } = await import('../agent-v3/capabilities/mcp/clientStatus')
+    const { clientConfigPath } = await import('../agent-v3/capabilities/mcp/clientInstall')
+    const { usesRelocatedMcpSettings } = await import('../agent-v3/capabilities/mcp/epicToolsets')
+    const { canvasExtensionDir } = await import('../unrealCanvas/install')
+    const { projectManager } = await import('../services/project/projectManager')
+    const { cliStatus } = await import('../services/cli')
+    return detectClients({
+      settings: await readHostSettings(),
+      codexConfig: clientConfigPath('codex'),
+      codexMarketRoot: join(app.getPath('userData'), 'codex-marketplace'),
+      claudeConfig: clientConfigPath('claude-code'),
+      canvasManifest: join(
+        canvasExtensionDir(app.getPath('appData'), process.env),
+        'extension.json'
+      ),
+      editorProjects: projectManager
+        .getInteractiveProjects()
+        .filter((project) => usesRelocatedMcpSettings(project.engineVersion))
+        .map((project) => project.projectPath)
+        .filter(Boolean),
+      cli: (await cliStatus()).path
+    })
+  })
+
   /**
    * 把对外 MCP 写进 Claude Code / Codex 的用户级配置。服务没开就顺手开起来 ——
    * 写好了配置、服务却没跑，用户在客户端里看到的只是一条「连接失败」。

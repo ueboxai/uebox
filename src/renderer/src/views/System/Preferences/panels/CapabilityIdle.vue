@@ -38,82 +38,120 @@ onUnmounted(() => window.removeEventListener('focus', reload))
 
 <template>
   <section v-if="kind === 'mcp' || view?.rows.length || error" class="idle">
-    <h4>{{ t('capabilityIdle.title') }}</h4>
-    <label v-if="kind === 'mcp'" class="line">
-      {{ t('capabilityIdle.auto') }}
+    <h4 class="title">{{ t('capabilityIdle.title') }}</h4>
+    <div v-if="kind === 'mcp'" class="item">
+      <span class="label">{{ t('capabilityIdle.auto') }}</span>
       <AppSwitch
         :checked="view?.auto"
         :disabled="busy || !view"
         :aria-label="t('capabilityIdle.auto')"
         @update:checked="(enabled) => refresh({ action: 'auto', enabled })"
       />
-    </label>
-    <div v-for="row in view?.rows" :key="row.id" class="line">
-      <span>
-        <strong>{{ row.id }}</strong> ·
-        {{
-          t(
-            row.disabled === 'auto'
-              ? 'capabilityIdle.autoOff'
-              : row.disabled
-                ? 'capabilityIdle.off'
-                : row.kept
-                  ? 'capabilityIdle.kept'
-                  : 'capabilityIdle.unused'
-          )
-        }}
+    </div>
+    <div v-for="row in view?.rows" :key="row.id" class="item">
+      <span class="info">
+        <span class="label">
+          {{ row.id }} ·
+          {{
+            t(
+              row.disabled === 'auto'
+                ? 'capabilityIdle.autoOff'
+                : row.disabled
+                  ? 'capabilityIdle.off'
+                  : row.kept
+                    ? 'capabilityIdle.kept'
+                    : 'capabilityIdle.unused'
+            )
+          }}
+        </span>
         <small>{{
           t(row.lastUsed ? 'capabilityIdle.last' : 'capabilityIdle.never', {
             date: new Date(row.lastUsed ?? row.since).toLocaleDateString(locale)
           })
         }}</small>
       </span>
-      <AppButton
-        v-if="row.disabled"
-        :disabled="busy"
-        @click="refresh({ action: 'restore', id: row.id })"
-      >
-        {{ t('capabilityIdle.restore') }}
-      </AppButton>
-      <template v-else>
+      <span class="actions">
         <AppButton
+          v-if="row.disabled"
           :disabled="busy"
-          @click="refresh({ action: row.kept ? 'unkeep' : 'keep', id: row.id })"
+          @click="refresh({ action: 'restore', id: row.id })"
         >
-          {{ t(row.kept ? 'capabilityIdle.unkeep' : 'capabilityIdle.keep') }}
+          {{ t('capabilityIdle.restore') }}
         </AppButton>
-        <AppButton
-          v-if="!row.kept"
-          :disabled="busy"
-          @click="refresh({ action: 'disable', id: row.id })"
-        >
-          {{ t('capabilityIdle.disable') }}
-        </AppButton>
-      </template>
+        <template v-else>
+          <AppButton
+            :disabled="busy"
+            @click="refresh({ action: row.kept ? 'unkeep' : 'keep', id: row.id })"
+          >
+            {{ t(row.kept ? 'capabilityIdle.unkeep' : 'capabilityIdle.keep') }}
+          </AppButton>
+          <AppButton
+            v-if="!row.kept"
+            :disabled="busy"
+            @click="refresh({ action: 'disable', id: row.id })"
+          >
+            {{ t('capabilityIdle.disable') }}
+          </AppButton>
+        </template>
+      </span>
     </div>
-    <div v-if="error" role="alert">
-      {{ t('capabilityIdle.failed') }} {{ error }}
+    <div v-if="error" class="item error" role="alert">
+      <span>{{ t('capabilityIdle.failed') }} {{ error }}</span>
       <AppButton :disabled="busy" @click="reload">{{ t('capabilityIdle.retry') }}</AppButton>
     </div>
   </section>
 </template>
 
 <style scoped>
-.idle,
-.line {
-  display: grid;
-  gap: var(--space-2);
+/* 和设置页其它分节同一套：带下划线的分节标题，左文字右控件的行 */
+.idle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
-.line {
+
+.title {
+  margin: 0;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border-subtle);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+  letter-spacing: 0.02em;
+}
+
+.item {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-4);
 }
-.line > span {
-  flex: 1;
+
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
+
+.label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
 small {
-  display: block;
-  color: var(--color-text-secondary);
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.actions {
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.error {
+  font-size: 12px;
+  color: var(--color-danger-text);
 }
 </style>

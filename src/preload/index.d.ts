@@ -3950,6 +3950,10 @@ declare global {
           error?: string
           status?: McpServerHostView
         }>
+        /** 各外部客户端是否已配好连这台盒子 */
+        clientStatus: () => Promise<
+          Record<'codex' | 'claude-code' | 'unreal-editor' | 'unreal-canvas', boolean>
+        >
         /** 保存端口 / 暴露范围；运行中变更会自动重启服务 */
         saveConfig: (args: {
           port?: number

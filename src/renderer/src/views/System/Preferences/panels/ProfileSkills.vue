@@ -286,7 +286,6 @@ onMounted(refresh)
 
 <template>
   <div class="settings-content">
-    <CapabilityIdle kind="skill" @changed="refresh" />
     <!-- 自动沉淀 -->
     <section class="settings-section">
       <h4 class="section-title">{{ $t('profile.skills.learningTitle') }}</h4>
@@ -383,6 +382,8 @@ onMounted(refresh)
         </li>
       </ul>
     </section>
+
+    <CapabilityIdle kind="skill" @changed="refresh" />
 
     <!-- 详情：看正文、改正文、删这一条 -->
     <!-- 不能加 hide-footer：那会把 <footer> 整个删掉，连同下面这个 footer 插槽 -->

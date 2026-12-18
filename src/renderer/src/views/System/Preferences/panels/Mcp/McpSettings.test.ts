@@ -20,6 +20,8 @@ const start = vi.fn()
 const stop = vi.fn()
 const rotateToken = vi.fn()
 const installClient = vi.fn()
+const clientStatus = vi.fn()
+let onDisk: Record<string, boolean> = {}
 const saveConfig = vi.fn()
 const writeText = vi.fn().mockResolvedValue(undefined)
 const getSettings = vi.fn()
@@ -77,6 +79,8 @@ let current: typeof HOST_VIEW
 beforeEach(() => {
   vi.clearAllMocks()
   current = { ...HOST_VIEW }
+  onDisk = {}
+  clientStatus.mockImplementation(async () => ({ ...onDisk }))
 
   status.mockImplementation(async () => ({ ...current }))
   start.mockImplementation(async () => {
@@ -154,7 +158,7 @@ beforeEach(() => {
         removeServer: removeServerIpc,
         saveServer: saveServerIpc
       },
-      mcpServer: { status, start, stop, rotateToken, saveConfig, installClient }
+      mcpServer: { status, start, stop, rotateToken, saveConfig, installClient, clientStatus }
     },
     platform: 'win32',
     dialog: { showOpenDialog }
@@ -186,8 +190,21 @@ async function openDisclosure(wrapper: Wrapper, label: string): Promise<void> {
   await flushPromises()
 }
 
+/** 外部客户端里按名字找那一行 */
+function clientRow(wrapper: Wrapper, name: string): ReturnType<Wrapper['find']> {
+  const row = wrapper
+    .findAll('.host .client')
+    .find((r) => r.find('.client-name').text().startsWith(name))
+  expect(row, `没找到「${name}」那一行`).toBeTruthy()
+  return row!
+}
+
+function clientButton(wrapper: Wrapper, name: string): ReturnType<Wrapper['find']> {
+  return clientRow(wrapper, name).find('.app-button')
+}
+
 async function openAdvanced(wrapper: Wrapper): Promise<void> {
-  await openDisclosure(wrapper, '端口和权限')
+  await openDisclosure(wrapper, '对外服务')
 }
 
 /** 权限开关。收在「端口和权限」里，是展开后 `.host` 的第二个开关 */
@@ -240,7 +257,7 @@ describe('渐进披露', () => {
     const wrapper = await mountPanel()
 
     const label = wrapper.findAll('.host .category-open').map((b) => b.text())
-    expect(label.some((l) => l.includes('权限'))).toBe(true)
+    expect(label.some((l) => l.includes('对外服务') && l.includes(':17861'))).toBe(true)
     expect(wrapper.find('.scope-tag').text()).toBe('可写')
   })
 
@@ -256,15 +273,6 @@ describe('渐进披露', () => {
     expect(wrapper.findAll('.host [role="switch"]')).toHaveLength(2)
   })
 
-  // 刚开启时用户正要去配外部客户端，这一步不该还要他自己点开
-  it('开启服务后自动摊开连接配置', async () => {
-    const wrapper = await mountPanel()
-    await flipMainToggle(wrapper)
-
-    expect(wrapper.find('.config').exists()).toBe(true)
-    expect(wrapper.find('.config').text()).toContain('mcpServers')
-  })
-
   /**
    * 用户报的第 3 条：「缺少复制配置、令牌等的按钮」。
    *
@@ -274,9 +282,9 @@ describe('渐进披露', () => {
    */
   it('服务没开也能展开连接配置，拿到 JSON 和复制按钮', async () => {
     const wrapper = await mountPanel()
-    expect(wrapper.find('.dot').exists()).toBe(false)
+    expect(wrapper.find('.service-state.ok').exists()).toBe(false)
 
-    await openDisclosure(wrapper, '连接配置')
+    await openDisclosure(wrapper, '其他客户端')
 
     expect(wrapper.find('.config').text()).toContain('mcpServers')
     const labels = wrapper.findAll('.category-body button').map((b) => b.text())
@@ -292,70 +300,90 @@ describe('渐进披露', () => {
    * 最右那个红色的「重置」还紧挨着「复制令牌」—— 而同一页里「删除」被特意推到
    * 最右、和状态胶囊隔开。破坏性动作降级成链接，并且推到最右。
    */
-  it('写入 Claude Code：调主进程写配置，成功后提示文件位置', async () => {
-    installClient.mockResolvedValue({ success: true, path: 'C:/Users/me/.claude.json' })
+  it('配置 Claude Code：调主进程写配置，成功后行上标已配置', async () => {
+    installClient.mockImplementation(async () => {
+      onDisk['claude-code'] = true
+      return { success: true, path: 'C:/Users/me/.claude.json' }
+    })
     const wrapper = await mountPanel()
-    await openDisclosure(wrapper, '连接配置')
 
-    const link = wrapper.findAll('.row-actions .link').find((b) => b.text() === '写入 Claude Code')!
-    await link.trigger('click')
+    await clientButton(wrapper, 'Claude Code').trigger('click')
     await flushPromises()
 
     expect(installClient).toHaveBeenCalledWith('claude-code')
+    expect(clientRow(wrapper, 'Claude Code').find('.status.ok').text()).toBe('已配置')
   })
 
-  it('写入 Unreal Canvas：调主进程写扩展', async () => {
+  it('打开设置页就按磁盘上的配置标出已配置的客户端', async () => {
+    onDisk = { codex: true, 'unreal-canvas': true }
+    const wrapper = await mountPanel()
+
+    expect(clientRow(wrapper, 'Codex').find('.status.ok').exists()).toBe(true)
+    expect(clientRow(wrapper, 'Unreal Canvas').find('.status.ok').exists()).toBe(true)
+    expect(clientRow(wrapper, 'Claude Code').find('.status.ok').exists()).toBe(false)
+  })
+
+  it('换令牌后重读，旧令牌的配置不再算已配置', async () => {
+    onDisk = { 'claude-code': true }
+    const wrapper = await mountPanel()
+    await openDisclosure(wrapper, '其他客户端')
+    window.confirm = vi.fn().mockReturnValue(true)
+    onDisk = {}
+
+    await wrapper.find('.row-actions .link.danger').trigger('click')
+    await flushPromises()
+
+    expect(clientRow(wrapper, 'Claude Code').find('.status.ok').exists()).toBe(false)
+  })
+
+  it('配置 Unreal Canvas：调主进程写扩展', async () => {
     installClient.mockResolvedValue({ success: true, path: 'C:/AppData/uebox.unreal-box' })
     const wrapper = await mountPanel()
-    await openDisclosure(wrapper, '连接配置')
 
-    const link = wrapper
-      .findAll('.row-actions .link')
-      .find((b) => b.text() === '写入 Unreal Canvas')!
-    await link.trigger('click')
+    await clientButton(wrapper, 'Unreal Canvas').trigger('click')
     await flushPromises()
 
     expect(installClient).toHaveBeenCalledWith('unreal-canvas')
   })
 
-  it('直接配置 Codex，不用先找连接配置或复制令牌', async () => {
-    installClient.mockResolvedValue({ success: true, path: 'local', status: RUNNING })
+  it('Codex 是外部客户端第一行，主按钮一键配置', async () => {
+    installClient.mockImplementation(async () => {
+      onDisk.codex = true
+      return { success: true, path: 'local', status: RUNNING }
+    })
     const wrapper = await mountPanel()
-    const button = wrapper.findAll('.host .app-button').find((b) => b.text() === '一键配置 Codex')
-    expect(wrapper.text()).toContain('.uproject')
-    await button!.trigger('click')
+    expect(wrapper.find('.host .client .client-name').text()).toBe('Codex')
+    const button = clientButton(wrapper, 'Codex')
+    expect(button.classes()).toContain('app-button--primary')
+    await button.trigger('click')
     await flushPromises()
     expect(installClient).toHaveBeenCalledWith('codex')
-    expect(wrapper.text()).toContain('插件已启用')
+    expect(clientRow(wrapper, 'Codex').text()).toContain('已配置')
+    expect(wrapper.find('.client-note').text()).toContain('重启 Codex')
     expect(wrapper.text()).not.toContain(TOKEN)
   })
 
   it('配置 Codex 失败时保留重试入口，不提示成功', async () => {
     installClient.mockResolvedValue({ success: false, error: 'Unavailable' })
     const wrapper = await mountPanel()
-    const button = wrapper.findAll('.host .app-button').find((b) => b.text() === '一键配置 Codex')
-    await button!.trigger('click')
+    const button = clientButton(wrapper, 'Codex')
+    await button.trigger('click')
     await flushPromises()
-    expect(wrapper.text()).not.toContain('插件已启用')
-    expect(button!.attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('.client-note').exists()).toBe(false)
+    expect(clientRow(wrapper, 'Codex').find('.status.ok').exists()).toBe(false)
+    expect(button.attributes('disabled')).toBeUndefined()
   })
 
   it('连接配置内只有复制是按钮，破坏性的重置降级成最右边的链接', async () => {
     const wrapper = await mountPanel()
-    await openDisclosure(wrapper, '连接配置')
+    await openDisclosure(wrapper, '其他客户端')
 
     const actions = wrapper.find('.row-actions')
     expect(actions.findAll('.app-button')).toHaveLength(1)
     expect(actions.find('.app-button').text()).toBe('复制配置')
 
     const links = actions.findAll('.link').map((b) => b.text())
-    expect(links).toEqual([
-      '写入 Claude Code',
-      '写入虚幻编辑器',
-      '写入 Unreal Canvas',
-      '只复制令牌',
-      '重置令牌'
-    ])
+    expect(links).toEqual(['只复制令牌', '重置令牌'])
     expect(actions.find('.link.danger').text()).toBe('重置令牌')
   })
 
@@ -368,6 +396,7 @@ describe('渐进披露', () => {
   it('令牌只显示头尾，完整值不出现在界面上', async () => {
     const wrapper = await mountPanel()
     await flipMainToggle(wrapper)
+    await openDisclosure(wrapper, '其他客户端')
 
     const config = wrapper.find('.config').text()
     expect(config).toContain('643fc00c')
@@ -379,7 +408,7 @@ describe('渐进披露', () => {
     const wrapper = await mountPanel()
     await flipMainToggle(wrapper)
 
-    expect(wrapper.find('.dot').exists()).toBe(true)
+    expect(wrapper.find('.service-state.ok').exists()).toBe(true)
     expect(wrapper.text()).toContain('69')
   })
 
@@ -393,7 +422,7 @@ describe('渐进披露', () => {
     const wrapper = await mountPanel()
     const titles = wrapper.findAll('.section-title').map((n) => n.text())
 
-    expect(titles).toEqual(['内置', '手动配置', '共享虚幻引擎能力'])
+    expect(titles).toEqual(['外部客户端', '内置服务', '手动配置'])
     for (const title of titles) expect(title).not.toContain('接入外部 MCP 服务')
   })
 
@@ -449,13 +478,13 @@ describe('对外暴露的功能本身', () => {
   it('再点一次开关停止服务，开关回到关', async () => {
     const wrapper = await mountPanel()
     await flipMainToggle(wrapper)
-    expect(wrapper.find('.dot').exists()).toBe(true)
+    expect(wrapper.find('.service-state.ok').exists()).toBe(true)
 
     await wrapper.find('.host [role="switch"]').trigger('click')
     await flushPromises()
 
     expect(stop).toHaveBeenCalled()
-    expect(wrapper.find('.dot').exists()).toBe(false)
+    expect(wrapper.find('.service-state.ok').exists()).toBe(false)
     expect(wrapper.find('.host [role="switch"]').attributes('aria-checked')).toBe('false')
   })
 
@@ -499,7 +528,7 @@ describe('对外暴露的功能本身', () => {
     expect(saveConfig).toHaveBeenCalledWith({ port: 17861, includeMutating: false })
     expect(start).not.toHaveBeenCalled()
     expect(stop).not.toHaveBeenCalled()
-    expect(wrapper.find('.running-row').exists()).toBe(true)
+    expect(wrapper.find('.service-state.ok').exists()).toBe(true)
     expect(wrapper.find('.scope-tag').text()).toBe('只读')
   })
 
@@ -519,7 +548,7 @@ describe('对外暴露的功能本身', () => {
 
     await flipScopeToggle(wrapper)
 
-    expect(wrapper.find('.running-row').exists()).toBe(false)
+    expect(wrapper.find('.service-state.ok').exists()).toBe(false)
     expect(wrapper.find('.category-body .error').text()).toContain('重启失败')
     expect(wrapper.text()).not.toContain('已保存')
   })
@@ -537,7 +566,7 @@ describe('对外暴露的功能本身', () => {
     const wrapper = await mountPanel()
 
     expect(wrapper.find('.host [role="switch"]').exists()).toBe(true)
-    await openDisclosure(wrapper, '连接配置')
+    await openDisclosure(wrapper, '其他客户端')
     expect(wrapper.find('.config').exists()).toBe(true)
     await openAdvanced(wrapper)
     expect((wrapper.find('input[type="number"]').element as HTMLInputElement).value).toBe('17861')
@@ -579,6 +608,7 @@ describe('对外暴露的功能本身', () => {
   it('重置令牌要先确认，取消就什么都不做', async () => {
     const wrapper = await mountPanel()
     await flipMainToggle(wrapper)
+    await openDisclosure(wrapper, '其他客户端')
     window.confirm = vi.fn().mockReturnValue(false)
 
     await wrapper.find('.row-actions .link.danger').trigger('click')
@@ -589,6 +619,7 @@ describe('对外暴露的功能本身', () => {
   it('确认之后换新令牌，配置片段跟着更新', async () => {
     const wrapper = await mountPanel()
     await flipMainToggle(wrapper)
+    await openDisclosure(wrapper, '其他客户端')
     window.confirm = vi.fn().mockReturnValue(true)
 
     await wrapper.find('.row-actions .link.danger').trigger('click')
@@ -601,6 +632,7 @@ describe('对外暴露的功能本身', () => {
   it('「复制配置」复制的是整段 JSON，不是只有令牌', async () => {
     const wrapper = await mountPanel()
     await flipMainToggle(wrapper)
+    await openDisclosure(wrapper, '其他客户端')
     await wrapper.find('.category-body button.app-button--primary').trigger('click')
     await flushPromises()
 
@@ -855,7 +887,7 @@ describe('已配好的服务默认只占一行', () => {
 describe('令牌不摊在屏幕上', () => {
   it('预览里的令牌也打码，不是只有底下那行', async () => {
     const wrapper = await mountPanel()
-    await openDisclosure(wrapper, '连接配置')
+    await openDisclosure(wrapper, '其他客户端')
 
     const preview = wrapper.find('.config').text()
     expect(preview).toContain('mcpServers')
@@ -865,7 +897,7 @@ describe('令牌不摊在屏幕上', () => {
 
   it('点「显示」才给完整值，这是一个明确的动作', async () => {
     const wrapper = await mountPanel()
-    await openDisclosure(wrapper, '连接配置')
+    await openDisclosure(wrapper, '其他客户端')
 
     await wrapper.find('.config-wrap .reveal').trigger('click')
     await flushPromises()
@@ -876,7 +908,7 @@ describe('令牌不摊在屏幕上', () => {
   // 打码是给眼睛看的，不能影响粘贴
   it('打码状态下复制到的仍然是完整配置', async () => {
     const wrapper = await mountPanel()
-    await openDisclosure(wrapper, '连接配置')
+    await openDisclosure(wrapper, '其他客户端')
     await wrapper.find('.category-body button.app-button--primary').trigger('click')
     await flushPromises()
 
@@ -885,7 +917,7 @@ describe('令牌不摊在屏幕上', () => {
 
   it('换了新令牌就收回明文 —— 上次「显示」是针对旧令牌的决定', async () => {
     const wrapper = await mountPanel()
-    await openDisclosure(wrapper, '连接配置')
+    await openDisclosure(wrapper, '其他客户端')
     await wrapper.find('.config-wrap .reveal').trigger('click')
     await flushPromises()
 

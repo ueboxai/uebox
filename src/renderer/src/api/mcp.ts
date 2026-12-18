@@ -394,6 +394,12 @@ export const mcpServerAPI = {
   installClient(client: 'claude-code' | 'codex' | 'unreal-editor' | 'unreal-canvas') {
     return window.api.agentV3.mcpServer.installClient(client)
   },
+  /** 各外部客户端是否已配好连这台盒子；旧主进程没这个接口时当全没配 */
+  async clientStatus() {
+    const read = window.api.agentV3.mcpServer.clientStatus
+    if (!read) return null
+    return read().catch(() => null)
+  },
   /** 保存配置；运行中变更会自动重启，失败时抛出具体原因给界面 */
   async saveConfig(args: { port?: number; includeMutating?: boolean }) {
     const result = await window.api.agentV3.mcpServer.saveConfig(args)

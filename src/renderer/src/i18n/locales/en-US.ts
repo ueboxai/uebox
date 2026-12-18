@@ -226,7 +226,7 @@ export default {
       configPath: 'Config file: {path}',
       // Two groups: what the box installed vs what the user added. Mixed together,
       // a box-installed blender looked exactly like a hand-typed one.
-      builtinTitle: 'Built in',
+      builtinTitle: 'Built-in services',
       manualTitle: 'Manually configured',
       // An empty group cannot be blank — blank reads as broken, not as "nothing here".
       manualEmpty: 'No manually configured servers yet.',
@@ -341,11 +341,18 @@ First work out why the install failed from the output above. If you can run comm
       twoTier: 'Each entry provides multiple engine operations for the assistant to use as needed.'
     },
     server: {
-      title: 'Share Unreal Engine capabilities',
-      label: 'Open to external clients',
-      // One line at the top level; the permission settings show full details when writable.
-      shortNote:
-        "Give Codex or Claude Code every tool Unreal Box's assistant has. Loopback only, token required, writable by default.",
+      title: 'External clients',
+      clients: {
+        codex: 'Codex',
+        'claude-code': 'Claude Code',
+        'unreal-editor': 'Unreal Editor Agent panel',
+        'unreal-canvas': 'Unreal Canvas',
+        other: 'Other clients'
+      },
+      configure: 'Set up',
+      configured: 'Ready',
+      service: 'Server',
+      stopped: 'Off',
       securityNote:
         "External clients get the same tools as Unreal Box's assistant, including local file access and shell commands. Unreal Box shows no approval prompt; the client's own approval settings decide what gets stopped. If the token leaks, whoever has it can change your project and the files on this computer.",
       securityNoteIdle:
@@ -357,36 +364,23 @@ First work out why the install failed from the output above. If you can run comm
       stopToChange:
         'The port cannot be changed while the service is running; turn the switch above off first.',
       port: 'Port',
-      portDesc: 'The port external clients connect to.',
       portInvalid: 'Port must be between 1024 and 65535',
       configSaved: 'Saved',
       showToken: 'Show',
       hideToken: 'Hide',
-      running: 'Running · {count} tools available',
-      // The word "engine" carries the distinction, so the disclaimer moves to a title.
-      runningShort: 'Running · {count} engine tools exposed',
+      runningShort: 'Running · {count} engine tools',
       toolsNote:
         "This is the box's own engine tool count; it is unrelated to the per-service counts above.",
-      advanced: 'Port and permissions',
       scopeTagReadOnly: 'Read-only',
       scopeTagWritable: 'Writable',
-      clientConfig: 'Connection config',
       copyConfig: 'Copy config',
       copyToken: 'Copy token only',
-      installClaudeCode: 'Add to Claude Code',
-      installCodex: 'Set up Codex',
-      codexHeading: 'Use Unreal Box in Codex',
-      codexHint:
-        'Install the local plugin and start the service. Restart Codex and open your .uproject folder. The plugin can wake Unreal Box and start UE for live editor tasks.',
       codexBusy: 'Setting up…',
       installedClaudeCode: 'Added to Claude Code config ({path}). Restart Claude Code to use it.',
-      installedCodex:
-        'Plugin enabled. Restart Codex, open the project folder and ask “Which actors are in this level?”',
-      installUnrealEditor: 'Add to Unreal Editor',
+      installedCodex: 'Restart Codex and open the folder with your .uproject to use it.',
       installedUnrealEditor:
         'Added to the Unreal Assistant settings of {path}. Restart the editor to use it.',
       installedUnrealEditorPartial: '{done} project(s) updated, {failed} failed: {error}',
-      installUnrealCanvas: 'Add to Unreal Canvas',
       installedUnrealCanvas:
         'Added to Unreal Canvas. Restart Canvas, then allow Unreal Box and approve its address in Settings ▸ Extensions.',
       installFailed: 'Could not write the config: {error}',
@@ -395,11 +389,7 @@ First work out why the install failed from the output above. If you can run comm
       // "Reset" alone does not say what it resets, and it sits beside two copy actions.
       rotate: 'Reset token',
       rotateConfirm:
-        'Resetting will immediately break every external client configured for this service; each one must be re-pasted. Continue?',
-      // The URL and token are both inside this JSON, so neither needs its own line.
-      clientHint:
-        'Paste this into your external client’s MCP configuration file. The address and token are both in it.',
-      autoStartHint: 'The box remembers this and runs the service automatically next launch.'
+        'Resetting will immediately break every external client configured for this service; each one must be re-pasted. Continue?'
     },
     fields: {
       id: 'ID',

@@ -1745,6 +1745,8 @@ const api = {
       /** 写进 Claude Code / Codex 的用户级配置、各个 5.9 工程的编辑器 Agent 面板设置，或 Unreal Canvas 的插件目录；服务没开就一起开 */
       installClient: (client: 'claude-code' | 'codex' | 'unreal-editor' | 'unreal-canvas') =>
         ipcRenderer.invoke('agent-v3:mcp-server:install-client', client),
+      /** 各外部客户端是否已配好连这台盒子 */
+      clientStatus: () => ipcRenderer.invoke('agent-v3:mcp-server:client-status'),
       /** 保存端口 / 暴露范围；运行中变更会自动重启服务 */
       saveConfig: (args: { port?: number; includeMutating?: boolean }) =>
         ipcRenderer.invoke('agent-v3:mcp-server:save-config', args)

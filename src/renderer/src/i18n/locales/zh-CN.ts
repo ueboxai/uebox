@@ -226,7 +226,7 @@ export default {
       configPath: '配置文件：{path}',
       // 上半页分两组：盒子自己装好的 vs 用户自己加的。原来这两类混在一起，
       // 一条盒子装的 blender 长得和手填的一模一样，用户分不清哪条是自己的责任
-      builtinTitle: '内置',
+      builtinTitle: '内置服务',
       manualTitle: '手动配置',
       // 空组不能留一片空白 —— 那看起来像坏了，而不是「这里本来就没有」
       manualEmpty: '暂无手动配置的服务。',
@@ -346,11 +346,18 @@ export default {
       twoTier: '每个入口都包含多种引擎操作，助手会按任务需要使用。'
     },
     server: {
-      title: '共享虚幻引擎能力',
-      label: '开放给外部客户端',
-      // 第一层只给一行；可写时在权限设置中显示完整风险说明。
-      shortNote:
-        '向 Codex、Claude Code 开放虚幻盒子助手的全部工具。仅限本机连接，需令牌，默认可写。',
+      title: '外部客户端',
+      clients: {
+        codex: 'Codex',
+        'claude-code': 'Claude Code',
+        'unreal-editor': '虚幻编辑器 Agent 面板',
+        'unreal-canvas': 'Unreal Canvas',
+        other: '其他客户端'
+      },
+      configure: '一键配置',
+      configured: '已配置',
+      service: '对外服务',
+      stopped: '已关闭',
       securityNote:
         '外部客户端可使用与虚幻盒子助手相同的全部工具，包括读写本机文件和执行命令。虚幻盒子不弹出审批窗口，是否拦截由客户端自身的审批设置决定。令牌一旦泄露，持有者即可修改你的项目和本机文件。',
       // 服务停着的时候要用将来时。主开关明明是关的，却读到一句「会直接执行」，
@@ -364,36 +371,24 @@ export default {
       // 端口仍需停止服务才能修改，权限切换会自动重启。
       stopToChange: '服务运行中无法修改端口，请先关闭上面的开关。',
       port: '端口',
-      portDesc: '外部客户端连接时使用的端口。',
       configSaved: '已保存',
       showToken: '显示',
       hideToken: '隐藏',
       portInvalid: '端口需在 1024–65535 之间',
-      running: '运行中 · 已开放 {count} 个工具',
       // 「引擎」两个字自己把口径说清了，省掉常驻的那句免责声明。
       // 完整那句仍在，挂 title 上，要对账的人够得着
-      runningShort: '运行中 · 开放 {count} 个引擎工具',
+      runningShort: '运行中 · {count} 个引擎工具',
       // 同一页三个「工具数」口径不同，不说清楚用户会拿它们互相对账
       toolsNote: '此为虚幻盒子自身的引擎工具总数，与上方各第三方服务的工具数量无关。',
-      // 标题要点名说出里面有什么。风险可以折起来，但不能藏在一个叫「高级」的抽屉里
-      advanced: '端口和权限',
       scopeTagReadOnly: '只读',
       scopeTagWritable: '可写',
-      clientConfig: '连接配置',
       copyConfig: '复制配置',
       copyToken: '只复制令牌',
-      installClaudeCode: '写入 Claude Code',
-      installCodex: '一键配置 Codex',
-      codexHeading: '在 Codex 中使用虚幻盒子',
-      codexHint:
-        '安装本地插件并开启服务。重启 Codex 后打开含 .uproject 的项目目录，插件会唤醒盒子，需要操作编辑器时可自动启动 UE。',
       codexBusy: '正在配置…',
       installedClaudeCode: '已写入 Claude Code 配置（{path}），重启 Claude Code 后生效',
-      installedCodex: '插件已启用。重启 Codex，打开项目目录，试试问「当前关卡有哪些 Actor？」',
-      installUnrealEditor: '写入虚幻编辑器',
+      installedCodex: '重启 Codex，打开含 .uproject 的项目目录后即可使用。',
       installedUnrealEditor: '已写入 {path} 的 Unreal Assistant 设置，重启编辑器后生效',
       installedUnrealEditorPartial: '{done} 个项目已写入，{failed} 个失败：{error}',
-      installUnrealCanvas: '写入 Unreal Canvas',
       installedUnrealCanvas:
         '已写入 Unreal Canvas。重启 Canvas，在 Settings ▸ Extensions 里允许 Unreal Box 并批准它的地址后可用',
       installFailed: '写入失败：{error}',
@@ -402,10 +397,7 @@ export default {
       // 「重置」两个字单看不知道重置什么，而它旁边就是两个复制动作
       rotate: '重置令牌',
       rotateConfirm:
-        '重置后，所有已配置此服务的外部客户端将立即断开连接，需重新粘贴配置。是否继续？',
-      // 地址和令牌都在这段 JSON 里，说一句就不用再在别处各印一份
-      clientHint: '粘贴到外部客户端的 MCP 配置文件中，其中已包含地址和令牌。',
-      autoStartHint: '此状态将被保存，下次启动虚幻盒子时自动运行。'
+        '重置后，所有已配置此服务的外部客户端将立即断开连接，需重新粘贴配置。是否继续？'
     },
     fields: {
       id: '标识',
