@@ -197,3 +197,12 @@ describe('fab_search', () => {
     expect(r.text).toContain('cursor=abc')
   })
 })
+
+describe('fab_listing 报错', () => {
+  it('404 的原话自带句号时不重复', async () => {
+    api.fabListing.mockRejectedValue(new FabApiError(404, '未找到。'))
+    const r = await run('fab_listing', { uid: 'nope' })
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain('Fab 404：未找到。商品不存在')
+  })
+})

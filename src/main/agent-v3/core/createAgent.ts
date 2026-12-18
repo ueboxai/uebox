@@ -2149,6 +2149,10 @@ export function buildSystemPrompt(
     "- Unreal Box: asset library search and tagging, notebooks, project management, in-app navigation; the box itself — its assistant's past conversations, import tasks, skills, backups",
     // 检索是无头只读的，任何会话都有 —— 包括 Ask 模式和子 agent
     '- The web, read-only: `web_search` finds pages (add `site:` to narrow it), `web_read` returns a page as filtered Markdown. Neither opens a window nor needs approval.',
+    // Fab 工具是按需加载的，提示词里不点名，模型想到的就是上面那句 `site:` ——
+    // 真机上「帮我在 fab 找点动作动画」被答成四次 `site:fab.com` 网页搜索，
+    // 拿摘要猜动作数和价格。点名之后它直接调 Fab 自己的接口，评分、版本、免费与否都是准的
+    "- Fab (Epic's asset store, fab.com): `fab_search` searches it with ratings, free/paid and supported engine versions, `fab_listing` reads one listing, `fab_download` installs a free one into the project, and `fab_editor` uses the user's own Epic account through an open UE 5.8+ editor for their library, prices and installing what they own. Use these for anything on Fab instead of `web_search site:fab.com`.",
     // 浏览器那一行只有真的注册了才写。没注册却说「你能上网」，
     // 模型会去调一个不存在的工具，再把「打不开」答成「我没有这个能力」。
     ...(browserToolsAvailable(ctx)

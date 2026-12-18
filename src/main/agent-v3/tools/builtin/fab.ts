@@ -137,7 +137,7 @@ function fabErrorText(error: unknown, fabUrl?: string): string {
   }
   const page = fabUrl ? ` 商品页：${fabUrl}` : ''
   if (error.status === 404)
-    return `Fab 404：${error.detail}。商品不存在、未上架，或这个格式/版本没有可下载的文件。`
+    return `Fab 404：${error.detail.replace(/[。.]+$/, '')}。商品不存在、未上架，或这个格式/版本没有可下载的文件。`
   if (/Mature content/i.test(error.detail))
     return `这是 18+ 商品，匿名无法查看或下载。让用户登录 Fab 后在网页上看。${page}`
   if (/region/i.test(error.detail)) return `Fab 因地区限制拒绝：${error.detail}${page}`

@@ -609,6 +609,14 @@ describe('buildSystemPrompt', () => {
    * 技能里的「不要做 X」是默认做法，不是替用户做的否决。以前模型读到就拒，
    * 用户明说「我知道风险，做吧」也照样拒。这里守住三处放宽，以及没放宽的那几条。
    */
+  // 真机上「帮我在 fab 找点动作动画」被答成 site:fab.com 网页搜索：Fab 工具按需加载，提示词不点名就想不到
+  it('能力清单点名 Fab 工具，让模型别拿网页搜索搜 Fab', () => {
+    const prompt = buildSystemPrompt(base)
+    expect(prompt).toContain('`fab_search`')
+    expect(prompt).toContain('`fab_editor`')
+    expect(prompt).toContain('instead of `web_search site:fab.com`')
+  })
+
   it('用户明确要求时可以越过技能的默认做法；切到已装引擎不算假升级；下载不再一律交给用户', () => {
     const prompt = buildSystemPrompt(base)
     expect(prompt).toContain(
