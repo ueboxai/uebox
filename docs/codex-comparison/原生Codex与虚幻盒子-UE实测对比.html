@@ -1,0 +1,72 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>原生 Codex 与 Codex + 虚幻盒子 · UE 工程对比实测</title><style>
+:root{--ink:#122731;--muted:#465d66;--dark:#0a222b;--signal:#85f7db;--blue:#006b59;--wash:#e4f7f1;--line:#d8e1e0;--pad:36px;--font:"Microsoft YaHei","Microsoft YaHei UI",sans-serif}
+*{box-sizing:border-box;margin:0}
+body{background:white;color:var(--ink);font:24px/1.36 var(--font);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+article{width:920px}
+header{background:var(--dark);color:white;padding:25px var(--pad) 27px}
+.brand{display:flex;align-items:center;gap:12px;font-size:25px;font-weight:700}
+.brand img{height:43px;width:43px;margin-left:-3px}
+.brand small{margin-left:auto;letter-spacing:.035em;font-weight:500;font-size:20px;color:#b6d3d5}
+.brand i{font:700 19px Arial;letter-spacing:.03em;border-left:1px solid #537177;padding-left:14px;margin-left:4px;color:var(--signal)}
+h1{margin:22px 0 11px;font-weight:700;font-size:48px;letter-spacing:-1.3px;line-height:1.21;white-space:nowrap}
+h1 b{color:var(--signal);font-size:1.16em;letter-spacing:-1.5px}
+header p{color:#d6e8e7;font-size:23px;line-height:1.55}
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:3px;background:var(--dark);border-bottom:5px solid var(--dark)}
+figure{position:relative;overflow:hidden}
+figure img{display:block;width:100%;height:auto}
+figcaption{position:absolute;top:13px;left:14px;background:rgba(4,25,34,.92);border:1px solid rgba(255,255,255,.3);border-radius:5px;font:700 20px/1 var(--font);padding:10px 12px;color:white}
+figure:last-child figcaption{color:var(--signal)}
+section{padding:0 var(--pad)}
+table{width:100%;border-spacing:0;table-layout:fixed;color:var(--ink);text-align:left;font-variant-numeric:tabular-nums}
+thead{color:var(--muted);font-size:21px}
+th,td{font-weight:500;vertical-align:middle;padding:13px 10px;line-height:1.35}
+tr>:first-child{padding-left:0}
+tr>:last-child{padding-right:0}
+thead th{font-weight:700;border-bottom:2px solid #a5b6b9;padding-top:20px;padding-bottom:15px}
+tbody td,tbody th{border-bottom:1px solid var(--line)}
+tr>:nth-child(3){background:var(--wash);color:var(--blue);font-weight:700;padding-left:17px}
+.stats tr>:not(:first-child){text-align:right}
+.stats tr>:nth-child(3){padding-right:18px}
+.stats tr>:nth-child(2){padding-right:20px}
+.stats tr>:nth-child(4){padding-left:0}
+.stats tbody td{font-family:Arial,var(--font);font-size:26px;font-weight:600;white-space:nowrap}
+.stats .gain{font-weight:700;color:var(--blue)}
+.stats tr:nth-child(n+4) td:last-child{color:var(--muted);font-size:22px;font-weight:500}
+.stats tbody th{font-size:23px;font-weight:600}
+.stats tbody tr:first-child td:not(:last-child){font-size:28px;font-weight:700}
+.stats tbody tr:nth-child(n+4)>td{font-size:24px}
+.stats tbody tr:nth-child(n+4)>th{font-size:23px}
+.stats tbody tr:last-child>*{border-bottom:0}
+.stats .sub{display:block;font-size:18px;color:var(--muted);margin-top:2px;font-weight:500}
+.how{margin-top:20px;border-top:4px solid var(--dark)}
+.how tbody tr:last-child>*{border-bottom:0}
+.how td{font-size:22px;letter-spacing:-.35px;padding:13px 12px 13px 0;line-height:1.45}
+.how th{font-size:22px;padding-left:0}
+.how tr>:nth-child(3){padding-left:17px}
+.how tbody th{font-weight:700}
+.how tbody tr>:nth-child(2){padding-right:18px}
+.how thead tr>:nth-child(2){padding-left:0}
+footer{margin-top:23px;padding:20px var(--pad) 24px;background:#edf2f2;font-size:18.5px;color:#3e555e;line-height:1.58}
+footer strong{display:block;font-size:20px;font-weight:700;color:var(--ink);margin-bottom:6px}
+footer p{letter-spacing:-.15px}
+</style><body><article>
+<header><div class="brand"><img src="../../build/icon-dark.svg">虚幻盒子<i>UNREAL BOX</i><small>UE 5.7.4　/　《淘金小镇》实测</small></div>
+<h1>Codex 接入虚幻盒子，省下 <b>6 分 58 秒</b></h1>
+<p>从 163 盏灯笼中找出离水车最近的两盏，原位改成青色呼吸灯。<br>两组都复用了原网格，实测呼吸周期均为 3 秒，其余 161 盏未变。</p></header>
+<div class="shots"><figure><img src="images/native.png"><figcaption>原生 Codex</figcaption></figure><figure><img src="images/uebox.png"><figcaption>Codex + 虚幻盒子</figcaption></figure></div>
+<section><table class="stats"><colgroup><col style="width:30%"><col style="width:23%"><col style="width:28%"><col style="width:19%"></colgroup>
+<thead><tr><th>实测指标</th><th>原生 Codex</th><th>Codex + 虚幻盒子</th><th>变化</th></tr></thead>
+<tbody>
+<tr><th>总用时</th><td>15 分 07 秒</td><td>8 分 09 秒</td><td class="gain">↓ 46.1%</td></tr>
+<tr><th>主模型 Token<span class="sub">含缓存输入</span></th><td>6,444,323</td><td>2,534,642</td><td class="gain">↓ 60.7%</td></tr>
+<tr><th>非缓存输入 + 输出</th><td>100,968</td><td>83,533</td><td class="gain">↓ 17.3%</td></tr>
+<tr><th>重开 UE 验收</th><td>10 / 10</td><td>10 / 10</td><td>全部通过</td></tr>
+<tr><th>人工介入</th><td>0 次</td><td>0 次</td><td>均为零</td></tr>
+</tbody></table>
+<table class="how"><colgroup><col style="width:18%"><col style="width:35%"><col style="width:47%"></colgroup><thead><tr><th>工作流程</th><th>原生 Codex</th><th>Codex + 虚幻盒子</th></tr></thead>
+<tbody><tr><th>定位对象</th><td>用 UE 脚本筛选灯笼</td><td>按网格和三维距离查找并原位替换</td></tr>
+<tr><th>制作蓝图</th><td>现场编译临时 C++ 插件</td><td>一次调用完成创建、连线、编译和保存</td></tr>
+<tr><th>撤回改动</th><td>自行安排备份或版本控制</td><td>按任务恢复，保护用户后续修改</td></tr></tbody></table></section>
+<footer><strong>同一工程的独立副本　·　同一条需求　·　同一模型 gpt-6.3-astra（high）</strong>
+<p>两组均从 UE 关闭状态开始，缓存已预热。总用时含盒子准备 6.7 秒，不含独立验收。<br>每组实测一次。Token 统计不含自动审批模型，用量降幅不能直接换算成费用降幅。<br>任务恢复仅覆盖已记录的文件。已用独立副本验证地图恢复和后续修改保护。</p></footer>
+</article></body></html>

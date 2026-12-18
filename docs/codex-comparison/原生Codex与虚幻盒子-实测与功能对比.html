@@ -1,0 +1,54 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>原生 Codex 与虚幻盒子 · UE 实测与功能对比</title><style>
+:root{--dark:#0a222b;--ink:#102b35;--txt:#37515c;--mint:#85f7db;--deep:#006854;--bg:#e5f8f2;--stroke:#d1e0de;--edge:30px;--font:"Microsoft YaHei","Microsoft YaHei UI",sans-serif}
+*{margin:0;box-sizing:border-box}
+body{color:var(--ink);background:white;font:25px/1.36 var(--font);font-variant-numeric:tabular-nums}
+article{width:920px}
+header{padding:22px var(--edge) 24px;color:white;background:var(--dark)}
+.brand{display:flex;align-items:center;gap:12px;font-weight:bold;font-size:26px}
+.brand img{width:42px;height:42px;margin-left:-3px}
+.brand i{font:700 19px Arial;color:var(--mint);letter-spacing:.04em;margin-left:4px;padding-left:15px;border-left:1px solid #648489}
+.brand small{margin-left:auto;font-size:21px;letter-spacing:.025em;color:#c8ddde;font-weight:400}
+h1{font-size:47px;letter-spacing:-1px;line-height:1.22;white-space:nowrap;margin:19px 0 12px}
+h1 b{color:var(--mint);font-size:1.25em;letter-spacing:-1.6px}
+header p{font-size:25px;white-space:nowrap;color:#e0edee}
+.shots{display:flex;gap:3px;background:var(--dark)}
+figure{flex:1;min-width:0;position:relative}
+figure img{width:100%;display:block}
+figcaption{position:absolute;top:13px;left:13px;background:#081e27ed;color:white;font-size:21px;font-weight:700;padding:6px 12px 8px;border-radius:5px;border:1px solid #ffffff59}
+figure+figure figcaption{color:var(--mint)}
+.proof{background:var(--dark);color:white;display:flex;align-items:center;justify-content:center;gap:22px;padding:16px 0 18px;font-size:25px;font-weight:600}
+.proof b{color:var(--mint)}
+.proof i{height:22px;width:1px;background:#55747b}
+main{padding:0 var(--edge)}
+table{width:100%;table-layout:fixed;border-spacing:0;font-size:25px;text-align:left}
+th,td{padding:13px 14px 14px 0;white-space:nowrap;border-bottom:1px solid var(--stroke)}
+thead th{font-size:25px;border-bottom:2px solid #a5bfbd;padding:16px 0}
+tbody td{color:var(--txt)}
+tr>:last-child{color:var(--deep);font-weight:700;background:var(--bg);padding-left:17px;padding-right:8px}
+thead tr>:last-child{background:#c6eee3;color:#005345}
+.nums td{font:700 30px/1.22 Arial,var(--font);color:var(--ink)}
+.nums td:last-child{color:var(--deep)}
+.nums td div{display:flex;align-items:center;justify-content:space-between;padding-right:15px}
+.nums td b{font-size:29px}
+.nums tr:first-child td{font-size:32px}
+.nums tr:first-child td b{font-size:32px}
+.features{margin-top:19px;border-top:4px solid var(--dark)}
+.features td:nth-child(2){font-size:24px}
+.features tbody tr:last-child>*{border-bottom:0}
+footer{margin-top:22px;padding:19px var(--edge) 22px;background:#eef4f4;color:#3c545d;font-size:19px;line-height:1.55}
+footer strong{display:block;font-size:22px;color:var(--ink);margin-bottom:6px}
+</style><body><article>
+<header>
+<div class="brand"><img alt="" src="../../build/icon-dark.svg">虚幻盒子<i>UNREAL BOX</i><small>UE 5.7.4　/　《淘金小镇》实测</small></div>
+<h1>Codex 接上虚幻盒子，省下 <b>6 分 58 秒</b></h1>
+<p>从 163 盏灯笼里选出离水车最近的两盏，改成青色呼吸灯，3 秒一循环。</p>
+</header>
+<div class="shots"><figure><img src="images/native.png"><figcaption>原生 Codex</figcaption></figure><figure><img src="images/uebox.png"><figcaption>Codex + 虚幻盒子</figcaption></figure></div>
+<div class="proof"><span>两组均通过 <b>10 项验收</b></span><i></i><span>全程 <b>0 次</b>人工介入</span><i></i><span>其余 <b>161 盏</b>灯未变</span></div>
+<main>
+<table class="nums"><colgroup><col style="width:17.7%"><col style="width:31.5%"><col style="width:50.8%"></colgroup><thead><tr><th>本次实测</th><th>原生 Codex</th><th>Codex + 虚幻盒子</th></tr></thead><tbody><tr><th>总用时</th><td>15 分 07 秒</td><td><div>8 分 09 秒<b>↓ 46.1%</b></div></td></tr><tr><th>Token 用量</th><td>6,444,323</td><td><div>2,534,642<b>↓ 60.7%</b></div></td></tr><tr><th>扣除缓存后</th><td>100,968</td><td><div>83,533<b>↓ 17.3%</b></div></td></tr></tbody></table>
+<table class="features"><colgroup><col style="width:17.7%"><col style="width:31.5%"><col style="width:50.8%"></colgroup><thead><tr><th>日常操作</th><th>原生 Codex</th><th>Codex + 虚幻盒子</th></tr></thead><tbody><tr><th>打开工程</th><td>指定路径，启动 UE</td><td>一键启动并连接对应工程</td></tr><tr><th>指定目标</th><td>发截图、贴路径或报错</td><td>右键发送物体、节点、材质或报错</td></tr><tr><th>批量替换</th><td>写脚本算距离、记坐标</td><td>按距离找出最近两盏灯，原位替换</td></tr><tr><th>搭建蓝图</th><td>写脚本或编译临时插件</td><td>一次完成创建、连线、编译和保存</td></tr><tr><th>复用素材</th><td>提供素材位置再导入</td><td>搜工程和本地资产库，按需导入</td></tr><tr><th>测试玩法</th><td>手动试玩或编写测试</td><td>让角色走近按 E，检查门有没有开</td></tr><tr><th>检查改动</th><td>看截图、按路径找对象</td><td>看前后对比，跳到改过的物体或节点</td></tr><tr><th>撤回任务</th><td>从备份或版本记录恢复</td><td>按任务备份，重启后也能安全撤回</td></tr></tbody></table>
+</main>
+<footer><strong>同一模型 gpt-6.3-astra（high）　·　同一条需求　·　同一工程的两份副本</strong>
+<p>两组各测 1 次，计入盒子启动准备时间，不含独立验收。原生组未接入 UE 专用工具。<br>Token 只计主模型。扣除缓存后统计非缓存输入和输出，用量降幅不等于费用降幅。<br>功能按本地测试版整理。撤回只覆盖盒子已记录的文件，检测到后续修改会停止恢复。</p></footer>
+</article></body></html>

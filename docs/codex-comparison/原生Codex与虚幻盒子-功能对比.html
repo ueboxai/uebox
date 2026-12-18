@@ -1,0 +1,37 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>原生 Codex 与 Codex + 虚幻盒子 · 功能对比</title><style>
+:root{--ink:#122731;--muted:#465d66;--dark:#0a222b;--signal:#85f7db;--blue:#006b59;--wash:#e4f7f1;--line:#d8e1e0;--pad:36px;--font:"Microsoft YaHei","Microsoft YaHei UI",sans-serif}
+*{box-sizing:border-box;margin:0}
+body{background:white;color:var(--ink);font:25px/1.36 var(--font);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+article{width:1024px}
+header{background:var(--dark);color:white;padding:26px var(--pad) 30px}
+.brand{display:flex;align-items:center;gap:12px;font-size:25px;font-weight:700}
+.brand img{height:43px;width:43px;margin-left:-3px}
+.brand small{margin-left:auto;letter-spacing:.035em;font-weight:500;font-size:20px;color:#b6d3d5}
+.brand i{font:700 19px Arial;letter-spacing:.03em;border-left:1px solid #537177;padding-left:14px;margin-left:4px;color:var(--signal)}
+
+h1{font-size:51px;line-height:1.22;letter-spacing:-1.1px;margin:21px 0 15px;white-space:nowrap}
+h1 b{color:var(--signal)}
+header p{font-size:25px;color:#c5dcde;line-height:1.52}
+header strong{font-size:31px;color:white;line-height:1.55}
+main{padding:5px var(--pad) 23px}
+table{width:100%;border-spacing:0;table-layout:fixed;text-align:left;margin-top:17px;line-height:1.35;border-top:4px solid var(--dark)}
+th,td{padding:12px 15px;vertical-align:middle;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child{padding-left:0}
+td{color:var(--muted)}
+tr>:last-child{font-weight:700;color:var(--blue);background:var(--wash);padding-left:18px;padding-right:8px}
+thead th{font-weight:700;font-size:26px;padding:14px 15px;border-bottom:2px solid #a7bcbe}
+thead th:last-child{background:#c4eee3;color:#005946}
+thead th span{margin-right:10px;font:700 22px/1 Arial;color:var(--blue);letter-spacing:.02em}
+footer{color:var(--muted);background:#edf2f2;padding:23px var(--pad) 25px;font-size:20px;line-height:1.55}
+footer strong{display:block;color:var(--ink);font-size:24px;margin-bottom:7px}
+</style></head><body><article>
+<header>
+<div class="brand"><img alt="" src="../../build/icon-dark.svg">虚幻盒子<i>UNREAL BOX</i><small>虚幻引擎开发　/　功能对比</small></div>
+<h1>用 Codex 做游戏，<b>盒子能省哪些事？</b></h1>
+<p>在 UE 里右键点一扇门，选「交给 Codex」，接着说</p>
+<strong>“集齐 5 枚金币才能开门。改好后，自己玩一遍。”</strong>
+</header>
+<main><table><colgroup><col style="width:18.5%"><col style="width:33.5%"><col style="width:48%"></colgroup><thead><tr><th><span>01</span>开始开发</th><th>原生 Codex</th><th>Codex + 虚幻盒子</th></tr></thead><tbody><tr><th scope="row">打开工程</th><td>指定工程路径，启动 UE</td><td>一键打开并自动连接对应工程</td></tr><tr><th scope="row">新建游戏</th><td>选模板，分步创建工程</td><td>在空文件夹里直接创建第三人称工程</td></tr><tr><th scope="row">熟悉工程</th><td>查工程配置、文档和记录</td><td>直接查默认地图、现有素材和最近改动</td></tr><tr><th scope="row">记住约定</th><td>沿用旧对话或写进文档</td><td>记住项目约定，换个对话也能接着用</td></tr><tr><th scope="row">后台工作</th><td>查找并设置启动参数</td><td>可让 UE 在后台静音启动，不弹窗口</td></tr></tbody></table><table><colgroup><col style="width:18.5%"><col style="width:33.5%"><col style="width:48%"></colgroup><thead><tr><th><span>02</span>动手修改</th><th>原生 Codex</th><th>Codex + 虚幻盒子</th></tr></thead><tbody><tr><th scope="row">指定对象</th><td>发截图、名称或文件路径</td><td>物体、蓝图节点或材质，右键就能发</td></tr><tr><th scope="row">修编译错误</th><td>复制报错，说明出错位置</td><td>右键点报错，自动带上工程和出错信息</td></tr><tr><th scope="row">用已有素材</th><td>给出素材位置，安排导入</td><td>搜工程和本地资产库，查依赖再导入</td></tr><tr><th scope="row">批量换灯</th><td>写脚本算距离、记坐标</td><td>找离水车最近的两盏灯，原位换掉</td></tr><tr><th scope="row">搭建蓝图</th><td>编写脚本或临时插件</td><td>一次完成组件创建、连线、编译和保存</td></tr><tr><th scope="row">单独改颜色</th><td>先查哪些物体共用材质</td><td>建独立材质实例，只改这一扇门的颜色</td></tr></tbody></table><table><colgroup><col style="width:18.5%"><col style="width:33.5%"><col style="width:48%"></colgroup><thead><tr><th><span>03</span>试玩排错</th><th>原生 Codex</th><th>Codex + 虚幻盒子</th></tr></thead><tbody><tr><th scope="row">探索关卡</th><td>指定目标或编写探索脚本</td><td>从出生点找交互物，报告哪些没走到</td></tr><tr><th scope="row">测试开门</th><td>手动试玩或写自动化测试</td><td>控制角色走近、按 E，检查门转了几度</td></tr><tr><th scope="row">连测整局</th><td>按步骤试玩或编写测试</td><td>同一局里试 4 枚开不了、5 枚能通关</td></tr><tr><th scope="row">修好再试</th><td>查日志，再跑一遍看结果</td><td>找出新增报错，修复后重跑相同步骤</td></tr><tr><th scope="row">防止复发</th><td>再玩一次或配置自动测试</td><td>保存相关改动时，可自动重跑旧测试</td></tr></tbody></table><table><colgroup><col style="width:18.5%"><col style="width:33.5%"><col style="width:48%"></colgroup><thead><tr><th><span>04</span>进度保护</th><th>原生 Codex</th><th>Codex + 虚幻盒子</th></tr></thead><tbody><tr><th scope="row">中断后继续</th><td>回看对话，核对做到哪了</td><td>存下进度，重启后核对工程再接着做</td></tr><tr><th scope="row">撤回一步</th><td>查 UE 的撤销记录</td><td>确认安全后，可撤回刚才的蓝图修改</td></tr><tr><th scope="row">撤回任务</th><td>从备份或版本记录还原</td><td>按任务自动备份，重启后也能整批恢复</td></tr><tr><th scope="row">保留新改动</th><td>还原前比对自己改过的文件</td><td>检测到后续手动修改，停止整批恢复</td></tr></tbody></table><table><colgroup><col style="width:18.5%"><col style="width:33.5%"><col style="width:48%"></colgroup><thead><tr><th><span>05</span>验收交付</th><th>原生 Codex</th><th>Codex + 虚幻盒子</th></tr></thead><tbody><tr><th scope="row">找到改动</th><td>按路径回 UE 逐个查找</td><td>让它在 UE 里选中改过的物体或节点</td></tr><tr><th scope="row">核对蓝图</th><td>打开两版蓝图对比</td><td>列出节点、连线和默认值的变化</td></tr><tr><th scope="row">查看结果</th><td>整理截图、日志和改动清单</td><td>报告汇总前后截图、编译和试玩结果</td></tr><tr><th scope="row">发给朋友玩</th><td>写打包命令，启动检查</td><td>打包 Windows 版，实测能否进地图</td></tr></tbody></table></main>
+<footer><strong>快速上手　在虚幻盒子的项目卡片点「用 Codex 开发」，按提示一键配置。</strong>
+<p>这里对比常见用法。原生 Codex 未接入 UE 专用工具，也可以写脚本实现类似流程。<br>按本地测试版整理。建工程和打包需对应的 UE 模板及工具，前后截图需授权并留存。<br>任务恢复仅覆盖盒子已记录的文件。直接改源码、外部脚本写入等请另做版本管理。</p></footer>
+</article></body></html>
