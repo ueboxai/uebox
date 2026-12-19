@@ -24,7 +24,10 @@ import { createHash } from 'crypto'
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError
+} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { TSchema } from 'typebox'
 
 import type { AgentToolResult } from '@earendil-works/pi-agent-core'
@@ -247,6 +250,52 @@ export async function runMcpTool(
   return { content, details: result }
 }
 
+/**
+ * 这次失败是不是「连接没了、请求根本没被执行」。只有这种才能重新握手后再发一次。
+ *
+ * UE 官方 server 跑在编辑器进程里：编辑器一重启，旧会话就作废，之后每次调用都
+ * 带着旧的 `Mcp-Session-Id` 撞回来。SDK 不会自己重新 initialize，它只会把后台
+ * SSE 流重试两次然后报 `Failed to reconnect`，此后这台 server 就一直是坏的，
+ * 设置页却还显示「已连接」。
+ *
+ * 认的三种都发生在工具执行**之前**，重发不会把一次修改做两遍：
+ *   - HTTP 404：MCP 规范规定会话失效时回 404，server 在派发前就拒了
+ *   - ECONNREFUSED：对端没在监听，请求没送出去
+ *   - `Not connected`：SDK 的 transport 已经关了（stdio 子进程退出也是这条）
+ *
+ * 超时、连接中途被掐、server 自己报的错都不在此列 —— 那些可能已经执行过了。
+ */
+export function isSessionLost(error: unknown): boolean {
+  if (error instanceof StreamableHTTPError) return error.code === 404
+  if (!(error instanceof Error)) return false
+  if (error.message === 'Not connected') return true
+  return causeCodes(error).includes('ECONNREFUSED')
+}
+
+/**
+ * 连接在请求途中被掐断。
+ *
+ * 编辑器重启后最先撞上的往往是这个，而不是 404：上一个进程留在连接池里的
+ * keep-alive 连接已经死了，第一个请求发上去就被 reset。但 VPN 切换也会掐掉
+ * 正在跑的请求 —— 那时工具可能已经执行完，只是结果没传回来。所以这种不能
+ * 直接重发，要先问一下旧会话还在不在（见 `callTool`）。
+ */
+export function isConnectionReset(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  return causeCodes(error).some((code) => code === 'ECONNRESET' || code === 'UND_ERR_SOCKET')
+}
+
+/** fetch 把底层错误包在 `cause` 里；双栈地址时还会再包一层 AggregateError */
+function causeCodes(error: Error): string[] {
+  const cause = (error as { cause?: { code?: string; errors?: Array<{ code?: string }> } }).cause
+  return [cause?.code, ...(cause?.errors ?? []).map((inner) => inner.code)].filter(
+    (code): code is string => typeof code === 'string'
+  )
+}
+
+/** 问旧会话还在不在的超时。本机回环，几百毫秒内一定有回音 */
+const PING_TIMEOUT_MS = 5_000
+
 interface Connection {
   client: Client
   close: () => Promise<void>
@@ -258,6 +307,16 @@ export class McpClientManager {
   private readonly connections = new Map<string, Connection>()
   private readonly statuses = new Map<string, McpServerStatus>()
   private readonly tools = new Map<string, UnrealAgentTool<unknown>[]>()
+  /** 每台 server 连上时用的配置，断线后照它重新握手 */
+  private readonly configs = new Map<string, McpServerConfig>()
+  /** 正在重新握手的 server。并行的工具调用共用同一次，不各握一遍 */
+  private readonly healing = new Map<string, Promise<Client>>()
+  /**
+   * 确认会话已失效、被换下来的旧 client。并行的调用里，第一个发现失效的去重新握手、
+   * 关掉旧 client，其余还挂在旧 client 上的会收到 `Connection closed` —— 它们发去的
+   * 会话已经不存在，没有被执行，可以照样重发。
+   */
+  private readonly retired = new WeakSet<Client>()
 
   /**
    * 连接全部启用的 server。
@@ -330,39 +389,9 @@ export class McpClientManager {
   private async connect(id: string, config: McpServerConfig): Promise<void> {
     await this.disconnect(id)
 
-    const client = new Client({ name: 'unreal-box', version: '1.0.0' }, { capabilities: {} })
-
-    const transport = isHttpConfig(config)
-      ? new StreamableHTTPClientTransport(new URL(config.url), {
-          ...(config.headers ? { requestInit: { headers: config.headers } } : {})
-        })
-      : new StdioClientTransport({
-          command: config.command,
-          ...(config.args ? { args: config.args } : {}),
-          ...(config.env ? { env: config.env } : {}),
-          ...(config.cwd ? { cwd: config.cwd } : {}),
-          // 子进程的 stderr 直接吞掉会让排错无从下手；转到主进程日志
-          stderr: 'pipe'
-        })
-
-    try {
-      await withTimeout(
-        client.connect(transport),
-        CONNECT_TIMEOUT_MS,
-        `连接 MCP server "${id}" 超时（${CONNECT_TIMEOUT_MS}ms）`
-      )
-    } catch (error) {
-      /*
-       * 超时只是我们不等了，SDK 那边的握手还在跑（它自己的请求超时是 60 秒）。
-       * 这时还没登记进 `connections`，上层的 `disconnect(id)` 摸不到它 —— 不在这里关，
-       * 首次 `npx -y` 要下载半分钟的那种 server 会在 20~60 秒之间握手成功，
-       * 然后作为一个没人引用的子进程一直活到盒子退出；重试一次就再多一个
-       */
-      await client.close().catch(() => undefined)
-      throw error
-    }
-
+    const client = await this.openClient(id, config)
     this.connections.set(id, { client, close: () => client.close() })
+    this.configs.set(id, config)
 
     const listed = await withTimeout(
       client.listTools(),
@@ -394,7 +423,6 @@ export class McpClientManager {
       usable.map((tool) =>
         this.toAgentTool(
           id,
-          client,
           tool,
           readOnly?.has(tool.name) === true,
           ensureBridge,
@@ -403,21 +431,162 @@ export class McpClientManager {
       )
     )
 
+    this.markConnected(id, client, usable.length)
+    console.log(`[AgentV3][MCP] "${id}" 已连接，可用工具 ${usable.length} 个`)
+  }
+
+  private markConnected(id: string, client: Client, toolCount: number): void {
     const version = client.getServerVersion()
     this.statuses.set(id, {
       id,
       connected: true,
-      toolCount: usable.length,
+      toolCount,
       ...(version?.name ? { serverName: version.name } : {}),
       ...(version?.version ? { serverVersion: version.version } : {})
     })
+  }
 
-    console.log(`[AgentV3][MCP] "${id}" 已连接，可用工具 ${usable.length} 个`)
+  /**
+   * 调一次工具。连接没了就重新握手再发一次，见 `isSessionLost`。
+   *
+   * 每次都从 `connections` 现取 client，而不是用工具创建时的那个 ——
+   * 重新握手换掉的是 client，已经发给模型的工具定义不用跟着重建。
+   */
+  private async callTool(
+    id: string,
+    name: string,
+    args: Record<string, unknown>
+  ): Promise<McpCallResult> {
+    const call = (client: Client): Promise<McpCallResult> =>
+      withTimeout(
+        client.callTool({ name, arguments: args }),
+        CALL_TIMEOUT_MS,
+        `MCP 工具 ${name} 执行超时（${CALL_TIMEOUT_MS}ms）`
+      ) as Promise<McpCallResult>
+
+    const current = this.connections.get(id)?.client
+    if (current) {
+      try {
+        return await call(current)
+      } catch (error) {
+        if (!this.retired.has(current) && !(await this.sessionGone(current, error))) throw error
+        console.warn(`[AgentV3][MCP] "${id}" 的连接已失效，重新握手:`, (error as Error).message)
+      }
+    }
+    return call(await this.rehandshake(id, current))
+  }
+
+  /**
+   * 这次失败之后，旧会话是不是已经没了。
+   *
+   * 连接被掐的情况拿旧会话 ping 一下：还认得就说明 server 一直活着，刚才那次
+   * 调用可能已经执行了，原样报错，不重发；回 404 或连不上，才是编辑器换了进程。
+   */
+  private async sessionGone(client: Client, error: unknown): Promise<boolean> {
+    if (isSessionLost(error)) return true
+    if (!isConnectionReset(error)) return false
+    try {
+      await withTimeout(client.ping(), PING_TIMEOUT_MS, 'ping 超时')
+      return false
+    } catch (pingError) {
+      return isSessionLost(pingError)
+    }
+  }
+
+  /**
+   * 换掉失效的 client。
+   *
+   * 不重新列工具：工具定义已经发给了正在跑的会话，换一份会让模型手里的名字对不上。
+   * 失败时也不删工具 —— 编辑器一会儿就起来了，下次调用还会再试；删掉的话
+   * 这一整段对话都再也用不上它。
+   */
+  private rehandshake(id: string, stale: Client | undefined): Promise<Client> {
+    const pending = this.healing.get(id)
+    if (pending) return pending
+
+    const task = (async (): Promise<Client> => {
+      const config = this.configs.get(id)
+      if (!config) throw new Error(`MCP server "${id}" 已断开`)
+
+      const live = this.connections.get(id)?.client
+      if (live && live !== stale) return live
+      if (stale) {
+        this.retired.add(stale)
+        this.connections.delete(id)
+        await stale.close().catch(() => undefined)
+      }
+
+      let client: Client
+      try {
+        client = await this.openClient(id, config)
+      } catch (error) {
+        const reason = (error as Error).message
+        this.statuses.set(id, {
+          id,
+          connected: false,
+          toolCount: this.toolsOf(id).length,
+          error: reason
+        })
+        throw new Error(
+          `MCP server "${id}" 的连接断了，重新连接也没成功：${reason}\n` +
+            '对方可能已经关闭或正在启动（UE 官方 server 要等编辑器完全打开）。' +
+            '它起来之后再调一次即可，盒子会自动重新连接。'
+        )
+      }
+
+      // 握手期间这台 server 被删掉或换了配置：新连接作废
+      if (this.configs.get(id) !== config) {
+        await client.close().catch(() => undefined)
+        throw new Error(`MCP server "${id}" 已断开`)
+      }
+      this.connections.set(id, { client, close: () => client.close() })
+      this.markConnected(id, client, this.toolsOf(id).length)
+      console.log(`[AgentV3][MCP] "${id}" 已重新连接`)
+      return client
+    })().finally(() => this.healing.delete(id))
+
+    this.healing.set(id, task)
+    return task
+  }
+
+  /** 建 transport 并握手。失败时关掉，不留半开的连接 */
+  private async openClient(id: string, config: McpServerConfig): Promise<Client> {
+    const client = new Client({ name: 'unreal-box', version: '1.0.0' }, { capabilities: {} })
+
+    const transport = isHttpConfig(config)
+      ? new StreamableHTTPClientTransport(new URL(config.url), {
+          ...(config.headers ? { requestInit: { headers: config.headers } } : {})
+        })
+      : new StdioClientTransport({
+          command: config.command,
+          ...(config.args ? { args: config.args } : {}),
+          ...(config.env ? { env: config.env } : {}),
+          ...(config.cwd ? { cwd: config.cwd } : {}),
+          // 子进程的 stderr 直接吞掉会让排错无从下手；转到主进程日志
+          stderr: 'pipe'
+        })
+
+    try {
+      await withTimeout(
+        client.connect(transport),
+        CONNECT_TIMEOUT_MS,
+        `连接 MCP server "${id}" 超时（${CONNECT_TIMEOUT_MS}ms）`
+      )
+    } catch (error) {
+      /*
+       * 超时只是我们不等了，SDK 那边的握手还在跑（它自己的请求超时是 60 秒）。
+       * 这时还没登记进 `connections`，上层的 `disconnect(id)` 摸不到它 —— 不在这里关，
+       * 首次 `npx -y` 要下载半分钟的那种 server 会在 20~60 秒之间握手成功，
+       * 然后作为一个没人引用的子进程一直活到盒子退出；重试一次就再多一个
+       */
+      await client.close().catch(() => undefined)
+      throw error
+    }
+    return client
   }
 
   private toAgentTool(
     serverId: string,
-    client: Client,
     tool: { name: string; description?: string; inputSchema: unknown },
     /** 由配置里的 `readOnlyTools` 点名降级。见 types.ts 的说明 */
     isReadOnly = false,
@@ -450,12 +619,7 @@ export class McpClientManager {
           await this.onUse?.(serverId)
           return runMcpTool(
             tool.name,
-            () =>
-              withTimeout(
-                client.callTool({ name: tool.name, arguments: params as Record<string, unknown> }),
-                CALL_TIMEOUT_MS,
-                `MCP 工具 ${tool.name} 执行超时（${CALL_TIMEOUT_MS}ms）`
-              ) as Promise<McpCallResult>,
+            () => this.callTool(serverId, tool.name, params as Record<string, unknown>),
             ensureBridge
           )
         }),
@@ -477,7 +641,15 @@ export class McpClientManager {
     return [...this.statuses.values()]
   }
 
+  /** 这台 server 现在是不是连着 */
+  isConnected(id: string): boolean {
+    return this.connections.has(id) && this.statuses.get(id)?.connected === true
+  }
+
   async disconnect(id: string): Promise<void> {
+    // 先摘配置：正在进行的重新握手看到配置没了，会把新连接扔掉
+    this.configs.delete(id)
+    this.tools.delete(id)
     const connection = this.connections.get(id)
     if (!connection) return
     try {
@@ -487,7 +659,6 @@ export class McpClientManager {
       console.warn(`[AgentV3][MCP] 关闭 "${id}" 失败:`, (error as Error).message)
     }
     this.connections.delete(id)
-    this.tools.delete(id)
   }
 
   async disable(id: string): Promise<void> {
@@ -496,7 +667,8 @@ export class McpClientManager {
   }
 
   async disconnectAll(): Promise<void> {
-    await Promise.all([...this.connections.keys()].map((id) => this.disconnect(id)))
+    const ids = new Set([...this.connections.keys(), ...this.configs.keys()])
+    await Promise.all([...ids].map((id) => this.disconnect(id)))
     this.statuses.clear()
   }
 }

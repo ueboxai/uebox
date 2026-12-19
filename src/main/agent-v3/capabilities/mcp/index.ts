@@ -8,7 +8,7 @@
 import type { IdleRow } from '../../../../shared/capabilityIdle'
 import { editIdle, observe, recordUse } from '../idleStore'
 import { McpClientManager } from './McpClientManager'
-import { discoverEpicMcpServersFromRuntime } from './epicToolsets'
+import { discoverEpicMcpServersFromRuntime, isEpicServerId } from './epicToolsets'
 import {
   McpServerHost,
   type McpServerHostOptions,
@@ -93,7 +93,10 @@ export async function restoreIdleMcp(id: string): Promise<void> {
  * 会把同一批 server 各拉起一份子进程。
  */
 export function ensureConnected(): Promise<McpClientManager> {
-  if (manager) return Promise.resolve(manager)
+  if (manager) {
+    const active = manager
+    return attachEngineServers(active).then(() => active)
+  }
   if (connecting) return connecting
 
   connecting = (async () => {
@@ -125,6 +128,42 @@ export function ensureConnected(): Promise<McpClientManager> {
   return connecting
 }
 
+let attaching: Promise<void> | undefined
+
+/**
+ * 把还没连上的 UE 官方 server 补连上。每轮对话开始时跑一次。
+ *
+ * 官方 server 是按「此刻连着盒子的项目」发现的，而 manager 只在第一次建。
+ * 盒子先开、编辑器后开，或者重连那一刻编辑器正好掉线（切 VPN 时常见），
+ * 这台 server 就再也不会出现，只能用户手动点重新连接。已经连着的不动 ——
+ * 会话失效由 `McpClientManager` 在调用时自己重新握手。
+ */
+function attachEngineServers(active: McpClientManager): Promise<void> {
+  attaching ??= (async () => {
+    const all = await availableMcpServers()
+    const statuses = new Map(active.getStatuses().map((s) => [s.id, s]))
+    const pending = Object.entries(all).filter(
+      ([id, config]) =>
+        isEpicServerId(id) &&
+        !config.disabled &&
+        !statuses.get(id)?.disabled &&
+        !active.isConnected(id)
+    )
+    await Promise.all(
+      pending.map(([id, config]) =>
+        active.addServer(id, config).catch((error) => {
+          console.warn(`[AgentV3][MCP] UE 官方 server "${id}" 暂时连不上:`, error.message)
+        })
+      )
+    )
+  })()
+    .catch((error) => console.warn('[AgentV3][MCP] 补连 UE 官方 server 失败:', error.message))
+    .finally(() => {
+      attaching = undefined
+    })
+  return attaching
+}
+
 /** 配置改动后重连。设置界面保存时调用 */
 export async function reconnectMcp(): Promise<McpServerStatus[]> {
   await shutdownMcp()
@@ -134,6 +173,8 @@ export async function reconnectMcp(): Promise<McpServerStatus[]> {
 
 export async function shutdownMcp(): Promise<void> {
   if (connecting) await connecting.catch(() => undefined)
+  // 补连跑在旧 manager 上，不等它的话断开之后还会冒出一条没人管的连接
+  if (attaching) await attaching
   await manager?.disconnectAll()
   manager = undefined
   connecting = undefined
