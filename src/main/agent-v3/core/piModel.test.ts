@@ -148,6 +148,22 @@ describe('toPiModel', () => {
     expect(model.name).toBe('GPT-5.6')
   })
 
+  // MiniMax Token Plan 目录地址曾是 `…/anthropic/v1`，SDK 再拼 `/v1/messages` 成了 404「模型不存在」
+  it('Anthropic 协议去掉地址末尾的 /v1，别的协议原样', () => {
+    const anthropic: ProviderConfig = {
+      ...openaiProvider,
+      protocol: 'anthropic-messages',
+      baseUrl: 'https://api.minimax.cn/anthropic/v1/'
+    }
+    expect(toPiModel(anthropic, anthropic.models[0]).baseUrl).toBe(
+      'https://api.minimax.cn/anthropic'
+    )
+    expect(toPiProvider(anthropic).baseUrl).toBe('https://api.minimax.cn/anthropic')
+    expect(toPiModel(openaiProvider, openaiProvider.models[0]).baseUrl).toBe(
+      'https://api.openai.com/v1'
+    )
+  })
+
   it('supportsVision 决定 input 模态', () => {
     expect(toPiModel(openaiProvider, openaiProvider.models[0]).input).toEqual(['text', 'image'])
     expect(toPiModel(ollamaProvider, ollamaProvider.models[0]).input).toEqual(['text'])

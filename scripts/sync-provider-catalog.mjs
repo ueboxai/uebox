@@ -312,7 +312,7 @@ export const CURATED = [
     id: 'minimax-token-plan',
     sourceId: 'minimax-cn-coding-plan',
     group: 'subscription',
-    baseUrl: 'https://api.minimax.cn/anthropic/v1',
+    baseUrl: 'https://api.minimax.cn/anthropic',
     displayName: 'MiniMax Token Plan'
   },
   {
@@ -772,7 +772,7 @@ export const CURATED = [
 
   // ── 云端厂商：国际 ──
   { id: 'openai', group: 'cloud', baseUrl: 'https://api.openai.com/v1' },
-  { id: 'anthropic', group: 'cloud', baseUrl: 'https://api.anthropic.com/v1' },
+  { id: 'anthropic', group: 'cloud', baseUrl: 'https://api.anthropic.com' },
   { id: 'google', group: 'cloud', baseUrl: 'https://generativelanguage.googleapis.com/v1beta' },
   { id: 'xai', group: 'cloud', baseUrl: 'https://api.x.ai/v1' },
   { id: 'mistral', group: 'cloud', baseUrl: 'https://api.mistral.ai/v1' },
@@ -810,7 +810,7 @@ export const CURATED = [
   { id: 'moonshotai-cn', group: 'cn', baseUrl: 'https://api.moonshot.cn/v1' },
   { id: 'zhipuai', group: 'cn', baseUrl: 'https://open.bigmodel.cn/api/paas/v4' },
   { id: 'siliconflow', group: 'cn', baseUrl: 'https://api.siliconflow.cn/v1' },
-  { id: 'minimax-cn', group: 'cn', baseUrl: 'https://api.minimax.chat/v1' },
+  { id: 'minimax-cn', group: 'cn', baseUrl: 'https://api.minimaxi.com/anthropic' },
   { id: 'baidu', group: 'cn', baseUrl: 'https://qianfan.baidubce.com/v2' },
   {
     id: 'tencent',

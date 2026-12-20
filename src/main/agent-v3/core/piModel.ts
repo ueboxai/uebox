@@ -392,6 +392,16 @@ function compatFor(provider: ProviderConfig, model: ModelConfig): Model<Api>['co
 }
 
 /** ProviderConfig + ModelConfig → pi-ai Model */
+/**
+ * 交给 pi 的地址。Anthropic SDK 自己拼 `/v1/messages`，所以这一路的地址不带 `/v1`；
+ * 填成 `…/v1`（旧目录、用户照着别家习惯填的）请求会打到 `…/v1/v1/messages`，
+ * 厂商回 404，被说成「模型不存在」。在这里统一去掉，已经存下的配置不用迁移
+ */
+export function piBaseUrl(provider: Pick<ProviderConfig, 'protocol' | 'baseUrl'>): string {
+  if (provider.protocol !== 'anthropic-messages') return provider.baseUrl
+  return provider.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '')
+}
+
 export function toPiModel(provider: ProviderConfig, model: ModelConfig): Model<Api> {
   const limits = limitsFor(provider, model)
   const thinkingLevelMap = thinkingLevelMapFor(provider, model)
@@ -402,7 +412,7 @@ export function toPiModel(provider: ProviderConfig, model: ModelConfig): Model<A
     name: model.displayName || model.id,
     api: provider.protocol,
     provider: provider.id,
-    baseUrl: provider.baseUrl,
+    baseUrl: piBaseUrl(provider),
     // 为 false 时 pi 会把任何思考档位一律夹成 "off"，也就是输入框里的
     // 「思考程度」对它完全不起作用 —— 所以这一位必须如实标，见 reasoningFor。
     reasoning: reasoningFor(provider, model),
@@ -437,7 +447,7 @@ export function toPiProvider(config: ProviderConfig): Provider<Api> {
   return createProvider<Api>({
     id: config.id,
     name: config.displayName,
-    baseUrl: config.baseUrl,
+    baseUrl: piBaseUrl(config),
     ...(config.headers ? { headers: config.headers } : {}),
     models,
     auth: {
