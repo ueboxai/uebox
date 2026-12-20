@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { app, shell } from 'electron'
-import { hostUrl, mcpHostSettingsPath, type McpHostSettings } from './hostStore'
+import { mcpHostSettingsPath } from './hostStore'
 
 const execute = promisify(execFile)
 const market = 'unreal-box-local'
@@ -88,7 +88,6 @@ interface Installation {
   bridge: string
   hostConfig: string
   skillSource: string
-  settings: McpHostSettings
 }
 
 interface Entry {
@@ -103,8 +102,18 @@ interface Entry {
   }
 }
 
+/** Versions 1.0.12 to 1.1.x wrote a loopback HTTP entry named unreal-box into Codex. */
+function isLegacy(item: Entry): boolean {
+  if (item.name !== 'unreal-box' || !item.transport.url) return false
+  try {
+    return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(item.transport.url).hostname)
+  } catch {
+    return false
+  }
+}
+
 export async function installLocalPlugin(options: Installation, run: Run): Promise<void> {
-  const { root, executable, bridge, hostConfig, skillSource, settings } = options
+  const { root, executable, bridge, hostConfig, skillSource } = options
   const dir = join(root, 'plugins/uebox')
   const write = async (path: string, data: unknown): Promise<void> => {
     await fs.writeFile(path, JSON.stringify(data, null, 2) + '\n', 'utf8')
@@ -152,31 +161,25 @@ export async function installLocalPlugin(options: Installation, run: Run): Promi
   })
 
   let stage = '读取 Codex 配置'
+  let refusal = ''
   try {
     const list = async (): Promise<Entry[]> => JSON.parse(await run(['mcp', 'list', '--json']))
-    const previous = (await list()).filter((item) => ['unreal-box', 'uebox'].includes(item.name))
-    const legacy: string[] = []
-    for (const item of previous) {
-      const { transport } = item
-      if (
-        transport.type === 'stdio' &&
-        transport.args?.[1] === hostConfig &&
-        transport.args[0]?.endsWith('codexMcp.js')
-      )
-        continue
-      if (
-        item.enabled &&
-        transport.url === hostUrl(settings) &&
-        transport.http_headers?.Authorization === 'Bearer ' + settings.token
-      ) {
-        const original = JSON.parse(await run(['mcp', 'get', item.name, '--json']))
-        if (original.enabled_tools || original.disabled_tools) {
-          stage = '旧连接有自定义工具权限，请先在 Codex 中检查 ' + item.name
-          throw new Error()
-        }
-        legacy.push(item.name)
-      } else {
-        stage = '检测到同名的其他 MCP 服务，请先在 Codex 中检查 ' + item.name
+    const entries = await list()
+    // A uebox entry from any Unreal Box install is this plugin and gets replaced below.
+    const conflict = entries.find(
+      (item) =>
+        item.name === 'uebox' &&
+        !(item.transport.type === 'stdio' && item.transport.args?.[0]?.endsWith('codexMcp.js'))
+    )
+    if (conflict) {
+      refusal = 'Codex 里已有另一个名为 uebox 的 MCP 服务，请在 Codex 中删除它后重试。'
+      throw new Error()
+    }
+    const legacy = entries.filter(isLegacy).map((item) => item.name)
+    for (const name of legacy) {
+      const original = JSON.parse(await run(['mcp', 'get', name, '--json']))
+      if (original.enabled_tools || original.disabled_tools) {
+        refusal = 'Codex 里的旧连接 ' + name + ' 设置了工具权限，请在 Codex 中删除它后重试。'
         throw new Error()
       }
     }
@@ -209,12 +212,11 @@ export async function installLocalPlugin(options: Installation, run: Run): Promi
       throw new Error()
   } catch {
     // CLI stderr / mcp list may contain user credentials. Never send them to the renderer.
-    throw new Error(stage + '失败。请检查 Codex 配置和版本后重试。')
+    throw new Error(refusal || stage + '失败。请检查 Codex 配置和版本后重试。')
   }
 }
 
 export async function installCodexPlugin(
-  settings: McpHostSettings,
   reuse = false
 ): Promise<{ path: string; configured: boolean }> {
   const root = join(app.getPath('userData'), 'codex-marketplace')
@@ -246,8 +248,7 @@ export async function installCodexPlugin(
     executable: process.execPath,
     bridge,
     hostConfig: mcpHostSettingsPath(),
-    skillSource: join(app.getAppPath(), 'resources/codex', skill),
-    settings
+    skillSource: join(app.getAppPath(), 'resources/codex', skill)
   }
   if (reuse) {
     // Do not reset a user's per-tool restrictions or reinstall the plugin on every card click.
@@ -265,7 +266,7 @@ export async function installCodexPlugin(
       server.transport.command === options.executable &&
       server.transport.args?.[0] === bridge &&
       server.transport.args?.[1] === options.hostConfig &&
-      !entries.some((item) => item.name === 'unreal-box')
+      !entries.some(isLegacy)
     ) {
       const dir = join(root, 'plugins/uebox')
       const current = await fs.readFile(join(dir, skill)).catch(() => null)

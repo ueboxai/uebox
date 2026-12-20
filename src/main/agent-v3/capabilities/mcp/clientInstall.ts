@@ -57,11 +57,11 @@ async function writeAtomic(path: string, content: string): Promise<void> {
 }
 
 export async function installMcpClient(client: McpClientId): Promise<{ path: string }> {
-  const settings = await readHostSettings()
   if (client === 'codex') {
     const { installCodexPlugin } = await import('./codexPlugin')
-    return installCodexPlugin(settings)
+    return installCodexPlugin()
   }
+  const settings = await readHostSettings()
   const path = clientConfigPath(client)
   const raw = await readIfExists(path)
   let next: string

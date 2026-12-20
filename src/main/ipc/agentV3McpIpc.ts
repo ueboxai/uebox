@@ -312,7 +312,7 @@ export function registerAgentV3McpIPC(): void {
       if (!status.running)
         throw new Error(status.error ?? (en ? 'Check the MCP port.' : '请检查 MCP 端口。'))
       const { installCodexPlugin } = await import('../agent-v3/capabilities/mcp/codexPlugin')
-      const { configured } = await installCodexPlugin(settings, true)
+      const { configured } = await installCodexPlugin(true)
       const { project: ready } = await prepareWorkspace(file)
       const prompt = en
         ? 'Which level is open and what actors are in it?'
