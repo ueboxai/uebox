@@ -222,7 +222,20 @@ static void Materials(UToolMenu* Menu)
 		return;
 	}
 	FCapture Capture(TEXT("Material"));
-	for (const FAssetData& Asset : Context->SelectedAssets)
+#if ENGINE_MAJOR_VERSION > 5 || ENGINE_MINOR_VERSION >= 1
+	const TArray<FAssetData>& Selected = Context->SelectedAssets;
+#else
+	// 5.0 only exposes the already-loaded selected objects.
+	TArray<FAssetData> Selected;
+	for (const TWeakObjectPtr<UObject>& Object : Context->SelectedObjects)
+	{
+		if (Object.IsValid())
+		{
+			Selected.Emplace(Object.Get());
+		}
+	}
+#endif
+	for (const FAssetData& Asset : Selected)
 	{
 		const UClass* Class = Asset.GetClass();
 		if (Class && (Class->IsChildOf(UMaterialInterface::StaticClass()) || Class->IsChildOf(UMaterialFunctionInterface::StaticClass())))
