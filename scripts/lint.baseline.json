@@ -616,7 +616,7 @@
     "warnings": 1
   },
   "src/renderer/src/views/Assistant/components/ChatLog.vue": {
-    "errors": 5,
+    "errors": 4,
     "warnings": 0
   },
   "src/renderer/src/views/Assistant/components/MessageSources.vue": {
@@ -664,7 +664,7 @@
     "warnings": 0
   },
   "src/renderer/src/views/Assistant/Welcome.vue": {
-    "errors": 14,
+    "errors": 10,
     "warnings": 0
   },
   "src/renderer/src/views/BlueprintLibrary/BlueprintEditor.test.ts": {
