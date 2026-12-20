@@ -259,7 +259,7 @@
       "node-abi": "4.35.0"
     },
     "webdav": {
-      "minimatch": "11.0.19"
+      "minimatch": "11.0.13"
     }
   },
   "pnpm": {
@@ -289,7 +289,7 @@
       "vite>nanoid": "3.3.18",
       "prebuild-install>tar-fs": "2.1.4",
       "@electron/rebuild@4>node-abi": "4.35.0",
-      "webdav>minimatch": "11.0.19"
+      "webdav>minimatch": "11.0.13"
     },
     "onlyBuiltDependencies": [
       "electron",
