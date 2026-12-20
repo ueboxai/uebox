@@ -76,7 +76,10 @@ export async function localSource(vault: VaultInfo, a: AssetData): Promise<strin
   if (!rel || rel.split(sep).includes('..') || isAbsolute(rel) || !isLocal(file))
     throw new Error('File outside library.')
   const real = await fs.realpath(file)
-  if (real !== (await checked(base, rel.split(sep).join('/'))) || !(await fs.stat(file)).isFile())
+  // Compare against the canonical root: realpath expands 8.3 short names (C:\Users\RUNNER~1)
+  // and the root's own junctions; links inside the library are still rejected by checked().
+  const expected = await checked(await fs.realpath(base), rel.split(sep).join('/'))
+  if (real !== expected || !(await fs.stat(file)).isFile())
     throw new Error('Missing or redirected library file.')
   return real
 }
