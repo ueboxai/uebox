@@ -25,8 +25,15 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/MessageDialog.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "Runtime/Launch/Resources/Version.h"
 #include "ToolMenus.h"
+
+// SMessageLogListing is a private MessageLog header before 5.3, so the
+// Compiler Results context entry is only available from 5.3 on.
+#define UAL_COMPILER_RESULTS_MENU (ENGINE_MAJOR_VERSION > 5 || ENGINE_MINOR_VERSION >= 3)
+#if UAL_COMPILER_RESULTS_MENU
 #include "UserInterface/SMessageLogListing.h"
+#endif
 
 namespace UAL_CodexHandoff
 {
@@ -244,7 +251,9 @@ static const UObject* MaterialAsset(const UMaterialGraph* Graph)
 			return Asset;
 		}
 	}
-	const UObject* Source = Graph->GetMaterialOrFunction();
+	const UObject* Source = Graph->MaterialFunction
+		? static_cast<const UObject*>(Graph->MaterialFunction.Get())
+		: static_cast<const UObject*>(Graph->Material.Get());
 	return Source && !Source->HasAnyFlags(RF_Transient) && Source->GetOutermost() != GetTransientPackage() ? Source : nullptr;
 }
 
@@ -314,6 +323,7 @@ static void Nodes(UToolMenu* Menu)
 	AddEntry(Menu, Capture);
 }
 
+#if UAL_COMPILER_RESULTS_MENU
 static TSharedPtr<FJsonObject> Diagnostics(const SMessageLogListing& Listing)
 {
 	const FString Name = Listing.GetName().ToString();
@@ -446,6 +456,7 @@ public:
 };
 
 static TSharedPtr<FCompilerMenu> CompilerMenu;
+#endif
 
 void RegisterMenus()
 {
@@ -456,20 +467,24 @@ void RegisterMenus()
 		TEXT("UALCodexMaterials"), FNewToolMenuDelegate::CreateStatic(&Materials));
 	Menus->ExtendMenu(UEdGraphSchema::GetContextMenuName(UEdGraphSchema::StaticClass()))->AddDynamicSection(
 		TEXT("UALCodexNodes"), FNewToolMenuDelegate::CreateStatic(&Nodes));
+#if UAL_COMPILER_RESULTS_MENU
 	if (!CompilerMenu && FSlateApplication::IsInitialized())
 	{
 		CompilerMenu = MakeShared<FCompilerMenu>();
 		FSlateApplication::Get().RegisterInputPreProcessor(CompilerMenu);
 	}
+#endif
 }
 
 void Shutdown()
 {
+#if UAL_COMPILER_RESULTS_MENU
 	if (CompilerMenu && FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Get().UnregisterInputPreProcessor(CompilerMenu);
 	}
 	CompilerMenu.Reset();
+#endif
 	Recent.Reset();
 }
 

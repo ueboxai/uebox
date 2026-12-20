@@ -327,7 +327,11 @@ static void RestoreReinstancedDefaults(const FRecord& Record, UBlueprint* BP)
 		{
 			String->SetPropertyValue(Address, Pair.Value);
 		}
+#if ENGINE_MAJOR_VERSION > 5 || ENGINE_MINOR_VERSION >= 1
 		else if (!Property->ImportText_Direct(*Pair.Value, Address, Defaults, PPF_None))
+#else
+		else if (!Property->ImportText(*Pair.Value, Address, PPF_None, Defaults))
+#endif
 		{
 			return;
 		}
