@@ -70,6 +70,8 @@ export function unexpectedPackagedFiles(entries) {
       /^(?:package\.json|LICENSE|THIRD-PARTY-NOTICES\.md|resources|resources\/plugins)$/.test(
         name
       ) ||
+      // 一键配置 Codex 时装进 Codex 插件的 Skill（codexPlugin.ts 从 app 路径读）
+      /^resources\/codex(?:\/skills(?:\/uebox(?:\/SKILL\.md)?)?)?$/.test(name) ||
       /^resources\/icon[^/]*\.(?:png|ico)$/.test(name) ||
       /^resources\/plugins\/(?:UnrealAgentLink\d+(?:-Mac)?\.zip|ualink-config\.json)$/.test(name)
     )

@@ -96,6 +96,7 @@ describe('installer file selection', () => {
     'resources/icon.ico',
     'resources/plugins/UnrealAgentLink55.zip',
     'resources/plugins/ualink-config.json',
+    'resources/codex/skills/uebox/SKILL.md',
     'LICENSE',
     'THIRD-PARTY-NOTICES.md',
     'licenses/EPL-2.0.txt'
