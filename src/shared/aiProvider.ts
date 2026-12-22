@@ -223,11 +223,10 @@ export type Model3dApi =
    */
   | 'tripo'
   /**
-   * Meshy：与 Tripo 同构的两段式，但**端点按任务类型分叉**
-   * （`/openapi/v1/text-to-3d` 与 `/openapi/v1/image-to-3d`），
-   * 文件在轮询响应的 `model_urls` 里。
+   * Meshy：单图和多图分别提交，统一从 `/openapi/v2/tasks/{id}`
+   * 查询任务，文件在 `output.model_urls` 里。
    *
-   * @see https://docs.meshy.ai/en/api/image-to-3d
+   * @see https://docs.meshy.ai/en/api/v2/image-to-3d
    */
   | 'meshy'
   /** Box Plan 的异步任务接口，与视频、音乐共用（见 VideoApi 同名值） */

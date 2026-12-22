@@ -1842,16 +1842,16 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "displayName": "Meshy 最新版（随官方更新）"
       },
       {
-        "id": "meshy-7",
-        "displayName": "Meshy 7"
+        "id": "meshy-7.5",
+        "displayName": "Meshy 7.5"
       },
       {
-        "id": "meshy-6",
-        "displayName": "Meshy 6"
+        "id": "meshy-7.1",
+        "displayName": "Meshy 7.1"
       },
       {
-        "id": "meshy-5",
-        "displayName": "Meshy 5"
+        "id": "meshy-6-lite",
+        "displayName": "Meshy 6 Lite"
       }
     ]
   },
