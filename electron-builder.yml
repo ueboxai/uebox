@@ -34,6 +34,13 @@ asarUnpack:
   # 平台二进制是 optionalDependencies，按当前平台只装一个（@firecrawl/anydoc-<平台>）
   - node_modules/@firecrawl/**
 extraResources:
+  # 固定版本的独立进程。只打入目标架构，绝不在用户首次建模时联网。
+  - from: resources/sculta
+    to: sculta
+    filter:
+      - 'manifest.json'
+      - 'import_mesh.py'
+      - '${os}-${arch}/sculta-mcp*'
   - from: src/renderer/public/task-video-runtime
     to: task-video-runtime
   - from: build/icon.ico
@@ -92,6 +99,9 @@ extraResources:
 
 win:
   executableName: unreal-agent
+  # 保持上游独立程序的字节不变，启动时按固定 SHA-256 校验。
+  signExts:
+    - '!sculta-mcp.exe'
   # 跟 exe 放在同一层（不是 resources/ 里）—— `uebox.cmd` 靠 %~dp0 找同目录的
   # unreal-agent.exe 当 Node 用。放在 win 下而不是顶层：这是个 .cmd，
   # 发到 macOS/Linux 包里只是垃圾文件。

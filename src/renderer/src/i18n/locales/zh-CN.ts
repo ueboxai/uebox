@@ -2475,6 +2475,8 @@ export default {
 
         // Actor
         ue_spawn_actor: '创建 Actor',
+        sculta_model: '保存 Sculta 模型',
+        ue_import_sculta: '导入或更新 Sculta 模型',
         ue_destroy_actor: '删除 Actor',
         ue_set_property: '修改属性',
         ue_set_transform: '调整位置/旋转/缩放',
@@ -2549,6 +2551,7 @@ export default {
         ue_playtest: '运行试玩',
         ue_restart_editor: '重启编辑器',
         ue_focus_viewport: '视口对准目标',
+        ue_locate: '在 UE 中定位对象',
         ue_undo: '撤销上一步',
 
         // 系统。这三个能干任何事，写死一个具体动作反而是撒谎
@@ -3144,6 +3147,8 @@ export default {
         generate_image: '生成图片',
         search_assets: '搜索资产',
         generate_3d_model: '生成 3D 模型',
+        sculta_model: 'Sculta 建模与预览',
+        ue_import_sculta: '导入或更新 Sculta 模型',
         generate_video: '生成视频',
         prepare_task_video: '整理视频素材',
         read_task_video_context: '读取任务过程',
@@ -9062,6 +9067,7 @@ export default {
     'ai-3d-asset-production': 'AI 制作 3D 资产',
     'asset-library': '资产库整理',
     'blender-ue-pipeline': 'Blender 互通',
+    'sculta-modeling': 'Sculta 建模',
     'deep-research': '深度调研',
     'game-jam': 'Game Jam',
     'image-generation': '图片生成',
@@ -9094,6 +9100,7 @@ export default {
     'ai-3d-asset-production': '用 AI 生图、DCC 与引擎能力制作新的 3D 资产',
     'asset-library': '搜索和整理虚幻盒子资产库中的资产、备注与标签',
     'blender-ue-pipeline': '连接 Blender，精修 UE 静态网格体或建筑模型后导回引擎',
+    'sculta-modeling': '在本地创建和预览参数化模型，导入 UE 或更新已有模型',
     'deep-research': '检索公开网页与知识库，撰写带引用的调研报告',
     'game-jam': '陪同完成限时 Game Jam，从立项到提交作品',
     'image-generation': '按要求生成或修改图片',

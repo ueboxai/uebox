@@ -159,6 +159,13 @@ export async function runToolsInvoke(options: InvokeOptions): Promise<Envelope> 
       }
     }
 
+    // Sculta can preview offline. When the caller selects a project (or a batch imports
+    // into one), keep its editable source with that project instead of Documents.
+    if (options.project || plan.some((step) => step.name === 'ue_import_sculta')) {
+      for (const step of plan) {
+        if (step.name === 'sculta_model') step.projectScoped = true
+      }
+    }
     const target = plan.findIndex((step) => step.projectScoped)
     let project: ResolvedProject | undefined
     if (target !== -1) {

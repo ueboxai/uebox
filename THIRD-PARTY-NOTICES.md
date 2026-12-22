@@ -81,6 +81,16 @@ commit `253215ed09f46baa91eb81ac35eeee7c9fe0ade9`），安装后位于
 [`licenses/Cua-Driver-MIT.txt`](licenses/Cua-Driver-MIT.txt)（Copyright (c) 2025 Cua AI, Inc.）。
 本体的 Apache-2.0 不替代它。
 
+## Sculta — GPL-3.0-or-later
+
+Sculta © Sculta contributors. Unreal Box distributes the unmodified standalone
+`sculta-mcp` v0.4.7 executable and communicates over standard I/O and GLB files.
+The [license](licenses/GPL-3.0.txt) and [corresponding source, including build scripts](https://github.com/wrong-nebula/sculta/archive/refs/tags/v0.4.7.tar.gz)
+are available without charge. [Upstream release](https://github.com/wrong-nebula/sculta/releases/tag/v0.4.7).
+
+盒子随包提供独立的 Sculta 建模程序，按 GPL-3.0-or-later 授权。以上链接可免费下载该版本的完整对应源码。
+构建时由 `scripts/fetch-sculta.mjs` 核对归档及程序的 SHA-256。盒子本体的 Apache-2.0 不替代它。
+
 ## Blender Lab MCP — GPL-3.0-or-later / CC-BY-SA-4.0
 
 「一键接入 Blender」用的官方 MCP 服务与 Blender 插件来自 Blender Foundation 的

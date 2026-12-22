@@ -24,6 +24,7 @@
  */
 
 import { aigcTools } from './aigc'
+import { scultaTools } from './builtin/sculta'
 import { taskVideoTools } from './builtin/taskVideo'
 import { engineTools } from './builtin/engines'
 import { projectPackageTools } from './builtin/projectPackage'
@@ -1319,7 +1320,7 @@ export function listToolRisks(): Record<string, ToolRisk> {
   const updatePlugin = createProjectUpdatePluginTool()
   table[updatePlugin.name] = updatePlugin.unrealBox.risk
 
-  for (const tool of aigcTools()) {
+  for (const tool of [...aigcTools(), ...scultaTools]) {
     table[tool.name] = tool.unrealBox.risk
   }
 
@@ -1522,6 +1523,7 @@ export function buildAllTools(deps: BuildToolsDeps = {}): UnrealAgentTool<never>
     // 生图。同样不依赖引擎连接（没连引擎也能出概念图），但它最主要的用法
     // 是拿视口截图当参考图出渲染成品图 —— 见 tools/aigc/generateImage.ts
     ...aigcTools(),
+    ...scultaTools,
     ...(taskVideoTools() as unknown as UnrealAgentTool<never>[]),
     // 无头检索：只读、不开窗口、不弹审批。和 browser_* 的分工见 builtin/web.ts
     ...createWebTools(),

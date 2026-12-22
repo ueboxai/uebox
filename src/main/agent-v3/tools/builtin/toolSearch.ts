@@ -282,12 +282,13 @@ function indexTool(tool: UnrealAgentTool<never>): Entry {
  */
 const UE_CONTENT_SUBGROUPS: Record<string, string> = {
   /*
-   * 导入单独一组，哪怕它只有一个成员 —— 单成员组按 §5.3 是最差的形状（摊薄 1.0）。
+   * 外部文件和 Sculta 模型的导入单独一组，避免同时加载内容整理工具。
    * 这里认的是另一笔账：`ue_content_import` 被 6 个技能引用（图片生成、素材库、
    * 三维资产生产…），那些技能要的只是「把文件放进工程」。跟整理并成一组的话，
    * 用户让它生成一张图，`ue_content_delete` 和 `ue_fixup_redirectors` 会跟着进来。
    */
   ue_content_import: 'ue.content.import',
+  ue_import_sculta: 'ue.content.import',
   // 搬迁那一摊：改名、移动、迁出、回滚、删除，外加两个配套的（搬完查断链、
   // 搬之前查命名）。它们在同一次任务里连着用，分开就是白多一次往返
   ue_content_move: 'ue.content.organize',

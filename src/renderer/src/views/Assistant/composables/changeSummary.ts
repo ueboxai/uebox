@@ -409,6 +409,7 @@ const KIND_RULES: ReadonlyArray<readonly [string, ChangeKind]> = [
   ['ue_set_transform', 'actor'],
   ['ue_set_property', 'actor'],
   ['ue_manage_plugin', 'plugin'],
+  ['ue_import_sculta', 'asset'],
   ['ue_content_', 'asset'],
   ['annotate_asset', 'asset'],
   ['delete_assets', 'asset'],
@@ -787,6 +788,15 @@ function pushCallEntries(
   // 看不见参数里的方向 —— 不在这里挡一下，一次查询也会以「启用/停用插件」
   // 的面目进台账，用户还以为插件被动过了
   if (toolName === 'ue_manage_plugin' && detail !== 'Enable' && detail !== 'Disable') return
+  // Stored or relayed calls can have only the tool-level risk, without riskFor.
+  if (toolName === 'sculta_model' && (args as { action?: string } | undefined)?.action !== 'build')
+    return
+  if (
+    toolName === 'ue_import_sculta' &&
+    !paired?.isError &&
+    (paired?.result as { status?: string } | undefined)?.status === 'unchanged'
+  )
+    return
   // 同理：dry_run=true 的预演（清理重定向器、删资产、搬迁……）什么都没改
   if ((args as { dry_run?: unknown } | undefined)?.dry_run === true) return
 

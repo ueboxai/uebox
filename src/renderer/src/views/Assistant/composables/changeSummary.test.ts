@@ -54,6 +54,27 @@ function resultWith(toolName: string, payload: unknown, isError = false): AgentP
 }
 
 describe('changeSummary', () => {
+  it('counts Sculta builds and real imports, excluding list, read and idempotent imports', () => {
+    const name = 'SM_Panel'
+    const changes = summarizeChanges(
+      [
+        call('sculta_model', { action: 'list' }),
+        result('sculta_model'),
+        call('sculta_model', { action: 'read', name }),
+        result('sculta_model'),
+        call('sculta_model', { action: 'build', name }),
+        result('sculta_model'),
+        call('ue_import_sculta', { name }),
+        resultWith('ue_import_sculta', { status: 'created' }),
+        call('ue_import_sculta', { name }),
+        resultWith('ue_import_sculta', { status: 'unchanged' })
+      ],
+      { sculta_model: 'mutating', ue_import_sculta: 'mutating' }
+    )
+    expect(changes.map((entry) => entry.toolName)).toEqual(['sculta_model', 'ue_import_sculta'])
+    expect(changeKindOf('ue_import_sculta')).toBe('asset')
+  })
+
   it('keeps only the calls that actually change something', () => {
     const items = [
       call('read_local_file', { path: 'D:/notes.md' }),

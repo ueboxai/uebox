@@ -473,6 +473,23 @@ describe('盒子自己的能力，外部 harness 也能调', () => {
 // ── 工程解析 ────────────────────────────────────────────────────────────────
 
 describe('tools call 的工程解析', () => {
+  it('Sculta 允许离线预览，显式指定工程时传递工程路径', async () => {
+    const dir = await projectDir('Demo')
+    const box = await startBox([
+      healthTool([{ id: 'c1', name: 'Demo', path: dir }]),
+      {
+        ...SELECTION_TOOL,
+        name: 'sculta_model',
+        meta: { namespace: 'box', risk: 'mutating', projectScoped: false }
+      }
+    ])
+    const args = ['tools', 'call', 'sculta_model', '--allow-write', '--json']
+    const local = await run(args, envFor(box))
+    expect(JSON.parse(local.stdout).data.structured.targetEcho).toBeNull()
+    const bound = await run([...args, '--project', dir], envFor(box))
+    expect(JSON.parse(bound.stdout).data.structured.targetEcho).toBe(dir)
+  })
+
   it('显式 --project 会随请求发到服务端', async () => {
     const dir = await projectDir('Demo')
     const box = await startBox([

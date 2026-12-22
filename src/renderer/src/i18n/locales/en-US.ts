@@ -2535,6 +2535,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         mcpEngineToolset: 'Via engine toolsets',
 
         ue_spawn_actor: 'Spawn actor',
+        sculta_model: 'Save Sculta model',
+        ue_import_sculta: 'Import or update Sculta mesh',
         ue_destroy_actor: 'Delete actor',
         ue_set_property: 'Change property',
         ue_set_transform: 'Move / rotate / scale',
@@ -2604,6 +2606,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         ue_playtest: 'Play in editor',
         ue_restart_editor: 'Restart editor',
         ue_focus_viewport: 'Focus viewport on target',
+        ue_locate: 'Locate in Unreal Editor',
         ue_undo: 'Undo last step',
 
         // These three can do anything; naming one specific action would be a lie.
@@ -3213,6 +3216,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         generate_image: 'Generate Image',
         search_assets: 'Search Assets',
         generate_3d_model: 'Generate 3D Model',
+        sculta_model: 'Model and preview with Sculta',
+        ue_import_sculta: 'Import or update Sculta mesh',
         generate_video: 'Generating video',
         prepare_task_video: 'Preparing video materials',
         read_task_video_context: 'Reading task history',
@@ -9290,6 +9295,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     'ai-3d-asset-production': 'AI 3D Assets',
     'asset-library': 'Asset Library',
     'blender-ue-pipeline': 'Blender Round-Trip',
+    'sculta-modeling': 'Sculta Modeling',
     'deep-research': 'Deep Research',
     'game-jam': 'Game Jam',
     'image-generation': 'Image Generation',
@@ -9322,6 +9328,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     'ai-3d-asset-production': 'Produce new 3D assets with AI images, DCC tools and the engine',
     'asset-library': 'Search and curate assets, notes and tags in the asset library',
     'blender-ue-pipeline': 'Refine UE static meshes or architecture in Blender and bring them back',
+    'sculta-modeling': 'Model and preview parts locally, then import or update them in UE',
     'deep-research': 'Research public web sources and the knowledge base into a cited report',
     'game-jam': 'Guide a time-boxed game jam from idea to submitted entry',
     'image-generation': 'Generate or edit images to spec',

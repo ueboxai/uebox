@@ -1,0 +1,51 @@
+// Build-time only. Use --from <archive> on offline builders.
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const root = resolve(import.meta.dirname, '../resources/sculta')
+const { version, platforms } = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'))
+const os = { win32: 'win', darwin: 'mac', linux: 'linux' }[process.platform]
+const target = `${os}-${process.arch}`
+const pin = platforms[target]
+if (!pin) throw new Error(`No Sculta release for ${target}`)
+const name = process.platform === 'win32' ? 'sculta-mcp.exe' : 'sculta-mcp'
+const dest = join(root, target, name)
+const hash = (path) => createHash('sha256').update(readFileSync(path)).digest('hex')
+if (!existsSync(dest) || hash(dest) !== pin.sha256) {
+  if (process.argv.includes('--check')) throw new Error(`Missing or stale Sculta: ${dest}`)
+  const scratch = mkdtempSync(join(tmpdir(), 'uebox-sculta-'))
+  try {
+    const archive =
+      process.argv[2] === '--from' ? resolve(process.argv[3]) : join(scratch, pin.archive)
+    if (process.argv[2] !== '--from') {
+      const res = await fetch(
+        `https://github.com/wrong-nebula/sculta/releases/download/v${version}/sculta-${pin.archive}`,
+        { signal: AbortSignal.timeout(90000) }
+      )
+      if (!res.ok) throw new Error(`Sculta download failed: HTTP ${res.status}`)
+      writeFileSync(archive, new Uint8Array(await res.arrayBuffer()))
+    }
+    if (hash(archive) !== pin.archiveSha256) throw new Error('Sculta archive SHA-256 mismatch')
+    execFileSync('tar', ['-xf', archive, '-C', scratch, name], { windowsHide: true })
+    const binary = join(scratch, name)
+    if (hash(binary) !== pin.sha256) throw new Error('Sculta executable SHA-256 mismatch')
+    mkdirSync(join(root, target), { recursive: true })
+    copyFileSync(binary, dest)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+if (process.platform !== 'win32') chmodSync(dest, 0o755)
+console.log(`Sculta ${version} ${target} verified`)
