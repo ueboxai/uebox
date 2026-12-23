@@ -1010,8 +1010,8 @@ First work out why the install failed from the output above. If you can run comm
           desc: 'The subscription is off, or renewal failed past the grace period. Sort it out, then send again.'
         },
         quota_exhausted: {
-          title: "This month's usage is maxed out",
-          desc: 'Upgrade the plan, or wait for it to reset.'
+          title: 'Your plan quota is used up',
+          desc: 'Renew or upgrade your plan.'
         },
         daily_limit_reached: {
           title: "Today's quota is used up",

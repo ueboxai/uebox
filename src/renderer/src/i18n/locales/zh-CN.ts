@@ -990,8 +990,8 @@ export default {
           desc: '未开通订阅，或续费失败且已过宽限期。请处理后再发送。'
         },
         quota_exhausted: {
-          title: '本月额度已用完',
-          desc: '请升级套餐，或等待额度重置。'
+          title: '额度已用完',
+          desc: '请续购或升级套餐。'
         },
         daily_limit_reached: {
           title: '今日额度已用完',
