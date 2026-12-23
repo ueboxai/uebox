@@ -26,6 +26,7 @@ import type {
 import type { CapabilityKind, IdleAction, IdleView } from '../shared/capabilityIdle'
 import type { AgentTurnUsage } from '../shared/agentUsage'
 import type { EditorHealthResult } from '../shared/editorHealth'
+import type { CodexHarnessModel } from '../shared/codexHarness'
 import type { ChatSearchSessionResult } from '../shared/chatSearch'
 import type { PmResponse } from '../shared/pmContract'
 import type {
@@ -3703,6 +3704,8 @@ declare global {
         /** 这个模型能不能开「快速」（目前只有 ChatGPT 订阅） */
         fastMode: boolean
       } | null>
+      /** 本机 Codex 能用的模型。没装或没登录是空的 */
+      codexModels: () => Promise<CodexHarnessModel[]>
       /** 这条对话绑定的模型（执行记录里那份）。没绑过为 null */
       sessionModel: (args: {
         sessionId: string
@@ -3805,6 +3808,7 @@ declare global {
           | 'summary-failed'
           | 'already-compact'
           | 'cancelled'
+          | 'codex'
           | 'error'
         /** reason 为 'error' 或 'summary-failed' 时带上厂商原文：只说「压缩失败」用户没法判断是额度、网络还是模型的问题 */
         error?: string

@@ -108,7 +108,14 @@ export type AgentV3CompactResult =
   | {
       success: false
       /** 见 `agentV3API.compact` 的注释 */
-      reason: 'busy' | 'empty' | 'already-compact' | 'too-short' | 'summary-failed' | 'error'
+      reason:
+        | 'busy'
+        | 'empty'
+        | 'already-compact'
+        | 'too-short'
+        | 'summary-failed'
+        | 'codex'
+        | 'error'
       error?: string
     }
 
@@ -204,6 +211,11 @@ export const agentV3API = {
     return window.api.agentV3.thinkingLevels(
       model ? { model: { providerId: model.providerId, modelId: model.modelId } } : undefined
     )
+  },
+
+  /** 本机 Codex 能用的模型。没装或没登录是空的 */
+  codexModels() {
+    return window.api.agentV3.codexModels()
   },
 
   /** 这条对话绑定的模型（主进程执行记录里那份）。没绑过为 null */

@@ -1,9 +1,10 @@
 /** Install a native, local Codex plugin through the client's own plugin manager. */
 import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
-import { delimiter, isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { app, shell } from 'electron'
+import { codexCandidates } from './codexBinary'
 import { mcpHostSettingsPath } from './hostStore'
 
 const execute = promisify(execFile)
@@ -14,56 +15,8 @@ const skill = 'skills/uebox/SKILL.md'
 type Run = (args: string[]) => Promise<string>
 
 async function findCodex(cwd: string): Promise<Run> {
-  const windows = process.platform === 'win32'
-  const dirs = (process.env.PATH ?? '').split(delimiter).filter(isAbsolute)
-  const candidates = dirs.map((dir) => join(dir, windows ? 'codex.exe' : 'codex'))
-  if (windows) {
-    // The Windows desktop app and the npm distribution can coexist, with different versions.
-    if (process.env.LOCALAPPDATA)
-      candidates.push(join(process.env.LOCALAPPDATA, 'OpenAI/Codex/bin/codex.exe'))
-    const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
-    const vendor = (arch === 'arm64' ? 'aarch64' : 'x86_64') + '-pc-windows-msvc'
-    for (const dir of dirs) {
-      candidates.push(
-        join(
-          dir,
-          'node_modules/@openai/codex/node_modules/@openai',
-          'codex-win32-' + arch,
-          'vendor',
-          vendor,
-          'bin/codex.exe'
-        )
-      )
-    }
-  } else if (process.platform === 'darwin') {
-    candidates.push(
-      '/Applications/Codex.app/Contents/Resources/codex',
-      '/opt/homebrew/bin/codex',
-      '/usr/local/bin/codex'
-    )
-  }
-
-  // The desktop Store installation may bundle a newer CLI than the launcher in LocalAppData.
-  if (windows && process.env.SystemRoot) {
+  for (const file of await codexCandidates()) {
     try {
-      const { stdout } = await execute(
-        join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
-          '[Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-AppxPackage -Name OpenAI.Codex).InstallLocation'
-        ],
-        { cwd, windowsHide: true, timeout: 8000 }
-      )
-      if (isAbsolute(stdout.trim())) candidates.push(join(stdout.trim(), 'app/resources/codex.exe'))
-    } catch {
-      // The Store is optional.
-    }
-  }
-  for (const file of new Set(candidates)) {
-    try {
-      await fs.access(file)
       const run: Run = async (args) =>
         (
           await execute(file, args, {

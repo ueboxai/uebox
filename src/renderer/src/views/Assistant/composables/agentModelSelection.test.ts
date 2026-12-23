@@ -193,3 +193,29 @@ describe('buildAgentModelCatalog', () => {
     })
   })
 })
+
+describe('buildAgentModelCatalog 的 Codex 组', () => {
+  const models = [{ id: 'gpt-x', name: 'GPT X', efforts: ['low'], defaultEffort: 'low' }]
+  const codex = { providerId: 'codex-cli', modelId: 'gpt-x' }
+  const box = { providerId: 'openai', modelId: 'gpt-5.4' }
+  const names = (...args: Parameters<typeof buildAgentModelCatalog>): string[] =>
+    buildAgentModelCatalog(...args).groups.map((group) => group.providerName)
+
+  it('新对话两边都能选，Codex 排在最后；没读到清单就不出现', () => {
+    expect(names(settings(), null, { models, started: false })).toEqual(['OpenAI', 'Codex CLI'])
+    expect(names(settings(), null, { models: [], started: false })).toEqual(['OpenAI'])
+    expect(names(settings())).toEqual(['OpenAI'])
+  })
+
+  it('聊过的对话只能在同一边换：历史不在另一边', () => {
+    expect(names(settings(), box, { models, started: true })).toEqual(['OpenAI'])
+    expect(names(settings(), undefined, { models, started: true })).toEqual(['OpenAI'])
+    expect(names(settings(), codex, { models, started: true })).toEqual(['Codex CLI'])
+  })
+
+  it('绑着 Codex 而清单还没到，也算选好了模型，不退回全局默认', () => {
+    const catalog = buildAgentModelCatalog(settings(), codex, { models: [], started: true })
+    expect(catalog.binding).toEqual(codex)
+    expect(catalog.selected?.modelName).toBe('gpt-x')
+  })
+})

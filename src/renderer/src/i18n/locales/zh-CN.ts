@@ -3294,6 +3294,8 @@ export default {
       modelNotConfigured: '尚无可用的 AI 模型。请在「偏好设置 → 模型」中添加服务商并选择默认模型。',
       promptTooLarge:
         '这条消息超过当前模型单次可接收的长度，未发送。请缩短内容，或将长文本保存为文件后作为附件添加。',
+      codexNotInstalled: '未找到可用的 Codex。请安装 Codex 并登录后重试。',
+      codexCommandUnsupported: 'Codex 对话不支持 /goal、/team 和 /pm 命令。',
       resume: '继续尝试',
       resumeProgress: '从断点继续执行…',
       resumeFailed: '无法从断点继续：{reason}',
@@ -6146,7 +6148,8 @@ export default {
       empty: '当前对话暂无内容',
       'too-short': '对话内容较短，暂无需压缩',
       'already-compact': '已压缩，没有更多可压缩的内容',
-      'summary-failed': '压缩失败，请稍后重试'
+      'summary-failed': '压缩失败，请稍后重试',
+      codex: 'Codex 对话由 Codex 自动压缩'
     },
     compactFailed: '压缩失败',
     compactFailedWith: '压缩失败：{error}',
@@ -6206,6 +6209,7 @@ export default {
         'already-compact': '已压缩过，再次压缩只会对摘要重复概括，没有收益',
         'too-short': '历史记录较短，压缩收益有限',
         'summary-failed': '生成摘要失败，历史记录未更改',
+        codex: 'Codex 对话由 Codex 自动压缩',
         error: '压缩失败，历史记录未更改'
       },
       imageTooLarge: '图片过大，请减少数量或尺寸'

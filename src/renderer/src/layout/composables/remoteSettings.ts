@@ -16,6 +16,7 @@ import type {
   RemoteProjectRef
 } from '@core/shared/remoteAccess'
 import { REMOTE_APPROVAL_MODES } from '@core/shared/remoteAccess'
+import { isCodexHarness } from '@core/shared/codexHarness'
 import { aiProviderAPI } from '@renderer/api/aiProvider'
 import { agentV3API } from '@renderer/api/agentV3'
 import i18n from '@renderer/i18n'
@@ -35,11 +36,17 @@ import { chatHistoryStorage } from '@renderer/utils/chatHistoryStorage'
 import { skillDescription, skillDisplayName } from '@renderer/utils/skillDescription'
 import { buildAgentModelCatalog } from '@renderer/views/Assistant/composables/agentModelSelection'
 import {
+  codexModelSource,
+  loadCodexModels
+} from '@renderer/views/Assistant/composables/codexModels'
+import {
   resolvePermissionMode,
   setPermissionMode
 } from '@renderer/views/Assistant/composables/sessionPermissionMode'
 import { THINKING_LADDER } from '@renderer/views/Assistant/composables/thinkingLevels'
 import { listConnectedProjects } from '@renderer/views/Assistant/composables/ueProjectContext'
+
+const CODEX_WAIT_MS = 8000
 
 /** 设置读写 */
 export interface RemoteSettingsPort {
@@ -106,14 +113,23 @@ export function createRemoteSettingsPort(
 
   return {
     async options() {
-      const catalog = buildAgentModelCatalog(await aiProviderAPI.getSettings())
+      const [settings] = await Promise.all([
+        aiProviderAPI.getSettings(),
+        // Codex 头一回要几秒才起得来，手机在等整份选项：等不及就先给盒子的，下次打开再带上
+        Promise.race([
+          loadCodexModels(),
+          new Promise((resolve) => setTimeout(resolve, CODEX_WAIT_MS))
+        ])
+      ])
+      const catalog = buildAgentModelCatalog(settings, null, codexModelSource(undefined))
       return {
         models: catalog.options.map((option) => ({
           providerId: option.providerId,
           providerName: option.providerName,
           modelId: option.modelId,
           name: option.modelName,
-          ...(option.badge ? { badge: option.badge } : {})
+          ...(option.badge ? { badge: option.badge } : {}),
+          ...(isCodexHarness(option) ? { harness: 'codex' as const } : {})
         })),
         defaultModel: catalog.binding
           ? { providerId: catalog.binding.providerId, modelId: catalog.binding.modelId }
@@ -127,13 +143,19 @@ export function createRemoteSettingsPort(
 
     async get(chatId) {
       const settings = await aiProviderAPI.getSettings()
-      const catalog = buildAgentModelCatalog(settings, chatStore.getModel(chatId))
+      const catalog = buildAgentModelCatalog(
+        settings,
+        chatStore.getModel(chatId),
+        codexModelSource(chatId)
+      )
       const model = catalog.binding
         ? { providerId: catalog.binding.providerId, modelId: catalog.binding.modelId }
         : null
       const project = chatStore.sessionById(chatId)?.project
+      const usage = chatStore.getContextUsage(chatId)
       return {
         model,
+        ...(isCodexHarness(model) ? { harness: 'codex' as const } : {}),
         approvalMode: resolvePermissionMode(chatId),
         thinkingLevel: aiConfig.agentThinkingLevel,
         thinkingLevels: await thinkingLevelsFor(model),
@@ -143,7 +165,8 @@ export function createRemoteSettingsPort(
               ...(project.projectPath ? { path: project.projectPath } : {})
             }
           : null,
-        contextUsage: chatStore.getContextUsage(chatId) ?? null
+        // 这份结果要过 IPC，store 里的响应式代理克隆不了，得拷成普通对象
+        contextUsage: usage ? { ...usage } : null
       }
     },
 
@@ -158,15 +181,22 @@ export function createRemoteSettingsPort(
         aiConfig.setAgentThinkingLevel(patch.thinkingLevel as (typeof THINKING_LADDER)[number])
       }
       if (patch.model) {
-        const catalog = buildAgentModelCatalog(await aiProviderAPI.getSettings())
-        const known = catalog.options.some(
-          (option) =>
-            option.providerId === patch.model!.providerId && option.modelId === patch.model!.modelId
+        const { providerId, modelId } = patch.model
+        const codex = isCodexHarness(patch.model)
+        const [settings] = await Promise.all([
+          aiProviderAPI.getSettings(),
+          codex ? loadCodexModels() : undefined
+        ])
+        const source = codexModelSource(chatId)
+        const current = chatStore.getModel(chatId)
+        if (source.started && isCodexHarness(current) !== codex) return 'harnessMismatch'
+        const known = buildAgentModelCatalog(settings, current, source).options.some(
+          (option) => option.providerId === providerId && option.modelId === modelId
         )
         if (!known) return 'unknownModel'
-        // 和桌面输入框一样：先改这条对话，再改新对话的默认
+        // 和桌面输入框一样：先改这条对话，再改新对话的默认。Codex 的模型不能当默认
         chatStore.setModel(chatId, patch.model)
-        await aiProviderAPI.setAgentRole(patch.model)
+        if (!codex) await aiProviderAPI.setAgentRole(patch.model)
       }
       return null
     },

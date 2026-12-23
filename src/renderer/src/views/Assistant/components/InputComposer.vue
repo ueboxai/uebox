@@ -254,7 +254,7 @@
           :loading="loadingSkills"
           :error="skillLoadError"
           :show-attach="plusMenuOpen && skillQuery === null"
-          :show-commands="skillCommandsEnabled"
+          :show-commands="skillCommandsEnabled && !onCodex"
           @select="handleSelectSkill"
           @select-command="handleSelectCommand"
           @attach="handleMenuAttach"
@@ -769,6 +769,8 @@ import {
   type ModelThinkingSupport
 } from '../composables/thinkingLevels'
 import { buildAgentModelCatalog, type AgentModelOption } from '../composables/agentModelSelection'
+import { codexModelSource, loadCodexModels } from '../composables/codexModels'
+import { isCodexHarness } from '@core/shared/codexHarness'
 import {
   CHAT_AUDIO_EXTENSIONS,
   CHAT_DOC_EXTENSIONS,
@@ -1207,9 +1209,14 @@ const showAgentModelDropdown = ref(false)
 const sessionModel = computed(() =>
   props.chatSid ? chatSessionsStore.getModel(props.chatSid) : undefined
 )
+const onCodex = computed(() => isCodexHarness(sessionModel.value))
 const agentModelCatalog = computed(() =>
   agentModelSettings.value
-    ? buildAgentModelCatalog(agentModelSettings.value, sessionModel.value)
+    ? buildAgentModelCatalog(
+        agentModelSettings.value,
+        sessionModel.value,
+        codexModelSource(props.chatSid)
+      )
     : null
 )
 const selectedAgentModelKey = computed(() => agentModelCatalog.value?.selected?.key ?? null)
@@ -1275,6 +1282,7 @@ function toggleAgentModelDropdown(): void {
   if (showAgentModelDropdown.value) {
     syncAgentModelDropdownHeight()
     void loadAgentModels()
+    void loadCodexModels()
   }
 }
 
@@ -1305,11 +1313,20 @@ function openModelSettings(): void {
   void router.push({ path: '/preferences', query: { tab: 'models' } })
 }
 
+/** 只换这条对话。Codex 不在「模型」设置里：不用体检，也不能写成别处共用的默认模型 */
+function selectCodexModel({ providerId, modelId, fullLabel }: AgentModelOption): void {
+  if (!props.chatSid) return
+  chatSessionsStore.ensureSession(props.chatSid, t('assistant.chatFlow.unnamedChat'))
+  chatSessionsStore.setModel(props.chatSid, { providerId, modelId })
+  message.success(t('assistantInputComposer.model.switched', { model: fullLabel }))
+}
+
 async function selectAgentModel(option: AgentModelOption): Promise<void> {
   const settings = agentModelSettings.value
   if (!settings || option.key === selectedAgentModelKey.value || agentModelSaving.value) return
 
   showAgentModelDropdown.value = false
+  if (isCodexHarness(option)) return selectCodexModel(option)
   agentModelSaving.value = true
   try {
     // 精简配置下先体检选中的模型：能调工具才换，换不了留在原来的模型上并说明原因
@@ -1437,6 +1454,13 @@ watch(
 watch(
   () => [sessionModel.value?.providerId, sessionModel.value?.modelId],
   () => void loadThinkingSupport()
+)
+watch(
+  onCodex,
+  (codex) => {
+    if (codex) void loadCodexModels()
+  },
+  { immediate: true }
 )
 
 onActivated(() => {

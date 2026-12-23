@@ -88,6 +88,10 @@ export type AgentRunSignal =
       toolName: string
       risk: string
       allowAlways: boolean
+      /** 要做的具体是什么：完整命令、文件路径、网址。手机上只有这一行可看，不能只给工具名 */
+      detail?: string
+      /** 命令在哪个目录里跑 */
+      cwd?: string
     }
   /** 那一次审批有结果了（批了、拒了、超时、或整轮取消了） */
   | { type: 'approval-settled'; sessionId: string; toolCallId: string }
@@ -114,6 +118,30 @@ export type AgentRunSignal =
    * 派新一轮，收到的是 `SESSION_BUSY`。要接着往这条会话派活的，等这条。
    */
   | { type: 'released'; sessionId: string }
+
+/** 手机审批卡片最多显示这么长，再长的看不完也占流量 */
+const APPROVAL_DETAIL_LIMIT = 2000
+
+/**
+ * 从参数里取审批要给人看的内容。命令给全文：截成一行的话，后半句是什么就看不见了。
+ * 截断时明说，不能让人以为看到的就是全部。
+ */
+export function describeApproval(args: unknown): { detail?: string; cwd?: string } {
+  if (!args || typeof args !== 'object') return {}
+  const { command, path, cwd } = args as Record<string, unknown>
+  const full = [command, path].find(
+    (value): value is string => typeof value === 'string' && value.trim() !== ''
+  )
+  const text = full?.trim() ?? pickStepTarget(args as Record<string, unknown>)
+  if (!text) return {}
+  return {
+    detail:
+      text.length > APPROVAL_DETAIL_LIMIT
+        ? `${text.slice(0, APPROVAL_DETAIL_LIMIT)}… (${text.length})`
+        : text,
+    ...(typeof cwd === 'string' && cwd ? { cwd } : {})
+  }
+}
 
 export type AgentRunObserver = (signal: AgentRunSignal) => void
 

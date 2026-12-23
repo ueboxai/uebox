@@ -91,6 +91,7 @@
         <ChatLog
           ref="chatLogRef"
           :messages="messages"
+          :history-fixed="onCodex"
           @retry="handleBubbleRetry"
           @stop="handleBubbleStop"
           @suggest="handleBubbleSuggest"
@@ -441,6 +442,7 @@ import { generateChatSessionId, isSessionTab } from '@renderer/common/chatRoute'
 import { askDiscardLaterTurns, countLaterTurns } from './composables/discardLaterTurns'
 import { countUserTurnsBefore, rewindTranscript } from './composables/transcriptRewind'
 import { openSideQuestion } from './composables/sideQuestion'
+import { isCodexHarness } from '@core/shared/codexHarness'
 import {
   buildReviewFixPrompt,
   buildSelfCheckPrompt,
@@ -524,6 +526,7 @@ const suggestions = computed<SuggestionItem[]>(() => {
 })
 
 const messages = computed<ChatMessage[]>(() => chatMsgStore.getMessages(sid.value))
+const onCodex = computed(() => isCodexHarness(chatStore.getModel(sid.value)))
 const boundNotebook = computed<BoundNotebook | null>(() => {
   if (props.notebookMode) {
     return null

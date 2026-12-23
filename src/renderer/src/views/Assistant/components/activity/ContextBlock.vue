@@ -55,7 +55,7 @@
     </div>
 
     <div class="actions">
-      <AppTooltip :title="t('activityPanel.context.compactHint')">
+      <AppTooltip v-if="!onCodex" :title="t('activityPanel.context.compactHint')">
         <AppButton variant="soft" size="small" :disabled="running || compacting" @click="compact">
           {{
             compacting ? t('activityPanel.context.compacting') : t('activityPanel.context.compact')
@@ -72,12 +72,19 @@
           {{ t('activityPanel.context.fresh') }}
         </AppButton>
       </AppTooltip>
-      <AppButton variant="soft" size="small" :disabled="empty" @click="emit('side-question')">
+      <AppButton
+        v-if="!onCodex"
+        variant="soft"
+        size="small"
+        :disabled="empty"
+        @click="emit('side-question')"
+      >
         {{ t('assistant.sideQuestion.open') }}
       </AppButton>
     </div>
 
     <AppButton
+      v-if="!onCodex"
       class="details-toggle"
       variant="text"
       size="small"
@@ -263,6 +270,7 @@ import { PhCaretRight, PhWarningCircle } from '@phosphor-icons/vue'
 import AppTooltip from '@renderer/components/AppTooltip.vue'
 import AppButton from '@renderer/components/AppButton.vue'
 import { useChatSessionsStore } from '@renderer/store/modules/chatSessions'
+import { isCodexHarness } from '@core/shared/codexHarness'
 import type { ContextPartKey } from '@core/shared/contextComposition'
 import { useContextUsage } from '../../composables/useContextUsage'
 import { formatTokenCount } from '../../composables/tokenUsageFormat'
@@ -283,6 +291,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const router = useRouter()
 const store = useChatSessionsStore()
+/** Codex 自己决定何时压缩，它的历史也不能借给侧边提问 */
+const onCodex = computed(() => isCodexHarness(store.getModel(props.chatSid ?? '')))
 const { usage, high, compacting, compact } = useContextUsage(toRef(props, 'chatSid'))
 
 const composition = computed(() =>
@@ -297,6 +307,8 @@ const usedTotal = computed(
   () => `${formatTokenCount(view.value.used)} / ${formatTokenCount(view.value.window)}`
 )
 const remainingLabel = computed(() => {
+  // Codex 不报自己什么时候压缩，只能说还剩多少
+  if (onCodex.value) return t('activityPanel.context.free')
   if (!high.value) return t('activityPanel.context.remaining')
   return view.value.free ? t('activityPanel.context.nearLimit') : t('activityPanel.context.atLimit')
 })
@@ -319,10 +331,12 @@ const hasLists = computed(() => {
 
 /** 鼠标停在哪一行：进度条上只亮那一段 */
 const hot = ref<string | null>(null)
-const expanded = ref(false)
+const detailsOpen = ref(false)
+// 构成是盒子拼请求时算的，Codex 的对话没有
+const expanded = computed(() => detailsOpen.value && !onCodex.value)
 
 function toggleDetails(): void {
-  expanded.value = !expanded.value
+  detailsOpen.value = !detailsOpen.value
   hot.value = null
 }
 

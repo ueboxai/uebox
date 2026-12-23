@@ -827,6 +827,10 @@ app.on('will-quit', async () => {
       .then((module) => module.shutdownComputerUse())
       .catch(() => undefined)
 
+    await import('./agent-v3/external/codex/service')
+      .then((module) => module.codexService.shutdown())
+      .catch(() => undefined)
+
     await import('./remote').then((module) => module.shutdownRemoteAccess()).catch(() => undefined)
 
     // 清理 Spotlight 和 MiniChat

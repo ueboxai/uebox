@@ -19,6 +19,7 @@ const mock = vi.hoisted(() => ({
   truncate: vi.fn(),
   fork: vi.fn(),
   audit: vi.fn(),
+  codex: vi.fn(),
   attachments: vi.fn()
 }))
 
@@ -128,6 +129,10 @@ vi.mock('../agent-v3/core/sessionExecutionOptions', async (importOriginal) => ({
   copyExecutionOptions: async () => {}
 }))
 vi.mock('../agent-v3/host/runObserver', () => ({ notifyAgentRun: () => {} }))
+vi.mock('./agentV3Codex', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./agentV3Codex')>()),
+  executeCodex: mock.codex
+}))
 vi.mock('./realtimeVoice', () => ({ isVoiceTaskSession: () => false }))
 vi.mock('../services', () => ({
   serviceManager: { getWebSocketService: () => ({ getConnectionCount: () => 0 }) }
@@ -670,5 +675,33 @@ describe('Agent V3 真实 IPC 生命周期', () => {
     saving.resolve([])
 
     expect(await steering).toMatchObject({ success: false, code: 'NOT_RUNNING' })
+  })
+})
+
+describe('用 Codex 跑的对话', () => {
+  const model = { providerId: 'codex-cli', modelId: 'gpt-x' }
+
+  beforeEach(() => {
+    mock.codex.mockReset().mockResolvedValue({ success: true })
+  })
+
+  it('发消息、续跑都交给 Codex，盒子助手不装配', async () => {
+    await invoke('execute', { sessionId: 'codex-run', prompt: 'hi', sessionModel: model })
+    mock.loadOptions.mockResolvedValue({ mode: 'agent', model })
+    await invoke('continue', { sessionId: 'codex-continue', mode: 'agent' })
+    expect(mock.codex).toHaveBeenCalledTimes(2)
+    expect(mock.codex.mock.calls[1]![1]).toMatchObject({
+      prompt: expect.stringContaining('ontinue')
+    })
+    expect(mock.create).not.toHaveBeenCalled()
+  })
+
+  it('压缩由 Codex 自己管，盒子不动它的记录', async () => {
+    mock.loadOptions.mockResolvedValue({ mode: 'agent', model })
+    expect(await invoke('compact', { sessionId: 'codex-compact' })).toEqual({
+      success: false,
+      reason: 'codex'
+    })
+    expect(mock.compact).not.toHaveBeenCalled()
   })
 })

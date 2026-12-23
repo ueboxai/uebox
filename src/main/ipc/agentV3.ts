@@ -48,6 +48,7 @@ import { projectManager } from '../services/project/projectManager'
 import { isShellAvailable } from '../agent-v3/tools/builtin/localShell'
 import { effectiveRisk, type ToolMeta } from '../agent-v3/tools/defineTool'
 import { ensureConnected } from '../agent-v3/capabilities/mcp'
+import { isCodexHarness } from '../../shared/codexHarness'
 import type {
   AgentStartRejectionCode,
   SteerRejectionCode,
@@ -194,6 +195,13 @@ import {
   registerAgentV3TeamIPC,
   readGoalState
 } from './agentV3Team'
+import {
+  codexThinkingLevels,
+  executeCodex,
+  registerAgentV3CodexIPC,
+  steerCodex,
+  usesCodex
+} from './agentV3Codex'
 import { registerAgentV3McpIPC } from './agentV3McpIpc'
 import { registerAgentV3SkillsIPC } from './agentV3SkillsIpc'
 import { registerAgentV3ToolsIPC } from './agentV3ToolsIpc'
@@ -325,6 +333,11 @@ const sessionAlwaysAllowed = new Map<string, Set<string>>()
 function setReadOnly(sessionId: string, readOnly: boolean): void {
   readOnlyBySession.set(sessionId, readOnly)
   if (readOnly) sessionAlwaysAllowed.get(sessionId)?.clear()
+}
+
+/** 两张表合成界面上的那一档。只读压过审批档位 */
+function permissionModeFor(sessionId: string): ApprovalMode | 'read-only' {
+  return readOnlyBySession.get(sessionId) === true ? 'read-only' : approvalModeFor(sessionId)
 }
 
 function alwaysAllowedFor(sessionId: string): Set<string> {
@@ -980,6 +993,9 @@ export function registerAgentV3IPC(): void {
     // 算出来就钉在这一轮上：插话要抓闪存时读的是它，而不是自己重新解析一遍
     // 对话戳（那算出来的可能是另一个工程）
     reserved.scope = scope
+    if (await usesCodex(args.sessionId, args.sessionModel)) {
+      return executeCodex(event, args, scope, reserved, () => permissionModeFor(args.sessionId))
+    }
     // 这一轮的运行时作用域。工具（`ue_session_health`）在自己的执行流里读到的
     // 必须是**发起它那一轮**的 id，所以和目标工程、锁主一样绑在执行流上而不是
     // 模块级变量上 —— 两条会话并发时后来者会把前一个覆盖掉。
@@ -1564,6 +1580,22 @@ export function registerAgentV3IPC(): void {
     }
     if (args.approvalMode) approvalModeBySession.set(args.sessionId, args.approvalMode)
     if (args.mode) setReadOnly(args.sessionId, args.mode === 'ask')
+    if (await usesCodex(args.sessionId)) {
+      // Codex 没有「接着上一步」的接口，原来的对话还在它那边，说一句继续就行
+      const saved = await loadExecutionOptions(args.sessionId).catch(() => undefined)
+      const scope = resolveTargetProject(
+        adoptSessionBinding(args.sessionId, args.sessionProject, savedBindingSeed(saved))
+      )
+      run.scope = scope
+      const { sessionId, mode, approvalMode } = args
+      return executeCodex(
+        event,
+        { sessionId, mode, approvalMode, prompt: 'Continue from where you left off.' },
+        scope,
+        run,
+        () => permissionModeFor(sessionId)
+      )
+    }
     try {
       /*
        * 工程**沿用上一轮钉住的那个**，不重新解析。
@@ -1953,6 +1985,7 @@ export function registerAgentV3IPC(): void {
    * 清单会列出这个模型根本没有的档位，选了内核会悄悄夹到最近的一档。
    */
   ipcMain.handle('agent-v3:thinking-levels', async (_event, args?: { model?: SessionModel }) => {
+    if (args?.model && isCodexHarness(args.model)) return codexThinkingLevels(args.model.modelId)
     // 按对话绑定的模型问；那个模型用不了时和发消息一样退回全局默认
     const pin = await pinnableSessionModel(args?.model)
     return listThinkingLevels({ role: 'agent', agentType: 'agent-v3', ...(pin ? { pin } : {}) })
@@ -2186,6 +2219,8 @@ export function registerAgentV3IPC(): void {
   ipcMain.handle('agent-v3:compact', async (_event, args: { sessionId: string }) => {
     const { sessionId } = args
 
+    if (await usesCodex(sessionId)) return { success: false, reason: 'codex' }
+
     // 跑着的时候压会和 transformContext 抢同一份 transcript
     const run = reserveRun(sessionId, _event.sender.id, 'history')
     if (!run) return { success: false, reason: 'busy' }
@@ -2298,6 +2333,7 @@ export function registerAgentV3IPC(): void {
       }
     ) => {
       const entry = activeAgents.get(args.sessionId)
+      if (entry?.steerExternal) return steerCodex(entry, entry.steerExternal, args)
       if (!entry?.agent || !acceptsSteer(entry)) {
         return {
           success: false,
@@ -2526,4 +2562,5 @@ export function registerAgentV3IPC(): void {
   registerAgentV3SkillsIPC()
   registerAgentV3ToolsIPC()
   registerAgentV3McpIPC()
+  registerAgentV3CodexIPC()
 }

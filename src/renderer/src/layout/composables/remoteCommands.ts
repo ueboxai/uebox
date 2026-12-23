@@ -9,6 +9,7 @@
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
+import { isCodexHarness } from '@core/shared/codexHarness'
 import type { RemoteAttachment, RemoteCommand } from '@core/shared/remoteAccess'
 import { agentV3API } from '@renderer/api/agentV3'
 import { remoteAPI } from '@renderer/api/remote'
@@ -101,6 +102,9 @@ export async function runRemoteCommand(
   }
   if (!chatStore.sessionById(command.chatId)) return 'notFound'
   const agentSessionId = chatStore.getAgentSessionId(command.chatId)
+  // 桌面上这两个按钮也不出现：历史在 Codex 那边，倒不回去
+  const rewinds = command.type === 'regenerate' || command.type === 'edit'
+  if (rewinds && isCodexHarness(chatStore.getModel(command.chatId))) return 'unsupported'
 
   switch (command.type) {
     case 'getSettings':

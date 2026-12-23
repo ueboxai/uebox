@@ -10,7 +10,7 @@ import { ipcMain, type WebContents } from 'electron'
 
 import type { ApprovalRequest, ApprovalVerdict } from '../core/approval'
 
-import { notifyAgentRun } from './runObserver'
+import { describeApproval, notifyAgentRun } from './runObserver'
 
 const REPLY_CHANNEL = 'agent-v3:approval-reply'
 
@@ -127,7 +127,9 @@ export function resendPendingApprovals(sender: WebContents, sessionIds: readonly
  * 可能同时有多个审批在等，once 会串线。V2 的 token 刷新握手就踩过这个坑。
  */
 export function createApprovalRequester(
-  sender: WebContents
+  sender: WebContents,
+  /** `null` = 一直等到有人答。Codex 那边没有占着资产锁，人在外面用手机批也来得及 */
+  timeoutMs: number | null = APPROVAL_TIMEOUT_MS
 ): (req: ApprovalRequest, signal?: AbortSignal) => Promise<ApprovalVerdict> {
   return (req, signal) =>
     new Promise<ApprovalVerdict>((resolve) => {
@@ -143,6 +145,7 @@ export function createApprovalRequester(
         clearTimeout(timer)
         ipcMain.removeListener(REPLY_CHANNEL, handler)
         signal?.removeEventListener('abort', onAbort)
+        if (timeoutMs === null) sender.off('destroyed', onAbort)
         pendingApprovals.delete(req.toolCallId)
         // 语音前台可能正把这个确认念给用户听。不说一声的话，用户在界面上点完了，
         // 语音那边还在等一个已经不存在的确认
@@ -170,13 +173,18 @@ export function createApprovalRequester(
 
       const onAbort = (): void => finish('reject')
 
-      const timer = setTimeout(() => {
-        console.warn(`[AgentV3] 审批超时（${APPROVAL_TIMEOUT_MS}ms），按拒绝处理: ${req.toolName}`)
-        finish('reject')
-      }, APPROVAL_TIMEOUT_MS)
+      const timer =
+        timeoutMs === null
+          ? undefined
+          : setTimeout(() => {
+              console.warn(`[AgentV3] 审批超时（${timeoutMs}ms），按拒绝处理: ${req.toolName}`)
+              finish('reject')
+            }, timeoutMs)
 
       ipcMain.on(REPLY_CHANNEL, handler)
       signal?.addEventListener('abort', onAbort, { once: true })
+      // 不限时的那种，窗口没了就再也没人能答，会一直挂着
+      if (timeoutMs === null) sender.once('destroyed', onAbort)
 
       const payload: ApprovalPayload = {
         sessionId: req.sessionId,
@@ -207,7 +215,8 @@ export function createApprovalRequester(
         toolCallId: req.toolCallId,
         toolName: req.toolName,
         risk: req.risk,
-        allowAlways: req.allowAlways
+        allowAlways: req.allowAlways,
+        ...describeApproval(req.args)
       })
     })
 }

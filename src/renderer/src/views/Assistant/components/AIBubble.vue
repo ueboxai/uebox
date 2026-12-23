@@ -529,7 +529,7 @@
           <PhCopy aria-hidden="true" />
         </AppButton>
       </AppTooltip>
-      <AppTooltip v-if="status === 'done'" :title="t('assistant.chat.regenerate')">
+      <AppTooltip v-if="status === 'done' && !historyFixed" :title="t('assistant.chat.regenerate')">
         <AppButton
           variant="text"
           class="tool tool-button"
@@ -539,7 +539,7 @@
           <PhArrowClockwise aria-hidden="true" />
         </AppButton>
       </AppTooltip>
-      <AppTooltip v-if="status === 'done'" :title="t('assistant.branch.tooltip')">
+      <AppTooltip v-if="status === 'done' && !historyFixed" :title="t('assistant.branch.tooltip')">
         <AppButton
           variant="text"
           class="tool tool-button"
@@ -774,6 +774,8 @@ const props = defineProps<{
   actionButtons?: MessageActionButton[]
   showFollowUps?: boolean
   toolsMode?: 'hover' | 'always'
+  /** 见 ChatLog 的同名属性 */
+  historyFixed?: boolean
   externalSuggestions?: string[]
   suggestionsLoading?: boolean
   toolResults?: ToolResult[] // 工具调用结果

@@ -3366,6 +3366,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         'No AI model is available. Add a provider and choose a default model in Preferences → Models.',
       promptTooLarge:
         "This message is longer than the current model accepts in one request, so it wasn't sent. Shorten it, or save the long text as a file and attach it.",
+      codexNotInstalled: 'Codex was not found. Install Codex, sign in, then try again.',
+      codexCommandUnsupported: 'Codex chats do not support /goal, /team or /pm.',
       resume: 'Try again',
       resumeProgress: 'Resuming from where it stopped…',
       resumeFailed: "Couldn't resume: {reason}",
@@ -6306,7 +6308,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       empty: 'This chat is empty',
       'too-short': 'This chat is still short — no need to compact yet',
       'already-compact': 'Already compacted — nothing more to compress',
-      'summary-failed': 'Compaction did not succeed. Please try again'
+      'summary-failed': 'Compaction did not succeed. Please try again',
+      codex: 'Codex compacts its own chats automatically'
     },
     compactFailed: 'Compaction failed',
     compactFailedWith: 'Compaction failed: {error}',
@@ -6372,6 +6375,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         'already-compact': 'Already compacted; doing it again only re-summarises the summary',
         'too-short': 'History is still too short to save anything',
         'summary-failed': 'Could not build the summary; history is unchanged',
+        codex: 'Codex compacts its own chats automatically',
         error: 'Compacting failed; history is unchanged'
       },
       imageTooLarge: 'Image is too large. Reduce its size or dimensions.'

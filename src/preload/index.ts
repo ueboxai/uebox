@@ -1656,6 +1656,8 @@ const api = {
     /** 当前绑定的模型支持哪几档思考。档位各家不同，输入框那个下拉据此列清单 */
     thinkingLevels: (args?: { model?: { providerId: string; modelId: string } }) =>
       ipcRenderer.invoke('agent-v3:thinking-levels', args),
+    /** 本机 Codex 能用的模型。没装或没登录是空的 */
+    codexModels: () => ipcRenderer.invoke('agent-v3:codex-models'),
     /** 这条对话绑定的模型（执行记录里那份）。没绑过为 null */
     sessionModel: (args: { sessionId: string }) =>
       ipcRenderer.invoke('agent-v3:session-model', args),

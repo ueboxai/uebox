@@ -22,6 +22,8 @@ const optionsSchema = z.object({
    * 「从断点继续」和后台任务不经过渲染层，只能靠这一份认回原模型。
    */
   model: z.object({ providerId: z.string(), modelId: z.string() }).optional(),
+  /** 这条会话由本机 Codex 跑时，它在 Codex 那边的对话 id。盒子重启后靠它续上 */
+  codex: z.object({ threadId: z.string() }).optional(),
   /**
    * 用户允不允许 agent 拍编辑器画面。
    *
@@ -149,6 +151,8 @@ export async function copyExecutionOptions(source: string, target: string): Prom
   // 侧边问一句是只读的，带过去每句都会报「目标不可能达成」
   const rest = { ...options }
   delete rest.goal
+  // 两条会话写同一条 Codex 对话会串
+  delete rest.codex
   await saveExecutionOptions(target, rest)
 }
 

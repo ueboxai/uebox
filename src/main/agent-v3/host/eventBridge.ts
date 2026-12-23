@@ -77,7 +77,10 @@ export type AgentV3Event =
    * 真正「模型看见了」的时刻是 pi 把排队消息注入对话时发的这条事件。
    * 没有它，用户插完话只能盯着屏幕猜自己那句到底算不算数。
    */
-  | { channel: 'agent-v3:user-message'; payload: { sessionId: string; text: string } }
+  | {
+      channel: 'agent-v3:user-message'
+      payload: { sessionId: string; text: string; steerId?: string }
+    }
   | { channel: 'agent-v3:done'; payload: { sessionId: string } }
   /** 用户主动停止。与 error 分开 —— 那是意图达成，不是故障 */
   | { channel: 'agent-v3:stopped'; payload: { sessionId: string } }
