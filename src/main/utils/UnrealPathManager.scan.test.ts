@@ -102,6 +102,25 @@ describe('scanEngines 的 degraded', () => {
     expect(engines).toEqual([])
   })
 
+  it('旧版启动器已卸载，只剩新版的记录 —— 引擎照样扫得到', async () => {
+    readdir.mockRejectedValue(enoent())
+    readFile.mockImplementation(async (p: string) => {
+      if (!String(p).endsWith('installations.jsonl')) throw enoent()
+      return Buffer.from(
+        JSON.stringify({
+          installationId: 'A',
+          artifactId: 'UE_5.5',
+          dir: 'D:/UE_5.5',
+          version: '5.5.4'
+        })
+      )
+    })
+
+    const { engines, degraded } = await (await freshUtil()).scanEngines()
+    expect(degraded).toBe(false)
+    expect(engines.map((e) => e.version)).toEqual(['5.5'])
+  })
+
   it('权限读不了 = 降级，哪怕结果同样是空的', async () => {
     readdir.mockRejectedValue(eacces())
     readFile.mockRejectedValue(eacces())

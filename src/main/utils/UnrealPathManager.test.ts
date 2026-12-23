@@ -45,6 +45,7 @@ vi.mock('../sqliteDataBase/models/customEngine', () => ({
 import UnrealPathManagerUtil, {
   dedupeEnginesByRootPath,
   parseEngineManifest,
+  parseInstallationsLog,
   parseLauncherInstalledDat
 } from './UnrealPathManager'
 
@@ -190,6 +191,63 @@ describe('parseEngineManifest', () => {
 
   it('ignores plugin manifests that live in the engine directory', () => {
     expect(parseEngineManifest(manifest({ AppName: 'FabPlugin_5.8' }))).toBeNull()
+  })
+})
+
+describe('parseInstallationsLog', () => {
+  const header = { version: 1, writtenAt: '2026-12-20T05:05:09Z', entries: 1 }
+  const engine = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    installationId: 'A',
+    complete: true,
+    dir: 'I:\\UE_5.9',
+    artifactId: 'UE_5.9',
+    version: '5.9.0-61469031+++UE5+Release-5.9-Windows',
+    ...extra
+  })
+  const log = (...lines: unknown[]): string =>
+    [header, ...lines].map((line) => JSON.stringify(line)).join('\n') + '\n'
+
+  it('uses the last line written for each installation', () => {
+    const updated = '5.9.0-61742225+++UE5+Release-5.9-Windows'
+    const { engines, ok } = parseInstallationsLog(log(engine(), engine({ version: updated })))
+
+    expect(ok).toBe(true)
+    expect(engines).toHaveLength(1)
+    expect(engines[0]).toMatchObject({
+      name: 'UE_5.9',
+      version: '5.9',
+      rootPath: 'I:\\UE_5.9',
+      appVersion: updated
+    })
+  })
+
+  it('keeps an engine that is being updated but not one still on its first install', () => {
+    const updating = engine({ complete: false, pendingVersion: '5.9.1' })
+    const installing = engine({
+      installationId: 'B',
+      artifactId: 'UE_5.8',
+      dir: 'I:\\UE_5.8',
+      complete: false,
+      version: undefined,
+      pendingVersion: '5.8.4'
+    })
+
+    const { engines } = parseInstallationsLog(log(updating, installing))
+    expect(engines.map((e) => e.version)).toEqual(['5.9'])
+  })
+
+  it('drops removed engines and plugins installed into an engine directory', () => {
+    const plugin = engine({ installationId: 'B', artifactId: 'FabPlugin_5.9' })
+    const removed = { installationId: 'A', writtenAt: '2026-12-21T00:00:00Z' }
+
+    expect(parseInstallationsLog(log(engine(), plugin, removed)).engines).toEqual([])
+  })
+
+  it('keeps the readable lines and reports an incomplete read when a line is torn', () => {
+    const { engines, ok } = parseInstallationsLog(log(engine()) + '{"installationId":"B","di')
+
+    expect(ok).toBe(false)
+    expect(engines.map((e) => e.version)).toEqual(['5.9'])
   })
 })
 

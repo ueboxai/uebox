@@ -4,7 +4,7 @@
  * ## 为什么要有这个工具
  *
  * 首页那排引擎卡片（5.7 / 5.6 / … / 4.27）是主进程扫出来的：Epic Launcher 的
- * `LauncherInstalled.dat`，加上用户自己在「引擎版本 +」里添加的自定义路径。
+ * 安装记录（新旧两版都读），加上用户自己在「引擎版本 +」里添加的自定义路径。
  * 这份数据 agent 一直够不着 —— `ue_get_project_info` 要引擎连着才能问，
  * `project_list` 只给工程记录里的 EngineAssociation 字符串。
  *

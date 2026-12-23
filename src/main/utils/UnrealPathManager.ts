@@ -57,7 +57,7 @@ const PLUGIN_STAMP_FILE = '.ual-build'
 const bundledFingerprintCache = new Map<string, string | null>()
 
 /**
- * Epic Launcher 的两份安装记录。
+ * 旧版 Epic Launcher 的两份安装记录（新版的见 `launcherInstallationsLog()`）。
  *
  * `LauncherInstalled.dat` 是一份汇总文件，只在启动器认为「该重写了」的时候整体重写；
  * `Data/Manifests/*.item` 是每个安装项各自一份，装完当场就落盘。
@@ -81,6 +81,18 @@ const LAUNCHER_MANIFEST_DIR = path.join(
   'Data',
   'Manifests'
 )
+
+/**
+ * 新版 Epic Launcher（2026-12 起，数据目录 `com.epicgames.eglv2`）的安装记录。
+ *
+ * 新版接管安装后会卸载旧版，上面那两份记录随之消失 —— 只读旧位置的话，
+ * 用户升级完启动器，盒子里的引擎就全没了。升级过渡期两版并存，所以三份都读。
+ */
+function launcherInstallationsLog(): string {
+  const localAppData =
+    process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local')
+  return path.join(localAppData, 'com.epicgames.eglv2', 'installations.jsonl')
+}
 
 /** 引擎本体的条目名，形如 UE_5.8；插件、Twinmotion 等同目录条目不匹配 */
 const ENGINE_APP_NAME = /^UE_\d+\.\d+$/
@@ -167,7 +179,45 @@ export function parseEngineManifest(raw: string): EngineInfo | null {
   return toEngineInfo(parsed.AppName!, parsed.InstallLocation, parsed.AppVersionString ?? '')
 }
 
-/** 同一个引擎会同时出现在两份记录里，按安装路径去重，靠前的优先 */
+/**
+ * 解析新版启动器的 `installations.jsonl`。
+ *
+ * 它是追加式日志：每次安装、更新都往后加一行，同一个 `installationId` 以最后一行为准。
+ * 卸载记录的样子没有实物样本，按「不再带 `dir`」处理；猜错了也不会列出已卸载的引擎，
+ * 后面的 `filterExistingEngines` 会查可执行文件还在不在。
+ *
+ * 装没装好看 `version` 而不是 `complete`：更新到一半时 `complete` 也是 false，但旧版本
+ * 还在、`version` 有值；首次安装没装完的条目没有 `version`。
+ */
+export function parseInstallationsLog(raw: string): SourceRead {
+  type Installation = {
+    installationId?: string
+    artifactId?: string
+    dir?: string
+    version?: string
+  }
+  const latest = new Map<string, Installation>()
+  let ok = true
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue
+    try {
+      const entry = JSON.parse(line) as Installation | null
+      if (entry?.installationId) latest.set(entry.installationId, entry)
+    } catch {
+      // 启动器可能正写到一半；其余各行照用，但这一趟不能自称读全了
+      ok = false
+    }
+  }
+
+  const engines: EngineInfo[] = []
+  for (const { artifactId, dir, version } of latest.values()) {
+    if (!artifactId || !ENGINE_APP_NAME.test(artifactId) || !dir || !version) continue
+    engines.push(toEngineInfo(artifactId, dir, version))
+  }
+  return { engines, ok }
+}
+
+/** 同一个引擎会同时出现在几份记录里，按安装路径去重，靠前的优先 */
 function engineRootKey(root: string, platform: NodeJS.Platform): string {
   if (platform !== 'darwin') return root.toLowerCase()
   try {
@@ -206,6 +256,16 @@ type SourceRead = { engines: EngineInfo[]; ok: boolean }
 /** 文件/目录不存在 = 没装启动器，这是「真的没有」，不算读失败 */
 function isMissing(err: unknown): boolean {
   return (err as NodeJS.ErrnoException)?.code === 'ENOENT'
+}
+
+async function readEnginesFromInstallationsLog(): Promise<SourceRead> {
+  try {
+    return parseInstallationsLog(await readUeTextFile(launcherInstallationsLog()))
+  } catch (err) {
+    if (isMissing(err)) return { engines: [], ok: true }
+    console.warn('[UnrealPathManager] 读取 installations.jsonl 失败:', err)
+    return { engines: [], ok: false }
+  }
 }
 
 async function readEnginesFromInstalledDat(): Promise<SourceRead> {
@@ -299,7 +359,7 @@ const UnrealPathManagerUtil = {
    * 「没有找到已安装的虚幻引擎」，还顺手删掉他存的默认引擎。
    *
    * **降级判定来自各个来源自己**（`SourceRead.ok`），不是靠捕获异常 ——
-   * 那两个读函数早就把自己的异常吞掉了，等在这里 catch 是等不到的。
+   * 那几个读函数早就把自己的异常吞掉了，等在这里 catch 是等不到的。
    */
   async scanEngines(): Promise<{ engines: EngineInfo[]; degraded: boolean }> {
     try {
@@ -314,19 +374,21 @@ const UnrealPathManagerUtil = {
 
   /** 真正干活的那段。不吞自己的异常 —— 吞不吞由 `scanEngines()` 决定 */
   async collectEngines(): Promise<{ engines: EngineInfo[]; degraded: boolean }> {
-    // manifest 排在前面：它落盘更早，同一个引擎两边都有时以它为准
-    const [manifest, dat] =
+    // 同一个引擎几份都有时以靠前的为准：新版启动器接管后旧记录不再更新；
+    // 旧版两份里 manifest 落盘更早
+    const sources: SourceRead[] =
       process.platform === 'darwin'
         ? // ponytail: macOS 那条路的几个 helper 也各自吞异常，报不出 degraded。
           // 要补就得改 macEngineInstallations / unrealEnginePlatform，另开一批。
-          [
-            { engines: await readMacEngines(), ok: true },
-            { engines: [], ok: true }
-          ]
-        : await Promise.all([readEnginesFromManifests(), readEnginesFromInstalledDat()])
+          [{ engines: await readMacEngines(), ok: true }]
+        : await Promise.all([
+            readEnginesFromInstallationsLog(),
+            readEnginesFromManifests(),
+            readEnginesFromInstalledDat()
+          ])
 
-    const degraded = !manifest.ok || !dat.ok
-    const discovered = dedupeEnginesByRootPath([...manifest.engines, ...dat.engines])
+    const degraded = sources.some((source) => !source.ok)
+    const discovered = dedupeEnginesByRootPath(sources.flatMap((source) => source.engines))
 
     const existingEngines = await filterExistingEngines(discovered)
 
