@@ -118,6 +118,11 @@ describe('useApprovalDisplay', () => {
     expect(disabling).not.toContain('ue_manage_plugin')
   })
 
+  it('命令行不在「本轮改动」那张表里，也要说成人话', () => {
+    enqueue({ toolName: 'run_shell_command', args: { command: 'dir' } })
+    expect(display().current.value?.description).toContain('运行命令')
+  })
+
   it('没配文案的新工具退回工具名，而不是显示 undefined', () => {
     enqueue({ toolName: 'ue_brand_new_thing', risk: 'mutating' })
     const description = display().current.value?.description ?? ''

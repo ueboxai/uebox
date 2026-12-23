@@ -13,7 +13,13 @@ import { app } from 'electron'
 import type { CodexHarnessModel } from '../../../../shared/codexHarness'
 import { newestCodex } from '../../capabilities/mcp/codexBinary'
 
-import { CodexClient, spawnCodex, type CodexExitedError, type CodexTransport } from './client'
+import {
+  CodexClient,
+  codexArgs,
+  spawnCodex,
+  type CodexExitedError,
+  type CodexTransport
+} from './client'
 import type { CodexNotification, CodexServerRequest } from './protocol'
 
 const MODELS_TTL_MS = 10 * 60_000
@@ -44,7 +50,8 @@ interface CodexModelEntry {
 
 export interface CodexServiceDeps {
   locate: () => Promise<string | null>
-  spawn: (executable: string) => CodexTransport
+  args: (executable: string) => Promise<string[]>
+  spawn: (executable: string, args: string[]) => CodexTransport
   version: () => string
 }
 
@@ -57,6 +64,8 @@ export class CodexService {
   private readonly loaded = new Set<string>()
   private models: { at: number; list: CodexHarnessModel[] } | null = null
   private idleTimer: ReturnType<typeof setTimeout> | undefined
+  /** 提前开着、还没人用的那条对话，只留一条 */
+  private prepared: { key: string; threadId: Promise<string | null> } | null = null
 
   constructor(private readonly deps: CodexServiceDeps) {}
 
@@ -79,6 +88,39 @@ export class CodexService {
   markLoaded(threadId: string): void {
     this.loaded.add(threadId)
     clearTimeout(this.idleTimer)
+  }
+
+  /** 先开一条对话放着。`key` 对得上的下一轮直接拿去用 */
+  async prepare(key: string, settings: Record<string, unknown>): Promise<void> {
+    if (this.prepared?.key === key) return
+    const replaced = this.prepared
+    const entry = {
+      key,
+      threadId: this.request<{ thread: { id: string } }>('thread/start', settings).then(
+        ({ thread }) => thread.id,
+        (error: unknown) => {
+          // 开不起来不打扰用户，发送时会再开一次，那时才报
+          if (!(error instanceof CodexNotInstalledError)) {
+            console.warn('[Codex] 提前打开对话失败:', error)
+          }
+          if (this.prepared === entry) this.prepared = null
+          return null
+        }
+      )
+    }
+    this.prepared = entry
+    const unused = await replaced?.threadId
+    if (unused) await this.request('thread/unsubscribe', { threadId: unused }).catch(() => null)
+    await entry.threadId
+    this.exitWhenIdle()
+  }
+
+  async takePrepared(key: string): Promise<string | null> {
+    const entry = this.prepared
+    if (entry?.key !== key) return null
+    this.prepared = null
+    clearTimeout(this.idleTimer)
+    return entry.threadId
   }
 
   /** 能选的模型。没装、没登录就是空的，界面上那一组不出现 */
@@ -108,6 +150,7 @@ export class CodexService {
     clearTimeout(this.idleTimer)
     const client = this.client
     this.client = null
+    this.prepared = null
     if (client) (await client.catch(() => null))?.kill()
   }
 
@@ -131,7 +174,8 @@ export class CodexService {
   private async start(): Promise<CodexClient> {
     const executable = await this.deps.locate()
     if (!executable) throw new CodexNotInstalledError()
-    const client = new CodexClient(this.deps.spawn(executable), {
+    const args = await this.deps.args(executable)
+    const client = new CodexClient(this.deps.spawn(executable, args), {
       onNotification: (message) => this.dispatch(message),
       onRequest: (message) => this.answer(message),
       onExit: (error) => this.exited(error)
@@ -164,6 +208,7 @@ export class CodexService {
 
   private exited(error: CodexExitedError): void {
     this.client = null
+    this.prepared = null
     this.loaded.clear()
     this.parents.clear()
     const handlers = [...this.handlers.values()]
@@ -185,6 +230,7 @@ function toHarnessModel(model: CodexModelEntry): CodexHarnessModel {
 
 export const codexService = new CodexService({
   locate: () => newestCodex(),
+  args: (executable) => codexArgs(executable),
   spawn: spawnCodex,
   version: () => app.getVersion()
 })

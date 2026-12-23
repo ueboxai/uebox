@@ -206,6 +206,13 @@ export const agentV3API = {
     )
   },
 
+  /** 用户就要在 Codex 上开新对话了，让它先把对话开好。没赶上也不影响发送 */
+  async prepareCodex(project?: Parameters<typeof toSessionProjectPayload>[0]): Promise<void> {
+    await window.api.agentV3
+      .prepareCodex({ sessionProject: toSessionProjectPayload(project) })
+      .catch(() => undefined)
+  },
+
   /** 当前绑定的模型支持哪几档思考 —— 档位各家不同，界面据此列清单 */
   thinkingLevels(model?: { providerId: string; modelId: string } | null) {
     return window.api.agentV3.thinkingLevels(

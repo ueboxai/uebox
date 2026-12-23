@@ -94,7 +94,7 @@ const record = (value: unknown): Record<string, unknown> =>
     : {}
 
 const withReason = (args: Record<string, unknown>, reason: unknown): Record<string, unknown> =>
-  typeof reason === 'string' && reason.trim() ? { ...args, reason } : args
+  typeof reason === 'string' && reason.trim() ? { reason, ...args } : args
 
 export async function answerCodexRequest(
   request: CodexServerRequest,

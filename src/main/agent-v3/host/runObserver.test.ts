@@ -152,6 +152,13 @@ describe('describeApproval', () => {
     expect(describeApproval(undefined)).toEqual({})
   })
 
+  it('没有命令和路径的工具给出全部参数，理由单独放', () => {
+    expect(describeApproval({ reason: '要写日志', permissions: { network: true } })).toEqual({
+      reason: '要写日志',
+      detail: JSON.stringify({ permissions: { network: true } }, null, 2)
+    })
+  })
+
   it('太长时截断，并写明原来有多长', () => {
     expect(describeApproval({ command: 'a'.repeat(3000) }).detail).toBe(
       `${'a'.repeat(2000)}… (3000)`

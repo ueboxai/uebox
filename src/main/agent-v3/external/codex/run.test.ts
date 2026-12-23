@@ -40,9 +40,11 @@ function setup(
     replies?: Record<string, Reply>
     input?: Partial<CodexTurnInput>
     loaded?: string[]
+    prepared?: string
   } = {}
 ): Run {
   const calls: Array<[string, Record<string, unknown>]> = []
+  const takePrepared = vi.fn(async () => options.prepared ?? null)
   const loaded = new Set(options.loaded)
   const attached = new Map<string, CodexThreadHandler>()
   const replies: Record<string, Reply> = {
@@ -63,7 +65,8 @@ function setup(
     },
     isLoaded: (id: string) => loaded.has(id),
     markLoaded: (id: string) => loaded.add(id),
-    listModels: async () => [MODEL]
+    listModels: async () => [MODEL],
+    takePrepared
   } as unknown as CodexSessionPort
 
   const events: AgentV3Event[] = []
@@ -132,6 +135,15 @@ describe('runCodexTurn', () => {
       }
     ])
     expect(run.calls[1]).toMatchObject(['turn/start', { model: 'gpt-x', effort: 'medium' }])
+  })
+
+  it('提前开好的那条直接用，也存下 id', async () => {
+    const run = setup({ prepared: 'early' })
+    await run.steer
+    run.notify('turn/completed', completed, 'early')
+    await run.result
+    expect(run.methods()).toEqual(['turn/start'])
+    expect(run.host.saveThread).toHaveBeenCalledWith('early')
   })
 
   it('盒子重启后续上原来那条；还开着的直接说话', async () => {

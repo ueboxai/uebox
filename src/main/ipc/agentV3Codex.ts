@@ -27,7 +27,12 @@ import type { SessionModel } from '../agent-v3/core/sessionModel'
 import type { SessionProjectScope } from '../agent-v3/core/sessionScope'
 import { parsePmCommand, parseTeamCommand } from '../agent-v3/core/team/teamCommand'
 import type { CodexPermissionMode } from '../agent-v3/external/codex/approvals'
-import { BOX_EFFORTS, runCodexTurn, type CodexSteer } from '../agent-v3/external/codex/run'
+import {
+  BOX_EFFORTS,
+  prepareCodexThread,
+  runCodexTurn,
+  type CodexSteer
+} from '../agent-v3/external/codex/run'
 import { CodexNotInstalledError, codexService } from '../agent-v3/external/codex/service'
 import { createApprovalRequester } from '../agent-v3/host/approvalChannel'
 import type { AgentV3Event } from '../agent-v3/host/eventBridge'
@@ -37,7 +42,7 @@ import { rememberRunOwner } from '../agent-v3/host/runOwners'
 import { mt } from '../i18n'
 
 import type { AgentV3ExecuteArgs } from './agentV3'
-import { editorSnapshotBlock } from './agentV3ProjectScope'
+import { editorSnapshotBlock, resolveTargetProject } from './agentV3ProjectScope'
 import { activeAgents, acceptsSteer, type ActiveAgentRun } from './agentV3Runs'
 
 /** 这条对话是不是用 Codex 跑。渲染层没带模型（后台任务、续跑）就看执行记录 */
@@ -273,5 +278,15 @@ export function registerAgentV3CodexIPC(): void {
   ipcMain.handle(
     'agent-v3:codex-models',
     (): Promise<CodexHarnessModel[]> => codexService.listModels()
+  )
+  ipcMain.handle(
+    'agent-v3:codex-prepare',
+    async (_event, args?: Pick<AgentV3ExecuteArgs, 'sessionProject'>): Promise<void> => {
+      const [model] = await codexService.listModels()
+      if (!model) return
+      const scope = resolveTargetProject(args?.sessionProject)
+      const [cwd, mcp] = await Promise.all([workingDirectory(scope), boxMcp(scope)])
+      await prepareCodexThread(codexService, { model: model.id, cwd, boxMcp: mcp })
+    }
   )
 }

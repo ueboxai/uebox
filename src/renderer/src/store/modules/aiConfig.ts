@@ -160,6 +160,12 @@ export interface AIConfigState {
   agentPermissionMode?: ChatPermissionMode
 
   /**
+   * 上一次选的是 Codex 的哪个模型。**新对话从它起步**，手机上开的也是。
+   * 选了盒子自己的模型就清掉：那时默认模型在「模型」设置里。
+   */
+  newChatCodexModel?: string
+
+  /**
    * 思考程度。缺省是 `auto`（不指定，随模型自己的默认）。
    *
    * 存的是用户的选择本身，不做推导 —— 与审批策略不同，这里没有需要兼容的
@@ -440,6 +446,12 @@ export const useAIConfigStore = defineStore(
 
     function setAgentPermissionMode(mode: ChatPermissionMode): void {
       config.value.agentPermissionMode = mode
+    }
+
+    const newChatCodexModel = computed(() => config.value.newChatCodexModel)
+
+    function setNewChatCodexModel(modelId: string | undefined): void {
+      config.value.newChatCodexModel = modelId
     }
 
     /**
@@ -843,7 +855,9 @@ export const useAIConfigStore = defineStore(
       setAgentChatModel,
       setImageModel,
       agentPermissionMode,
+      newChatCodexModel,
       setAgentPermissionMode,
+      setNewChatCodexModel,
       agentThinkingLevel,
       setAgentThinkingLevel,
       agentFastMode,

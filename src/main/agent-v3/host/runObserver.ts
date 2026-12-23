@@ -92,6 +92,8 @@ export type AgentRunSignal =
       detail?: string
       /** 命令在哪个目录里跑 */
       cwd?: string
+      /** 要批准的那一方自己说的理由 */
+      reason?: string
     }
   /** 那一次审批有结果了（批了、拒了、超时、或整轮取消了） */
   | { type: 'approval-settled'; sessionId: string; toolCallId: string }
@@ -126,15 +128,25 @@ const APPROVAL_DETAIL_LIMIT = 2000
  * 从参数里取审批要给人看的内容。命令给全文：截成一行的话，后半句是什么就看不见了。
  * 截断时明说，不能让人以为看到的就是全部。
  */
-export function describeApproval(args: unknown): { detail?: string; cwd?: string } {
+export function describeApproval(args: unknown): {
+  detail?: string
+  cwd?: string
+  reason?: string
+} {
   if (!args || typeof args !== 'object') return {}
-  const { command, path, cwd } = args as Record<string, unknown>
+  const { command, path, cwd, reason, ...rest } = args as Record<string, unknown>
+  const why = typeof reason === 'string' && reason.trim() ? { reason: reason.trim() } : {}
   const full = [command, path].find(
     (value): value is string => typeof value === 'string' && value.trim() !== ''
   )
-  const text = full?.trim() ?? pickStepTarget(args as Record<string, unknown>)
-  if (!text) return {}
+  // 说不出主语的工具把参数原样给出来：只有一个工具名，人在外面就是盲批
+  const text =
+    full?.trim() ||
+    pickStepTarget(args as Record<string, unknown>) ||
+    (Object.keys(rest).length > 0 ? JSON.stringify(rest, null, 2) : undefined)
+  if (!text) return why
   return {
+    ...why,
     detail:
       text.length > APPROVAL_DETAIL_LIMIT
         ? `${text.slice(0, APPROVAL_DETAIL_LIMIT)}… (${text.length})`

@@ -3240,6 +3240,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         read_document: 'Read document',
         inspect_uasset_file: 'Inspect .uasset',
         run_shell_command: 'Run command',
+        codex_permissions: 'Extend Codex access',
         web_search: 'Web search',
         web_read: 'Read web page',
         browser_open: 'Open web page',
@@ -3450,6 +3451,14 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     },
     sensitiveAction: {
       title: 'Sensitive Operation Confirmation',
+      fields: {
+        command: 'Command',
+        cwd: 'Working directory',
+        reason: 'Reason',
+        path: 'File',
+        diff: 'Changes',
+        permissions: 'Permissions'
+      },
       actionType: 'Operation Type',
       confirm: 'Confirm',
       reject: 'Reject',
@@ -6260,6 +6269,10 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       loadFailed: 'Could not load models — click to retry',
       busy: 'You can switch Agent models when this task finishes',
       switched: 'Switched to {model}',
+      runner: 'Runs on',
+      boxRunner: 'Unreal Box',
+      search: 'Search models',
+      noMatch: 'No matching models',
       switchFailed: 'Could not switch Agent model'
     },
     thinking: {

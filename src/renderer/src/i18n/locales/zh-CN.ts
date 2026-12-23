@@ -3171,6 +3171,7 @@ export default {
         read_document: '读取文档',
         inspect_uasset_file: '查看资产文件',
         run_shell_command: '运行命令',
+        codex_permissions: '扩大 Codex 的访问权限',
         web_search: '搜索网页',
         web_read: '读取网页',
         browser_open: '打开网页',
@@ -3374,6 +3375,14 @@ export default {
     },
     sensitiveAction: {
       title: '敏感操作确认',
+      fields: {
+        command: '命令',
+        cwd: '运行目录',
+        reason: '原因',
+        path: '文件',
+        diff: '改动',
+        permissions: '权限'
+      },
       actionType: '操作类型',
       confirm: '确认执行',
       reject: '拒绝',
@@ -6091,6 +6100,10 @@ export default {
       loadFailed: '模型列表读取失败，点击重试',
       busy: '当前任务结束后可切换 Agent 模型',
       switched: '已切换至 {model}',
+      runner: '由谁执行',
+      boxRunner: '虚幻盒子',
+      search: '搜索模型',
+      noMatch: '没有匹配的模型',
       switchFailed: '切换 Agent 模型失败'
     },
     /**

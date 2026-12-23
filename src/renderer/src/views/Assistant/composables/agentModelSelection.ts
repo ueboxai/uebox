@@ -82,6 +82,21 @@ function codexGroup(
   }
 }
 
+/** 按名字、id、来源搜。空格隔开的词都要命中，先后不论 */
+export function filterModelGroups(groups: AgentModelGroup[], query: string): AgentModelGroup[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return groups
+  return groups
+    .map((group) => ({
+      ...group,
+      options: group.options.filter((option) => {
+        const text = `${option.modelName} ${option.modelId} ${option.providerName}`.toLowerCase()
+        return words.every((word) => text.includes(word))
+      })
+    }))
+    .filter((group) => group.options.length > 0)
+}
+
 /** Provider / model id 都可能含分隔符，JSON 数组键不会出现拆错位置的问题。 */
 export function agentModelOptionKey(providerId: string, modelId: string): string {
   return JSON.stringify([providerId, modelId])

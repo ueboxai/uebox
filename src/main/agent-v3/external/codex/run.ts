@@ -22,7 +22,7 @@ import {
   type CodexTurn,
   type CodexUserInput
 } from './protocol'
-import type { CodexThreadHandler } from './service'
+import type { CodexService, CodexThreadHandler } from './service'
 import { BOX_MCP_SERVER, CodexTranslator } from './translate'
 
 /** 停止之后等 Codex 收尾的上限。过了就当它停了，不让界面一直转 */
@@ -35,22 +35,28 @@ export interface CodexSessionPort {
   isLoaded: (threadId: string) => boolean
   markLoaded: (threadId: string) => void
   listModels: () => Promise<CodexHarnessModel[]>
+  /** 提前开好的对话，拿走就归调用方。没有对得上的返回 null */
+  takePrepared: (key: string) => Promise<string | null>
 }
 
-export interface CodexTurnInput {
-  sessionId: string
+/** 开一条 Codex 对话要用到的那几项。提前开着的那条能不能用，看的也是这几项对不对得上 */
+export interface CodexThreadInput {
   model: string
+  cwd: string
+  /** 盒子自己的 MCP 服务地址。服务没开就不给 */
+  boxMcp?: { url: string; headers: Record<string, string> }
+}
+
+export interface CodexTurnInput extends CodexThreadInput {
+  sessionId: string
   text: string
   /** 本机图片路径 */
   images: string[]
-  cwd: string
   /** 上一轮存下的 Codex 对话 id。没有就新开 */
   threadId?: string
   mode: () => CodexPermissionMode
   /** 盒子的思考档位 */
   thinkingLevel: string
-  /** 盒子自己的 MCP 服务地址。服务没开就不给 */
-  boxMcp?: { url: string; headers: Record<string, string> }
   signal: AbortSignal
 }
 
@@ -98,27 +104,50 @@ export function effortFor(level: string, model: CodexHarnessModel | undefined): 
   return model.defaultEffort
 }
 
+function threadSettings(
+  { model, cwd, boxMcp }: CodexThreadInput,
+  mode: CodexPermissionMode
+): Record<string, unknown> {
+  const { approvalPolicy, sandbox } = permissionsFor(mode)
+  return {
+    model,
+    cwd,
+    approvalPolicy,
+    sandbox,
+    ...(boxMcp
+      ? {
+          config: {
+            mcp_servers: { [BOX_MCP_SERVER]: { url: boxMcp.url, http_headers: boxMcp.headers } }
+          }
+        }
+      : {})
+  }
+}
+
+/** 模型和权限每一轮都会重新带上，只有这两项开了就改不了 */
+function preparedKey({ cwd, boxMcp }: CodexThreadInput): string {
+  return JSON.stringify([cwd, boxMcp ?? null])
+}
+
+/**
+ * 用户还在打字时先把对话开着。
+ *
+ * Codex 每开一条都要扫一遍技能、把用户给它配的 MCP 全起起来，第一句话要等这些都好了才动
+ * （真机量过：一个「你好」等了 12 秒，其中 7 秒是这个）。没说过话的对话不落盘，用不上也不留痕迹。
+ */
+export async function prepareCodexThread(
+  service: Pick<CodexService, 'prepare'>,
+  input: CodexThreadInput
+): Promise<void> {
+  await service.prepare(preparedKey(input), threadSettings(input, 'ask'))
+}
+
 async function openThread(
   port: CodexSessionPort,
   input: CodexTurnInput,
   host: Pick<CodexTurnHost, 'saveThread' | 'onHistoryLost'>
 ): Promise<string> {
-  const { approvalPolicy, sandbox } = permissionsFor(input.mode())
-  const settings = {
-    model: input.model,
-    cwd: input.cwd,
-    approvalPolicy,
-    sandbox,
-    ...(input.boxMcp
-      ? {
-          config: {
-            mcp_servers: {
-              [BOX_MCP_SERVER]: { url: input.boxMcp.url, http_headers: input.boxMcp.headers }
-            }
-          }
-        }
-      : {})
-  }
+  const settings = threadSettings(input, input.mode())
   const opened = async (threadId: string): Promise<string> => {
     port.markLoaded(threadId)
     if (threadId !== input.threadId) await host.saveThread(threadId)
@@ -142,6 +171,8 @@ async function openThread(
     }
   }
 
+  const prepared = await port.takePrepared(preparedKey(input))
+  if (prepared) return opened(prepared)
   const { thread } = await port.request<{ thread: { id: string } }>('thread/start', settings)
   return opened(thread.id)
 }

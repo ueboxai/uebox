@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { ProviderView, SettingsView } from '@core/shared/aiProvider'
-import { agentModelOptionKey, buildAgentModelCatalog } from './agentModelSelection'
+import {
+  agentModelOptionKey,
+  buildAgentModelCatalog,
+  filterModelGroups
+} from './agentModelSelection'
 
 function provider(overrides: Partial<ProviderView> = {}): ProviderView {
   return {
@@ -191,6 +195,23 @@ describe('buildAgentModelCatalog', () => {
       description: '更便宜的对话线路',
       fullLabel: 'Box-Chat Beta (Beta) · Box Plan'
     })
+  })
+})
+
+describe('filterModelGroups', () => {
+  const { groups } = buildAgentModelCatalog(settings(), null, {
+    models: [{ id: 'gpt-x', name: 'GPT X Sol', efforts: [], defaultEffort: 'low' }],
+    started: false
+  })
+  const ids = (query: string): string[] =>
+    filterModelGroups(groups, query).flatMap((group) => group.options.map((item) => item.modelId))
+
+  it('按名字、id、来源搜，几个词都要命中，先后不论；空组不留', () => {
+    expect(ids('sol gpt')).toEqual(['gpt-x'])
+    expect(ids('CODEX')).toEqual(['gpt-x'])
+    expect(filterModelGroups(groups, 'sol')).toHaveLength(1)
+    expect(ids('sol openai')).toEqual([])
+    expect(filterModelGroups(groups, '  ')).toBe(groups)
   })
 })
 

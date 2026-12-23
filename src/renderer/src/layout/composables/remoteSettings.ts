@@ -36,6 +36,7 @@ import { chatHistoryStorage } from '@renderer/utils/chatHistoryStorage'
 import { skillDescription, skillDisplayName } from '@renderer/utils/skillDescription'
 import { buildAgentModelCatalog } from '@renderer/views/Assistant/composables/agentModelSelection'
 import {
+  chatModelOf,
   codexModelSource,
   loadCodexModels
 } from '@renderer/views/Assistant/composables/codexModels'
@@ -121,7 +122,13 @@ export function createRemoteSettingsPort(
           new Promise((resolve) => setTimeout(resolve, CODEX_WAIT_MS))
         ])
       ])
-      const catalog = buildAgentModelCatalog(settings, null, codexModelSource(undefined))
+      const catalog = buildAgentModelCatalog(
+        settings,
+        chatModelOf(undefined),
+        codexModelSource(undefined)
+      )
+      // 手机一打开新对话就来要选项：接下来多半就是发第一句，让 Codex 先把对话开着
+      if (isCodexHarness(catalog.binding)) void agentV3API.prepareCodex()
       return {
         models: catalog.options.map((option) => ({
           providerId: option.providerId,
@@ -196,6 +203,7 @@ export function createRemoteSettingsPort(
         if (!known) return 'unknownModel'
         // 和桌面输入框一样：先改这条对话，再改新对话的默认。Codex 的模型不能当默认
         chatStore.setModel(chatId, patch.model)
+        aiConfig.setNewChatCodexModel(codex ? modelId : undefined)
         if (!codex) await aiProviderAPI.setAgentRole(patch.model)
       }
       return null

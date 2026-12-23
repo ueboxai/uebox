@@ -566,51 +566,13 @@
                     {{ t('assistantInputComposer.model.configure') }}
                   </button>
                 </template>
-                <template v-else>
-                  <div
-                    v-for="group in agentModelCatalog?.groups ?? []"
-                    :key="group.providerId"
-                    class="agent-model-group"
-                    role="group"
-                  >
-                    <div class="agent-model-group-title">{{ group.providerName }}</div>
-                    <button
-                      v-for="option in group.options"
-                      :key="option.key"
-                      type="button"
-                      class="mode-option agent-model-option"
-                      :class="{
-                        active: option.key === selectedAgentModelKey,
-                        unusable: agentOptionVerdict(option)
-                      }"
-                      role="menuitemradio"
-                      :aria-checked="option.key === selectedAgentModelKey"
-                      :title="option.description"
-                      @click="selectAgentModel(option)"
-                    >
-                      <span class="agent-model-option-name">{{ option.modelName }}</span>
-                      <span v-if="agentOptionVerdict(option)" class="agent-model-option-verdict">
-                        {{
-                          agentOptionVerdict(option) === 'fail'
-                            ? t('aiProvider.simple.optionFail')
-                            : t('aiProvider.simple.optionNoTools')
-                        }}
-                      </span>
-                      <span v-if="option.badge" class="agent-model-option-badge">
-                        {{ option.badge }}
-                      </span>
-                      <span
-                        v-if="option.modelName !== option.modelId && !agentOptionVerdict(option)"
-                        class="mode-option-desc agent-model-option-id"
-                      >
-                        {{ option.modelId }}
-                      </span>
-                      <span v-if="option.key === selectedAgentModelKey" class="mode-option-check">
-                        <PhCheck />
-                      </span>
-                    </button>
-                  </div>
-                </template>
+                <AgentModelList
+                  v-else-if="agentModelCatalog"
+                  :groups="agentModelCatalog.groups"
+                  :selected-key="selectedAgentModelKey"
+                  :verdict-of="agentOptionVerdict"
+                  @select="selectAgentModel"
+                />
               </div>
             </Transition>
           </div>
@@ -769,7 +731,12 @@ import {
   type ModelThinkingSupport
 } from '../composables/thinkingLevels'
 import { buildAgentModelCatalog, type AgentModelOption } from '../composables/agentModelSelection'
-import { codexModelSource, loadCodexModels } from '../composables/codexModels'
+import {
+  bindRememberedCodex,
+  chatModelOf,
+  codexModelSource,
+  loadCodexModels
+} from '../composables/codexModels'
 import { isCodexHarness } from '@core/shared/codexHarness'
 import {
   CHAT_AUDIO_EXTENSIONS,
@@ -841,6 +808,7 @@ import {
 } from '@renderer/utils/imageUpload'
 import { openImageViewer } from '@renderer/services/imageViewer'
 import SkillCommandMenu from './SkillCommandMenu.vue'
+import AgentModelList from './AgentModelList.vue'
 import AttachmentCard from './AttachmentCard.vue'
 import { pointerStillInside } from './dragBounds'
 import { parseSkillSlashQuery, skillMention } from './skillCommands'
@@ -1205,10 +1173,8 @@ const agentModelLoadError = ref(false)
 const agentModelCheckups = ref<ModelCheckupView[]>([])
 const showAgentModelDropdown = ref(false)
 
-/** 模型跟着对话走：这条对话绑过模型就显示它，没绑过（还没发过消息）显示全局默认 */
-const sessionModel = computed(() =>
-  props.chatSid ? chatSessionsStore.getModel(props.chatSid) : undefined
-)
+/** 模型跟着对话走：这条对话绑过模型就显示它，没绑过（还没发过消息）显示新对话的起步模型 */
+const sessionModel = computed(() => chatModelOf(props.chatSid))
 const onCodex = computed(() => isCodexHarness(sessionModel.value))
 const agentModelCatalog = computed(() =>
   agentModelSettings.value
@@ -1222,7 +1188,8 @@ const agentModelCatalog = computed(() =>
 const selectedAgentModelKey = computed(() => agentModelCatalog.value?.selected?.key ?? null)
 const currentAgentModelLabel = computed(() => {
   const catalog = agentModelCatalog.value
-  if (catalog?.selected) return catalog.selected.modelName
+  // 盒子自己也可能有同名的模型，写明是 Codex 在跑
+  if (catalog?.selected) return `${onCodex.value ? 'Codex · ' : ''}${catalog.selected.modelName}`
   if (catalog?.binding) return catalog.binding.modelId
   return t('assistantInputComposer.model.select')
 })
@@ -1318,6 +1285,7 @@ function selectCodexModel({ providerId, modelId, fullLabel }: AgentModelOption):
   if (!props.chatSid) return
   chatSessionsStore.ensureSession(props.chatSid, t('assistant.chatFlow.unnamedChat'))
   chatSessionsStore.setModel(props.chatSid, { providerId, modelId })
+  aiConfigStore.setNewChatCodexModel(modelId)
   message.success(t('assistantInputComposer.model.switched', { model: fullLabel }))
 }
 
@@ -1348,6 +1316,7 @@ async function selectAgentModel(option: AgentModelOption): Promise<void> {
         modelId: option.modelId
       })
     }
+    aiConfigStore.setNewChatCodexModel(undefined)
     agentModelSettings.value = await aiProviderAPI.setAgentRole(
       {
         providerId: option.providerId,
@@ -1461,6 +1430,17 @@ watch(
     if (codex) void loadCodexModels()
   },
   { immediate: true }
+)
+// Codex 开一条新对话要等它自己的工具都起来，常常好几秒。开始打字就让它先开着，发出去时就不用等
+watch(
+  () =>
+    onCodex.value &&
+    content.value.trim().length > 0 &&
+    !chatSessionsStore.getAgentSessionId(props.chatSid ?? '') &&
+    JSON.stringify(chatSessionsStore.getProject(props.chatSid ?? '') ?? {}),
+  (draft) => {
+    if (draft) void agentV3API.prepareCodex(chatSessionsStore.getProject(props.chatSid ?? ''))
+  }
 )
 
 onActivated(() => {
@@ -2706,6 +2686,11 @@ function handleSend(event?: Event): void {
     return
   }
 
+  if (props.chatSid && onCodex.value) {
+    chatSessionsStore.ensureSession(props.chatSid, t('assistant.chatFlow.unnamedChat'))
+    bindRememberedCodex(props.chatSid)
+  }
+
   // 收集已上传成功的图片 URL
   const uploadedImages = pendingImages.value
     .filter((img) => img.url && !img.uploading && !img.error)
@@ -3910,7 +3895,7 @@ onMounted(() => {
 }
 
 .agent-model-trigger {
-  max-inline-size: 24ch;
+  max-inline-size: 32ch;
   color: var(--color-text-secondary);
 }
 
@@ -3920,7 +3905,7 @@ onMounted(() => {
 }
 
 .agent-model-trigger-label {
-  max-inline-size: 18ch;
+  max-inline-size: 26ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3930,23 +3915,19 @@ onMounted(() => {
   right: 0;
   left: auto;
   max-block-size: 50vh;
-  overflow-y: auto;
 }
 
-.agent-model-group + .agent-model-group {
-  margin-top: var(--space-1);
-  padding-top: var(--space-1);
-  border-top: 1px solid var(--color-border-subtle);
+.agent-model-dropdown:has(> .agent-model-list) {
+  display: flex;
+  flex-direction: column;
+  inline-size: calc(var(--space-16) * 5);
 }
 
-.agent-model-group-title {
-  padding: var(--space-1) var(--space-3);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.4;
+/* 弹窗从下往上长，两栏高度不同的话一切换，栏目按钮就从鼠标底下跑开 */
+.agent-model-dropdown:has(.app-segmented) {
+  block-size: 50vh;
 }
 
-.agent-model-option,
 .agent-model-retry,
 .agent-model-settings,
 .approval-dropdown > button,
@@ -3957,60 +3938,6 @@ onMounted(() => {
   color: inherit;
   font: inherit;
   text-align: left;
-}
-
-.agent-model-option-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-}
-
-/* 有标签或「用不了」的原因时紧跟名字，空白让给它后面 */
-.agent-model-option-name:has(+ .agent-model-option-badge),
-.agent-model-option-name:has(+ .agent-model-option-verdict) {
-  flex: 0 1 auto;
-}
-
-/* 套餐清单给的标签（如「Beta」），样式同侧栏的 beta-tag */
-.agent-model-option-badge {
-  flex: none;
-  margin-right: auto;
-  margin-left: var(--space-2);
-  padding: 1px 6px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 14px;
-  color: var(--color-text-secondary);
-  background: var(--color-bg-surface-hover);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 4px;
-}
-
-.agent-model-option.unusable .agent-model-option-name {
-  color: var(--color-text-muted);
-}
-
-.agent-model-option-verdict {
-  flex: none;
-  margin-right: auto;
-  margin-left: var(--space-1);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-}
-
-.agent-model-option-id {
-  max-inline-size: 20ch;
-  margin-left: var(--space-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text-muted);
-  font-family: var(--font-mono, monospace);
-  font-size: var(--font-size-xs);
 }
 
 .agent-model-status {

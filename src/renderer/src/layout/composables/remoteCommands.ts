@@ -34,6 +34,7 @@ import {
   type RemoteSettingsPort,
   type RemoteSteer
 } from './remoteSettings'
+import { bindRememberedCodex } from '@renderer/views/Assistant/composables/codexModels'
 import { createRemoteRewind, type RemoteRewindPort } from './remoteRewind'
 import { createAttachmentReaders, prepareTurn, type PreparedTurn } from './remoteAttachments'
 
@@ -96,6 +97,7 @@ export async function runRemoteCommand(
       const error = await deps.settings.apply(command.chatId, command.settings)
       if (error) return error
     }
+    bindRememberedCodex(command.chatId)
     if (command.project?.name) deps.settings.bindProject(command.chatId, command.project)
     await startTurn(command.chatId, command.text, command.attachments, deps)
     return null

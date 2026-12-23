@@ -276,6 +276,7 @@ footer textarea { resize: none; height: 44px; }
     return el('div', { class: 'card' }, [
       el('div', { class: 'meta', text: T.approval }),
       el('div', { text: item.toolName + (item.risk ? ' · ' + item.risk : '') }),
+      item.reason ? el('div', { class: 'meta', text: item.reason }) : null,
       item.detail ? el('pre', { text: item.detail }) : null,
       item.cwd ? el('div', { class: 'meta', text: item.cwd }) : null,
       state.scope === 'operate' ? row : null

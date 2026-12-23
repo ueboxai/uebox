@@ -4,7 +4,8 @@ import { ref } from 'vue'
 
 const mocks = vi.hoisted(() => ({
   setAgentRole: vi.fn(async () => ({})),
-  codexModels: vi.fn()
+  codexModels: vi.fn(),
+  prepareCodex: vi.fn(async () => undefined)
 }))
 
 vi.mock('@renderer/api/aiProvider', () => ({
@@ -29,6 +30,7 @@ vi.mock('@renderer/api/aiProvider', () => ({
 vi.mock('@renderer/api/agentV3', () => ({
   agentV3API: {
     codexModels: mocks.codexModels,
+    prepareCodex: mocks.prepareCodex,
     listSkills: async () => ({ skills: [] }),
     thinkingLevels: async () => ({ levels: ['low'] })
   }
@@ -76,6 +78,18 @@ describe('手机上的 Codex 模型', () => {
     expect(useChatSessionsStore().getModel('c1')).toEqual(CODEX)
     expect(mocks.setAgentRole).not.toHaveBeenCalled()
     expect(await port.get('c1')).toMatchObject({ model: CODEX, harness: 'codex' })
+  })
+
+  it('上次选了 Codex，新对话就从它起步并提前打开；选回盒子的模型就恢复', async () => {
+    const port = createRemoteSettingsPort(ref(null))
+    await port.apply('c1', { model: CODEX })
+    expect((await port.options()).defaultModel).toEqual(CODEX)
+    expect(mocks.prepareCodex).toHaveBeenCalledOnce()
+
+    useChatSessionsStore().ensureSession('c2', '对话')
+    await port.apply('c2', { model: BOX })
+    expect((await port.options()).defaultModel).toEqual(BOX)
+    expect(mocks.prepareCodex).toHaveBeenCalledOnce()
   })
 
   it('聊过的对话换不到另一边', async () => {

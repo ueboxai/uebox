@@ -4,9 +4,10 @@
  * 一个进程服务所有对话，通知和请求都带 `threadId`，由 `service.ts` 分发。
  */
 
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
+import { promisify } from 'node:util'
 
 import type { CodexNotification, CodexServerRequest, RpcError } from './protocol'
 
@@ -44,8 +45,35 @@ export interface CodexClientHandlers {
 
 const STDERR_TAIL = 2000
 
-export function spawnCodex(executable: string): CodexTransport {
-  const child = spawn(executable, ['app-server'], {
+const listFeatures = async (executable: string): Promise<string> =>
+  (
+    await promisify(execFile)(executable, ['features', 'list'], {
+      windowsHide: true,
+      timeout: 10_000
+    })
+  ).stdout
+
+/**
+ * 启动参数。Windows 上用新沙盒（MXC），和 Codex 桌面版一致。
+ *
+ * 旧沙盒每次执行前要改 `~/.codex/.sandbox-bin` 的权限，那个目录是提权安装时建的、归管理员，
+ * 有的电脑上普通权限改不动，批准过的命令就全部执行失败（`helper_sandbox_lock_failed`）。
+ * 不认识这个开关的旧版带上它会直接退出，所以先问一声。
+ */
+export async function codexArgs(
+  executable: string,
+  platform: NodeJS.Platform = process.platform,
+  features: (executable: string) => Promise<string> = listFeatures
+): Promise<string[]> {
+  if (platform !== 'win32') return ['app-server']
+  const known = await features(executable).catch(() => '')
+  return /^prefer_mxc\s+(?!\s|removed)/m.test(known)
+    ? ['-c', 'features.prefer_mxc=true', 'app-server']
+    : ['app-server']
+}
+
+export function spawnCodex(executable: string, args: string[]): CodexTransport {
+  const child = spawn(executable, args, {
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true
   })

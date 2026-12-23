@@ -3708,6 +3708,10 @@ declare global {
       } | null>
       /** 本机 Codex 能用的模型。没装或没登录是空的 */
       codexModels: () => Promise<CodexHarnessModel[]>
+      /** 用户就要在 Codex 上开新对话了，让它先把对话开好 */
+      prepareCodex: (args: {
+        sessionProject?: { projectName: string; projectPath?: string } | null
+      }) => Promise<void>
       /** 这条对话绑定的模型（执行记录里那份）。没绑过为 null */
       sessionModel: (args: {
         sessionId: string

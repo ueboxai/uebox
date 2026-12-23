@@ -66,6 +66,7 @@ const MODELS = {
 function serviceWith(codex: FakeCodex, executable: string | null = 'codex'): CodexService {
   return new CodexService({
     locate: async () => executable,
+    args: async () => ['app-server'],
     spawn: codex.spawn,
     version: () => '1.0.0'
   })
@@ -123,6 +124,31 @@ describe('CodexService', () => {
     service.markLoaded('t1')
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(used.kill).not.toHaveBeenCalled()
+  })
+
+  it('提前开的对话只留一条，对得上才给，给出去就没了', async () => {
+    const codex = fakeCodex({ 'thread/start': { thread: { id: 't1' } } })
+    const service = serviceWith(codex)
+    await Promise.all([service.prepare('a', {}), service.prepare('a', {})])
+    expect(await service.takePrepared('b')).toBeNull()
+    expect(await service.takePrepared('a')).toBe('t1')
+    expect(await service.takePrepared('a')).toBeNull()
+    expect(codex.sent.filter((message) => message.method === 'thread/start')).toHaveLength(1)
+
+    await service.prepare('a', {})
+    await service.prepare('b', {})
+    expect(codex.sent.at(-1)).toMatchObject({
+      method: 'thread/unsubscribe',
+      params: { threadId: 't1' }
+    })
+    await service.shutdown()
+    expect(await service.takePrepared('b')).toBeNull()
+  })
+
+  it('提前开失败不报错，下一次照常开', async () => {
+    const service = serviceWith(fakeCodex(), null)
+    await service.prepare('a', {})
+    expect(await service.takePrepared('a')).toBeNull()
   })
 
   it('通知按对话分发，子线程的审批交给派它的那条', async () => {

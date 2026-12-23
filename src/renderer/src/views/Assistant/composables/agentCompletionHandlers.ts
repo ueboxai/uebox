@@ -1,5 +1,6 @@
 import { aiAPI } from '../../../api/ai'
 import { readWrapUp } from './agentTurnReport'
+import { finalReplyText } from './finalReplyText'
 import { isCurrentRun, unregisterAgentHandler } from './agentEventDispatcher'
 import type {
   ChatMessage,
@@ -473,7 +474,11 @@ export function createAgentCompletionHandlers(
     }
 
     if (finalText) {
-      chatStore.appendMessage(targetChatSid, finalText)
+      // 列表里的预览给结果，不给开头那句「我先看看…」
+      chatStore.appendMessage(
+        targetChatSid,
+        finalReplyText(finalText, finalAgentProcess) || finalText
+      )
     }
 
     // 任务跑完时用户没在看这条对话：侧边栏点个蓝点，他回头才知道哪条出结果了
