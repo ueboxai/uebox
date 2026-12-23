@@ -35,7 +35,7 @@ import { z } from 'zod'
 
 import { defineTool, effectiveRisk, type UnrealAgentTool } from '../../tools/defineTool'
 import { JOB_SEP, releaseAll, runWithLockOwner } from '../assetLock'
-import { ACCEPTANCE_JUDGES } from '../goalLoop'
+import { ACCEPTANCE_JUDGES, appendLaterRequest, laterRequestsOf } from '../goalLoop'
 import {
   getCallTargetProjectPath,
   getTargetProjectPath,
@@ -47,6 +47,7 @@ import { runWithEditorKey } from './editorKey'
 import {
   gateFacts,
   newSeatId,
+  withoutLegacyRequest,
   type ExternalGateFacts,
   type ExternalSeat,
   type ExternalTeamRecord,
@@ -67,9 +68,6 @@ import { getMetaTeamSeat } from './teamSeatContext'
 import { createBoardTool, createSnapshotTool, formatMail, renderBoard } from './teamTools'
 import { carryOverTasks, formatBoardCarryOver } from './boardRecap'
 import { startTeamRound } from './teamSession'
-
-/** 记给验收员的「用户最近那句话」最长多少字。同盒子里 `ipc/agentV3.ts` 截的那一截 */
-const LATEST_REQUEST_MAX = 2000
 
 /** 验收员进门时报的名字。队员不许叫这个（`team_hire` 里拦着） */
 export const ACCEPTOR = 'acceptor'
@@ -648,9 +646,9 @@ export function createExternalTeamSession(deps: ExternalTeamDeps): ExternalTeamS
         const latest = hosted ? objective?.trim() : undefined
         if ((projectPath && projectPath !== record.projectPath) || latest) {
           record = await deps.registry.update(record.id, (r) => ({
-            ...r,
+            ...withoutLegacyRequest(r),
             ...(projectPath ? { projectPath } : {}),
-            ...(latest ? { latestRequest: latest } : {})
+            ...(latest ? { requests: appendLaterRequest(laterRequestsOf(r), latest) } : {})
           }))
         }
       } else {
@@ -789,7 +787,7 @@ export function createExternalTeamSession(deps: ExternalTeamDeps): ExternalTeamS
             '',
             buildExternalAcceptancePrompt({
               objective: record.objective,
-              ...(record.latestRequest ? { latestRequest: record.latestRequest } : {}),
+              ...(laterRequestsOf(record).length ? { requests: laterRequestsOf(record) } : {}),
               report,
               howToPlay: how_to_play,
               ...(record.projectPath ? { projectPath: record.projectPath } : {}),
@@ -1168,7 +1166,7 @@ export function createExternalTeamSession(deps: ExternalTeamDeps): ExternalTeamS
       if (phase === 'round') {
         // 上一轮留下没动的「进行中 / 卡住」摆给制作人看（同盒子里开局的旧账），再开新一轮
         const since = record.state.roundStartedAt
-        const latest = latest_request?.trim().slice(-LATEST_REQUEST_MAX)
+        const latest = latest_request?.trim()
         if (since !== undefined) {
           carryOver = formatBoardCarryOver(
             carryOverTasks(await deps.storeFor(id).board(), since),
@@ -1176,9 +1174,11 @@ export function createExternalTeamSession(deps: ExternalTeamDeps): ExternalTeamS
           )
         }
         record = await deps.registry.update(id, (r) => ({
-          ...r,
+          ...withoutLegacyRequest(r),
           state: startTeamRound(r.state, now()),
-          ...(latest && r.members === 'box' ? { latestRequest: latest } : {})
+          ...(latest && r.members === 'box'
+            ? { requests: appendLaterRequest(laterRequestsOf(r), latest) }
+            : {})
         }))
         deps.hybrid?.update(record)
       }

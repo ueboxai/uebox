@@ -3,8 +3,19 @@ import { join } from 'node:path'
 import { z } from 'zod'
 
 import { writeSessionFile } from './atomicSessionFile'
-import { goalCheckSchema } from './goalLoop'
+import { goalCheckSchema, laterRequestsOf } from './goalLoop'
 import { safeSessionFileBase, sessionsDir } from './transcriptStore'
+
+/** 老记录的 `latestRequest` 转成 `requests`，之后只写 `requests` */
+function withLaterRequests<T extends { requests?: string[]; latestRequest?: string }>(
+  state: T
+): Omit<T, 'latestRequest'> {
+  const requests = laterRequestsOf(state)
+  const rest = { ...state }
+  delete rest.latestRequest
+  delete rest.requests
+  return requests.length ? { ...rest, requests } : rest
+}
 
 const optionsSchema = z.object({
   mode: z.enum(['agent', 'ask']),
@@ -79,9 +90,11 @@ const optionsSchema = z.object({
     .object({
       objective: z.string().min(1),
       /**
-       * 定下目标之后用户又说的那句话，复核和续跑拿它压过老目标（见 `GoalLoopDeps`）。
-       * 落盘是给「从断点继续」用的；`/goal` 那一轮和老记录里没有
+       * 定下目标之后用户说过的话，按先后（见 `appendLaterRequest`）。复核和续跑拿它压过老目标。
+       * `/goal` 那一轮没有
        */
+      requests: z.array(z.string()).optional(),
+      // 老记录：只记最近一句。读回来转成 `requests`，不再写
       latestRequest: z.string().optional(),
       rounds: z.number().int().min(0),
       // 复核清单，见 `goalLoop.ts` 文件头。老记录里是一句 `lastFailReason`，读回来丢掉、清单从空开始
@@ -89,6 +102,7 @@ const optionsSchema = z.object({
       mutations: z.array(z.string()),
       settled: z.boolean()
     })
+    .transform(withLaterRequests)
     .optional(),
   /**
    * 工作室模式（`/team`）。和 `goal` 一样**跨轮**：用户在团队干活途中插一句
@@ -100,7 +114,9 @@ const optionsSchema = z.object({
       objective: z.string().min(1),
       // `pm` = 项目经理模式（`/pm`），见 `TeamState.mode`。老记录里没有，按制作人模式
       mode: z.literal('pm').optional(),
-      // 开团之后用户最近那句话，见 `TeamState.latestRequest`。`/team` 那一轮和老记录里没有
+      // 开团之后用户说过的话，见 `TeamState.requests`。`/team` 那一轮没有
+      requests: z.array(z.string()).optional(),
+      // 老记录：只记最近一句。读回来转成 `requests`，不再写
       latestRequest: z.string().optional(),
       verdict: z.enum(['pass', 'fail', 'blocked']).nullable(),
       deliveries: z.number().int().min(0),
@@ -111,6 +127,7 @@ const optionsSchema = z.object({
       lastWriteAt: z.number().optional(),
       boardNudged: z.boolean().optional()
     })
+    .transform(withLaterRequests)
     .optional()
 })
 

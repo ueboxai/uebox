@@ -78,6 +78,7 @@ import { OFFLINE_UE_TOOLS } from '../tools/toolNames'
 import { createApprovalGate, type ApprovalDeps, type ApprovalMode } from './approval'
 import { VIEWPORT_CAPTURE_TOOLS } from './editorScreenshotScope'
 import { createLoopBreaker } from './loopBreaker'
+import { InstantSteering } from './instantSteering'
 import { createHookConfigReader, projectRootOf } from '../capabilities/hooks/config'
 import {
   createHookEngine,
@@ -367,8 +368,11 @@ export interface SessionContext {
    */
   team?: {
     objective: string
-    /** 开团之后用户最近那句话，见 `TeamState.latestRequest`。只带给验收员 */
-    latestRequest?: string
+    /**
+     * 开团之后用户说过的话，见 `TeamState.requests`。只带给验收员。
+     * 可变：制作人干活中途用户插的话，宿主读进上下文时追加进来（`agentV3.ts` 的 `noteLaterRequest`）
+     */
+    requests?: string[]
     store: TeamStore
     /** 验收有了结论。宿主用它记「这一局过没过验收」 */
     onVerdict?: (verdict: GoalVerdict | null) => void | Promise<void>
@@ -1080,7 +1084,8 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
       : undefined
   const teamTools = teamToolsFor(ctx, resolvedTools, teamModels)
   // 盒子里的制作人可以单干完成整个游戏，不再收走写工具；外部团队的制作人仍走 `producerTools`
-  const onlineTools = [...resolvedTools, ...teamTools]
+  const steering = ctx.isSubAgent ? undefined : new InstantSteering()
+  const onlineTools = [...resolvedTools, ...teamTools].map((tool) => steering?.wrap(tool) ?? tool)
   const offlineTools = onlineTools.filter(
     (tool) => !tool.unrealBox.namespace.startsWith('ue.') || OFFLINE_UE_TOOLS.has(tool.name)
   )
@@ -1475,6 +1480,7 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
       subscribe((event, signal) => listener(unwrapOnce(event), signal))
   }
 
+  steering?.bind(agent, blockedCalls)
   attachTeamLive(ctx, agent)
   attachProducerUsage(ctx, agent)
 
@@ -1991,7 +1997,7 @@ export function createTeamRunners(
         prompt: buildAcceptancePrompt({
           objective: team.objective,
           ...(commitments ? { commitments } : {}),
-          ...(team.latestRequest ? { latestRequest: team.latestRequest } : {}),
+          ...(team.requests?.length ? { requests: team.requests } : {}),
           report,
           howToPlay,
           ...(projectPath ? { projectPath } : {}),

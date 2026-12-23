@@ -93,4 +93,25 @@ describe('会话执行配置', () => {
     writeFileSync(join(root, 'agent-v3-sessions', 'broken.execution.json'), '{broken')
     await expect(loadExecutionOptions('broken')).rejects.toThrow()
   })
+
+  // 老记录只记最近一句（`latestRequest`）：读回来并进 `requests`，再写就只有 `requests`
+  it('老记录里的 latestRequest 读成 requests', async () => {
+    await saveExecutionOptions('legacy', { mode: 'agent' })
+    const team = { objective: 'E02', verdict: null, deliveries: 0, nudges: 0 }
+    const goal = { objective: '门', rounds: 0, checklist: [], mutations: [], settled: false }
+    writeFileSync(
+      join(root, 'agent-v3-sessions', 'legacy.execution.json'),
+      JSON.stringify({
+        mode: 'agent',
+        team: { ...team, latestRequest: '改验 CHAR-008' },
+        goal: { ...goal, latestRequest: '改成红色' }
+      })
+    )
+    const loaded = await loadExecutionOptions('legacy')
+
+    expect(loaded?.team).toEqual({ ...team, requests: ['改验 CHAR-008'] })
+    expect(loaded?.goal).toEqual({ ...goal, requests: ['改成红色'] })
+    await saveExecutionOptions('legacy', loaded!)
+    expect((await loadExecutionOptions('legacy'))?.team).toEqual(loaded?.team)
+  })
 })

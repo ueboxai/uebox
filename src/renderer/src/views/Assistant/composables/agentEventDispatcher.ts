@@ -450,9 +450,9 @@ export function initAgentEventDispatcher(): void {
   // 内核把排队的插话注入对话时会为它发一条用户消息事件，那才是「模型真看见了」
   // 的时刻 —— steer 那个 IPC 返回的 success 只代表入队成功。
   // 对不上任何待生效插话的（本轮最初的 prompt）会被 markSteerApplied 忽略。
-  on('agent-v3:user-message', (data: { sessionId: string; text: string }) => {
+  on('agent-v3:user-message', (data: { sessionId: string; text: string; steerId?: string }) => {
     if (!data?.sessionId || !data.text) return
-    const steerId = getStreamStore().markSteerApplied(data.sessionId, data.text)
+    const steerId = getStreamStore().markSteerApplied(data.sessionId, data.text, data.steerId)
     // 进了上下文就撤不回来了，留着放回输入框的草稿没用
     if (steerId) forgetSteerDraft(steerId)
   })
@@ -872,6 +872,9 @@ function progressLabel(toolName: string): string {
 
 /** 从工具的局部结果里抽一行能显示的文本 */
 function extractProgressText(partial: unknown): string {
+  if ((partial as { backgroundToolCall?: string } | undefined)?.backgroundToolCall) {
+    return i18n.global.t('assistant.steer.background')
+  }
   const content = (partial as { content?: unknown } | undefined)?.content
   if (!Array.isArray(content)) return ''
   return content

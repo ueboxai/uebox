@@ -181,7 +181,7 @@ export interface AIConfigState {
   skillLearningMode?: AgentV3SkillLearning
 
   /**
-   * agent 跑着的时候按回车，是排队还是插话。缺省 `queue`。
+   * agent 跑着的时候按回车，是排队还是插话。缺省 `steer`。
    *
    * 存在这里而不是主进程的应用设置里：判定全发生在渲染层（输入框决定这次回车
    * 走哪条路），主进程读不到也用不上。
@@ -482,15 +482,9 @@ export const useAIConfigStore = defineStore(
       config.value.skillLearningMode = mode
     }
 
-    /**
-     * 运行中按回车是排队还是插话（默认 `queue`）。
-     *
-     * 默认取排队而不是沿用老行为（插话）：用户在长任务中途打的字，绝大多数是
-     * 「等你干完顺便再做这个」。按插话处理会让模型把手里那件事丢下 —— 而它
-     * 已经跑了几分钟。想改方向的人还有那颗「插话」按钮，一眼看得见。
-     */
+    // 已经选过排队的用户保留偏好。修饰键仍然可以单次反选。
     const followUpBehavior = computed<AgentFollowUpBehavior>(
-      () => config.value.followUpBehavior ?? 'queue'
+      () => config.value.followUpBehavior ?? 'steer'
     )
 
     function setFollowUpBehavior(behavior: AgentFollowUpBehavior): void {
@@ -731,7 +725,7 @@ export const useAIConfigStore = defineStore(
         agentProvider: 'openai',
         agentPermissionMode: 'auto-edit',
         skillLearningMode: 'ask',
-        followUpBehavior: 'queue',
+        followUpBehavior: 'steer',
         sendShortcut: 'enter',
         editorScreenshotEnabled: true,
         miniChatPersistEnabled: false,

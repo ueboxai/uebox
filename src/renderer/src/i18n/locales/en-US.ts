@@ -2642,6 +2642,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     // A message typed mid-run, shown where it happened on the timeline
     steer: {
       pending: 'Not delivered yet',
+      background: 'Running in the background. Results will appear here.',
       applied: 'Sent',
       notApplied: 'Not sent',
       cancel: 'Take back to edit',
@@ -3724,9 +3725,9 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       followUpBehavior: 'Messages sent during a task',
 
       followUpBehaviorQueue: 'Handle after completion',
-      followUpBehaviorSteer: 'Steer',
+      followUpBehaviorSteer: 'Steer now',
       followUpBehaviorQueueHint: 'Process after the current task finishes.',
-      followUpBehaviorSteerHint: 'Adjust the task after the current step finishes.',
+      followUpBehaviorSteerHint: 'Steer immediately. Any UE edit in progress will finish first.',
       agentBrowserMode: 'Browser display',
 
       agentBrowser: {

@@ -34,7 +34,7 @@ import { stripEditorSnapshotBlock } from '../core/editorSnapshot'
 import { detailsForRenderer } from '../core/resultArchive'
 import { stripAttachmentBlock } from '../core/promptAttachments'
 import { parseMediaRef } from '../core/promptMedia'
-import { stripSteerContextBlock } from './steerQueue'
+import { stripSteerContextBlock, userSteerId } from './steerQueue'
 import type { QuestionPayload } from './questionChannel'
 import type { ContextComposition } from '../../../shared/contextComposition'
 
@@ -318,8 +318,14 @@ export function projectEvent(
         const userText = stripSteerContextBlock(
           stripAttachmentBlock(stripEditorSnapshotBlock(extractText(event.message)))
         )
+        const steerId = userSteerId(event.message)
         return userText
-          ? [{ channel: 'agent-v3:user-message', payload: { sessionId, text: userText } }]
+          ? [
+              {
+                channel: 'agent-v3:user-message',
+                payload: { sessionId, text: userText, ...(steerId ? { steerId } : {}) }
+              }
+            ]
           : []
       }
 
@@ -459,7 +465,7 @@ export function createEventBridge(
   sender: WebContents,
   sessionId: string,
   hooks?: {
-    onUserMessage?: (text: string) => void
+    onUserMessage?: (text: string, steerId?: string) => void
     /**
      * 这次调用按参数算的风险。改动台账靠它分辨「真删」和「预演」——
      * 渲染层只有按工具名定级的静态表，看不见 `riskFor`
@@ -484,7 +490,8 @@ export function createEventBridge(
       }
       const signal = toRunSignal(item)
       if (signal) notifyAgentRun(signal)
-      if (item.channel === 'agent-v3:user-message') hooks?.onUserMessage?.(item.payload.text)
+      if (item.channel === 'agent-v3:user-message')
+        hooks?.onUserMessage?.(item.payload.text, item.payload.steerId)
     }
     if (sender.isDestroyed()) return
     for (const item of projected) {

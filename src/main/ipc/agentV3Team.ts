@@ -125,7 +125,8 @@ export async function prepareTeam(
   liveTeams.set(ctx.sessionId, live)
   ctx.team = {
     objective: team.objective,
-    ...(team.latestRequest ? { latestRequest: team.latestRequest } : {}),
+    // 拷一份：中途插的话由 `noteLaterRequest` 同时追加到这里和执行记录里
+    ...(team.requests?.length ? { requests: [...team.requests] } : {}),
     store,
     live,
     snapshots: createTeamSnapshots(),
@@ -200,7 +201,8 @@ export async function readTeamState(sessionId: string): Promise<TeamStateView | 
   return {
     objective: team.objective,
     ...(team.mode === 'pm' ? { pm: await readPmContract(store.dirs.stateDir) } : {}),
-    ...(team.latestRequest ? { latestRequest: team.latestRequest } : {}),
+    // 任务板只显示最后一句；全部的话给验收员
+    ...(team.requests?.length ? { latestRequest: team.requests[team.requests.length - 1] } : {}),
     verdict: team.verdict,
     ...(team.verdictAt !== undefined ? { verdictAt: team.verdictAt } : {}),
     verdictStale: verdictIsStale(team.verdictAt, team.lastWriteAt, activity),

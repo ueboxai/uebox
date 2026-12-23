@@ -2588,6 +2588,7 @@ export default {
     // 运行途中插的那句话，显示在时间线上它发生的位置
     steer: {
       pending: '待送达',
+      background: '已转到后台，结果会自动显示在这里。',
       applied: '已发送',
       notApplied: '未发送',
       cancel: '撤回重新编辑',
@@ -3619,9 +3620,9 @@ export default {
       followUpBehavior: '运行中发送的消息',
 
       followUpBehaviorQueue: '完成后处理',
-      followUpBehaviorSteer: '调整方向',
+      followUpBehaviorSteer: '即时插话',
       followUpBehaviorQueueHint: '当前任务完成后处理。',
-      followUpBehaviorSteerHint: '当前步骤完成后调整任务。',
+      followUpBehaviorSteerHint: '立即调整当前任务。正在修改 UE 项目时，会等这一步完成。',
       agentBrowserMode: '浏览器显示方式',
 
       agentBrowser: {

@@ -85,6 +85,8 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
    * 活跃的流式状态映射：chatSid -> AgentStreamState
    */
   const streams = reactive(new Map<string, AgentStreamState>())
+  // 抢占很快时，模型侧的回执可能先于 invoke 的返回值到达。
+  const earlyReceipts = new WeakMap<AgentStreamState, Set<string>>()
 
   /**
    * Agent Session ID 到 Chat SID 的映射
@@ -381,7 +383,7 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
       data: {
         text,
         ...(textSynthetic ? { textSynthetic: true } : {}),
-        applied: false,
+        applied: !!steerId && !!earlyReceipts.get(state)?.delete(steerId),
         steerId,
         sessionId: agentSessionId,
         ...(images?.length ? { images: [...images] } : {}),
@@ -424,7 +426,7 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
    *
    * 返回标上的那条的 `steerId`（没有就是 undefined），调用方据此放掉撤回用的草稿。
    */
-  function markSteerApplied(agentSessionId: string, text: string): string | undefined {
+  function markSteerApplied(agentSessionId: string, text: string, id?: string): string | undefined {
     const state = getStreamByAgentSession(agentSessionId)
     if (!state) return undefined
 
@@ -434,9 +436,14 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
     for (const item of state.agentProcess) {
       if (item.type !== 'user-steer') continue
       if (item.data?.applied) continue
-      if (String(item.data?.text ?? '').trim() !== target) continue
+      if (id ? item.data?.steerId !== id : String(item.data?.text ?? '').trim() !== target) continue
       item.data.applied = true
       return typeof item.data.steerId === 'string' ? item.data.steerId : undefined
+    }
+    if (id) {
+      const receipts = earlyReceipts.get(state) ?? new Set<string>()
+      receipts.add(id)
+      earlyReceipts.set(state, receipts)
     }
     return undefined
   }

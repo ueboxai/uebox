@@ -72,6 +72,7 @@ import {
   runWithEditorScreenshotScope
 } from '../agent-v3/core/editorScreenshotScope'
 import {
+  appendLaterRequest,
   AUDITOR_HARD_JUDGES,
   buildAuditPrompt,
   checkGoalPreconditions,
@@ -219,6 +220,8 @@ function autoResumeHooks(
 ): Pick<AutoResumeHooks, 'onScheduled' | 'onResume'> {
   return {
     onScheduled: (notice) => {
+      // 失败事件被自动续跑扣下，等待期间仍接受插话，并立即唤醒退避。
+      run.ending = false
       const line =
         `[AgentV3] 会话 ${sessionId} ${notice.persistent ? '模型请求失败（自动断点续传）' : '模型连接中断'}，` +
         `${notice.delayMs / 1000} 秒后自动续跑` +
@@ -275,11 +278,47 @@ async function goalMaxRounds(): Promise<number> {
   }
 }
 
-/** 目标模式里「用户最新一句」最多带多长：它每轮复核、续跑都要再发一遍 */
-const LATEST_REQUEST_MAX_CHARS = 2000
+/**
+ * 用户插的话读进上下文了：影子队列销号，再把这句记进目标 / 团队的「用户后来说的话」。
+ *
+ * 团队一跑就是很久，用户改目标多半是在制作人干活中途插的话。原来这条路只销号不记，
+ * 验收员从头到尾看不到「改验 CHAR-008」那句（2026-12-21 真机）。只记影子队列里那条：
+ * 团队来信也走 pi.steer 但不进影子队列，撤回的那条不会有回执，两种都不算用户说过。
+ */
+function onSteerDelivered(
+  run: ActiveAgentRun,
+  ctx: SessionContext,
+  options: SessionExecutionOptions,
+  text: string,
+  id: string | undefined
+): void {
+  const queued = [...run.pendingSteers]
+  markSteerDelivered(run.pendingSteers, text, id)
+  const delivered = queued.find((item) => !run.pendingSteers.includes(item))
+  if (delivered) void noteLaterRequest(ctx, options, delivered.text)
+}
 
-function tailOf(text: string, max: number): string {
-  return text.length <= max ? text : `…${text.slice(text.length - max)}`
+async function noteLaterRequest(
+  ctx: SessionContext,
+  options: SessionExecutionOptions,
+  text: string
+): Promise<void> {
+  if (!options.goal && !options.team) return
+  if (options.goal) {
+    options.goal = { ...options.goal, requests: appendLaterRequest(options.goal.requests, text) }
+  }
+  if (options.team) {
+    const requests = appendLaterRequest(options.team.requests, text)
+    options.team = { ...options.team, requests }
+    // 验收员读的是 ctx 上这份（`runAcceptance`）
+    if (ctx.team) ctx.team.requests = requests
+  }
+  try {
+    await saveExecutionOptions(ctx.sessionId, options)
+  } catch (error) {
+    // 落盘失败不影响这一轮：内存里已经有了，验收照样读得到；丢的只是下一轮的那份
+    console.warn(`[AgentV3] 会话 ${ctx.sessionId} 记录插话失败：`, error)
+  }
 }
 
 /** 按停止之后最多等它收尾多久，超时就如实说「没停干净」 */
@@ -411,18 +450,20 @@ function attachGoalLoop(
     emit('agent-v3:goal', { sessionId: ctx.sessionId, message, level })
   const precondition = checkGoalPreconditions({ mode: options.mode })
   if (!precondition.ok) {
-    // 只在这一轮刚定目标时提醒；沿用下来的目标（带 latestRequest）在只读轮里静默跳过，
+    // 只在这一轮刚定目标时提醒；沿用下来的目标（带 requests）在只读轮里静默跳过，
     // 不然切到只读问一句就句句报「目标不可能达成」
-    if (!goal.latestRequest) report(precondition.reason!, 'warning')
+    if (!goal.requests?.length) report(precondition.reason!, 'warning')
     return undefined
   }
   const loop = createGoalLoop({
     objective: goal.objective,
-    ...(goal.latestRequest ? { latestRequest: goal.latestRequest } : {}),
+    // 取值函数：这一轮中途插的话（`noteLaterRequest`）写进的是 `options.goal`
+    requests: () => options.goal?.requests ?? [],
     maxRounds,
     initialState: goal,
     onStateChange: async (state) => {
-      options.goal = { ...goal, ...state }
+      // 以 `options.goal` 为底：中途插的话记在那上面，拿开局那份快照会把它盖掉
+      options.goal = { ...(options.goal ?? goal), ...state }
       await saveExecutionOptions(ctx.sessionId, options)
       // 收齐了界面上那行目标要跟着变
       emit('agent-v3:goal-state', { sessionId: ctx.sessionId })
@@ -1233,12 +1274,12 @@ export function registerAgentV3IPC(): void {
       const goal = goalSource
         ? {
             objective: goalSource,
-            // 沿用老目标的这一轮，用户刚说的话要压过目标原文，见 `GoalLoopDeps.latestRequest`
+            // 沿用老目标的这一轮，用户刚说的话接在之前说过的后面，见 `GoalLoopDeps.requests`。
             // promptText 是渲染层拼好的整段（知识库命中、资产库 / 工程上下文、附件正文排在前面），
-            // 用户自己的话在最后。每一轮复核和续跑都要再带一遍，只留末尾一段
+            // 用户自己的话在最后，`appendLaterRequest` 只留末尾一段
             ...(goalObjective
               ? {}
-              : { latestRequest: tailOf(promptText, LATEST_REQUEST_MAX_CHARS) }),
+              : { requests: appendLaterRequest(previousOptions?.goal?.requests, promptText) }),
             rounds: 0,
             // 用户说了新话，目标可能变了 —— 清单清空，下一轮复核按新话重拆
             checklist: [],
@@ -1255,10 +1296,10 @@ export function registerAgentV3IPC(): void {
               ? startTeamRound(newTeamState(pmObjective, 'pm'))
               : previousOptions?.team
                 ? // 沿用老团队的这一轮，记下用户刚说的话：验收员看不到对话，靠它知道目标改过什么。
-                  // 截取的口径同上面的 `goal.latestRequest`
+                  // 口径同上面的 `goal.requests`
                   startTeamRound({
                     ...previousOptions.team,
-                    latestRequest: tailOf(promptText, LATEST_REQUEST_MAX_CHARS)
+                    requests: appendLaterRequest(previousOptions.team.requests, promptText)
                   })
                 : undefined
 
@@ -1385,9 +1426,9 @@ export function registerAgentV3IPC(): void {
           : []
       run.controller.signal.throwIfAborted()
 
-      // 插话回执顺手给影子队列销号：读进上下文的那条就撤不回来了
+      // 插话回执顺手给影子队列销号：读进上下文的那条就撤不回来了。同时记给验收员 / 审计员
       const bridge = createEventBridge(sender, sessionId, {
-        onUserMessage: (text) => markSteerDelivered(run.pendingSteers, text),
+        onUserMessage: (text, id) => onSteerDelivered(run, ctx, options, text, id),
         riskOf: callRiskOf(allTools),
         freeOnFailure: runtime.freeOnFailure
       })
@@ -1832,9 +1873,9 @@ export function registerAgentV3IPC(): void {
         )
       }
 
-      // 插话回执顺手给影子队列销号：读进上下文的那条就撤不回来了
+      // 插话回执顺手给影子队列销号：读进上下文的那条就撤不回来了。同时记给验收员 / 审计员
       const bridge = createEventBridge(sender, sessionId, {
-        onUserMessage: (text) => markSteerDelivered(run.pendingSteers, text),
+        onUserMessage: (text, id) => onSteerDelivered(run, ctx, options, text, id),
         riskOf: callRiskOf(allTools),
         freeOnFailure: runtime.freeOnFailure
       })

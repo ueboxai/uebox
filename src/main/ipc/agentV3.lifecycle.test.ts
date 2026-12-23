@@ -20,7 +20,9 @@ const mock = vi.hoisted(() => ({
   fork: vi.fn(),
   audit: vi.fn(),
   codex: vi.fn(),
-  attachments: vi.fn()
+  attachments: vi.fn(),
+  /** 最近一次建事件桥时宿主挂上的回调：插话回执从这里进 */
+  bridgeHooks: undefined as { onUserMessage?: (text: string, steerId?: string) => void } | undefined
 }))
 
 /** 审计员交回一份只有一条的复核清单 */
@@ -85,7 +87,12 @@ vi.mock('../agent-v3/core/createAgent', () => ({
   createUnrealAgent: mock.create,
   runSubAgent: mock.audit
 }))
-vi.mock('../agent-v3/host/eventBridge', () => ({ createEventBridge: () => () => {} }))
+vi.mock('../agent-v3/host/eventBridge', () => ({
+  createEventBridge: (_sender: unknown, _sessionId: string, hooks: typeof mock.bridgeHooks) => {
+    mock.bridgeHooks = hooks
+    return () => {}
+  }
+}))
 vi.mock('../agent-v3/host/approvalChannel', () => ({
   createApprovalRequester: () => async () => 'approve'
 }))
@@ -155,7 +162,10 @@ const agent = {
   prompt: vi.fn(),
   continue: vi.fn(),
   abort: vi.fn(),
-  followUp: vi.fn()
+  followUp: vi.fn(),
+  steer: vi.fn(),
+  clearSteeringQueue: vi.fn(),
+  hasQueuedMessages: vi.fn(() => true)
 }
 const created = {
   agent,
@@ -390,11 +400,12 @@ describe('Agent V3 真实 IPC 生命周期', () => {
     )
   })
 
-  it('普通消息不冲掉目标：沿用原目标，复核进度清零重来，这句话记下来给复核', async () => {
+  it('普通消息不冲掉目标：沿用原目标，复核进度清零重来，这句话接在之前说过的后面记给复核', async () => {
     mock.loadOptions.mockResolvedValue({
       mode: 'agent',
       goal: {
         objective: '完成目标',
+        requests: ['门改成红色'],
         rounds: 5,
         checklist: [],
         mutations: ['x'],
@@ -407,7 +418,8 @@ describe('Agent V3 真实 IPC 生命周期', () => {
       expect.objectContaining({
         goal: {
           objective: '完成目标',
-          latestRequest: '顺便把灯调亮',
+          // 2026-12-21：只记最近一句时，前面那句「改成红色」会被这句冲掉
+          requests: ['门改成红色', '顺便把灯调亮'],
           rounds: 0,
           checklist: [],
           mutations: [],
@@ -415,6 +427,49 @@ describe('Agent V3 真实 IPC 生命周期', () => {
         }
       })
     )
+  })
+
+  /**
+   * 2026-12-21 真机：用户在团队干活中途插话「E02 做完了，改验 CHAR-008」，验收员照旧按 E02 判 ——
+   * 插话只给影子队列销了号，从没记进「用户后来说的话」。读进上下文那一刻就要记下并落盘
+   */
+  it('跑到一半插的话读进上下文后，接着记给复核', async () => {
+    mock.loadOptions.mockResolvedValue({
+      mode: 'agent',
+      goal: { objective: '完成目标', rounds: 0, checklist: [], mutations: [], settled: false }
+    })
+    let releasePrompt: () => void = () => {}
+    const reached = deferred<void>()
+    agent.prompt.mockImplementationOnce(() => {
+      reached.resolve()
+      return new Promise<void>((resolve) => {
+        releasePrompt = resolve
+      })
+    })
+    const executing = invoke('execute', { sessionId: 'goal-steer', prompt: '继续', mode: 'agent' })
+    await reached.promise
+
+    const kept = await invoke('steer', { sessionId: 'goal-steer', message: '改验 CHAR-008' })
+    const dropped = await invoke('steer', { sessionId: 'goal-steer', message: '这句撤回了' })
+    expect(
+      await invoke('cancel-steer', { sessionId: 'goal-steer', steerId: dropped.steerId })
+    ).toMatchObject({
+      success: true
+    })
+    mock.saveOptions.mockClear()
+    mock.bridgeHooks?.onUserMessage?.('改验 CHAR-008', kept.steerId as string)
+    // 团队来信也走 pi.steer，但不在影子队列里：不算用户说的
+    mock.bridgeHooks?.onUserMessage?.('[team mail m1] 我做完了')
+    await vi.waitFor(() => expect(mock.saveOptions).toHaveBeenCalledTimes(1))
+
+    expect(mock.saveOptions).toHaveBeenCalledWith(
+      'goal-steer',
+      expect.objectContaining({
+        goal: expect.objectContaining({ requests: ['继续', '改验 CHAR-008'] })
+      })
+    )
+    releasePrompt()
+    await executing
   })
 
   it('取消目标：删掉落盘的目标并通知界面；正在跑时不让取消', async () => {
