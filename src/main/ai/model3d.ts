@@ -1,3 +1,4 @@
+import { app } from 'electron'
 import { resolveApiKey } from './credentials'
 import { ModelNotConfiguredError } from './resolveModel'
 import { readSettings } from './store'
@@ -372,11 +373,11 @@ export interface Model3dJob {
   /**
    * 第二个位，含义**由适配器自己定**，上层只负责原样存取。
    *
-   * Rodin 放的是取文件用的另一个 id；Meshy 放的是任务类型（它的轮询端点按类型
-   * 分叉）；Tripo 两段共用一个 id，这里就是同一个值。做成不透明的一位，是因为
+   * Rodin 放的是取文件用的另一个 id；Tripo 和 Meshy 共用一个 id。做成不透明的一位，是因为
    * 它唯一的作用是「断点续传时能把任务接回来」—— 上层不需要看懂它。
    */
   download: string
+  retryAfterMs?: number
   /** 厂商声明本次扣掉的额度。拿不到就是 null */
   cost: number | null
   /**
@@ -467,7 +468,7 @@ interface HttpRequest {
    * 缺省 POST。
    *
    * 这一位是**第二、三个适配器逼出来的**：只看 Rodin 的话三段都是 POST，
-   * 很容易把方法写死。而 Tripo 与 Meshy 的轮询都是 `GET /task/{id}` ——
+   * 很容易把方法写死。而 Tripo 与 Meshy 的轮询都是 GET ——
    * 把 GET 发成 POST 得到的是 405，看上去像路径拼错了。
    */
   method?: 'GET' | 'POST'
@@ -486,10 +487,11 @@ interface JobProgress {
    * 文件地址就在轮询响应里。
    *
    * 同样是后两个适配器逼出来的：Rodin 要单独打一次 `/download`，而 Tripo 的
-   * `data.output` 和 Meshy 的 `model_urls` **在轮询响应里就给全了**。为它们
+   * `data.output` 和 Meshy 的 `output.model_urls` **在轮询响应里就给全了**。为它们
    * 硬造一次下载调用，就是硬造一个厂商根本没有的端点。
    */
   files?: Model3dFile[]
+  retryAfterMs?: number
   /**
    * 完成时厂商回的原始 `output`。只有 Tripo 填。
    *
@@ -530,8 +532,7 @@ interface Model3dAdapter {
   /**
    * 从提交响应里取出后续各段要用的 id。取不到返回 null。
    *
-   * 也收 `input`：有些家的轮询路径取决于**提交时选了哪种任务**（Meshy 的
-   * text-to-3d / image-to-3d 是两条端点），那个信息只在输入里，响应里没有。
+   * 也收 `input`：有些厂商的额度要按提交的选项估算。
    */
   job(payload: unknown, input: AdapterInput): Model3dJob | null
   poll(job: Model3dJob): HttpRequest
@@ -820,36 +821,15 @@ const ADAPTERS: Record<Exclude<Model3dApi, 'uebox-tasks'>, Model3dAdapter> = {
   /**
    * Meshy。
    *
-   * 与 Tripo 同构的两段式，但**端点按任务类型分叉**：单图打
-   * `/openapi/v1/image-to-3d`，多图打 `/openapi/v1/multi-image-to-3d`，
-   * 文生打 `/openapi/v1/text-to-3d`，轮询也要打回各自那一条。用错那一条拿到的是
-   * 404，看上去像 task id 过期了。
+   * 单图和多图分别提交，轮询都用 `/openapi/v2/tasks/{id}`。
    *
-   * 所以这一家的 `job.download` 存的不是另一个 id，而是**任务类型** ——
-   * 轮询时要靠它拼回正确的路径。
-   *
-   * @see https://docs.meshy.ai/en/api/image-to-3d
-   * @see https://docs.meshy.ai/en/api/multi-image-to-3d
-   * @see https://docs.meshy.ai/en/api/text-to-3d
+   * @see https://docs.meshy.ai/api/v2/image-to-3d
+   * @see https://docs.meshy.ai/api/v2/multi-image-to-3d
    */
   meshy: {
-    doc: 'https://docs.meshy.ai/en/api/image-to-3d',
+    doc: 'https://docs.meshy.ai/api/v2/image-to-3d',
 
     submit(input) {
-      /*
-       * **Meshy 的文生 3D 是两步**，而且与图生不在同一个 API 版本上：
-       *   图生：POST /openapi/v1/image-to-3d          一步出带贴图的模型
-       *   文生：POST /openapi/v2/text-to-3d           mode=preview 出**无贴图**网格
-       *         POST /openapi/v2/text-to-3d           mode=refine  拿上一步的 id 再上贴图
-       *
-       * 只发 preview 就收工的话，用户要一个带材质的模型，拿回来一个灰模 ——
-       * 任务状态是 success，账也扣了，没有任何地方报错。这正是这套适配器
-       * 一直在消灭的那类失败，所以这里**明确拒绝**，而不是给半成品。
-       *
-       * 不实现 refine 是因为它要在轮询循环里插入第二次提交（第一段完成后才能拿到
-       * 它的 task_id），是为一家厂商改整个三段式的结构。而 Meshy 的图生一步到位，
-       * 想文生也有 Tripo / Rodin 顶着 —— 真有人非要 Meshy 文生再说。
-       */
       if (input.images.length === 0) {
         throw new Model3dParamUnsupportedError(
           'meshy',
@@ -859,8 +839,10 @@ const ADAPTERS: Record<Exclude<Model3dApi, 'uebox-tasks'>, Model3dAdapter> = {
         )
       }
 
-      const body: Record<string, unknown> = { ai_model: input.modelId }
-      const kind = meshyKind(input)
+      const body: Record<string, unknown> = {
+        ai_model: MESHY_LEGACY_GEOMETRY_MODELS.get(input.modelId) ?? input.modelId
+      }
+      const kind = input.images.length >= 2 ? 'multi-image-to-3d' : 'image-to-3d'
       if (kind === 'multi-image-to-3d' && input.images.length > MESHY_MAX_IMAGES) {
         throw new Model3dParamUnsupportedError(
           'meshy',
@@ -876,11 +858,14 @@ const ADAPTERS: Record<Exclude<Model3dApi, 'uebox-tasks'>, Model3dAdapter> = {
         `data:${image.mediaType};base64,${Buffer.from(image.bytes).toString('base64')}`
       if (kind === 'multi-image-to-3d') body.image_urls = input.images.map(dataUri)
       else body.image_url = dataUri(input.images[0])
-      if (input.prompt) body.texture_prompt = input.prompt
+      if (input.material !== 'shaded') {
+        body.texture_model = 'meshy-7'
+        if (input.prompt) body.texture_prompt = input.prompt
+      }
 
       /*
        * `target_polycount` 与 `topology` **只在 `should_remesh: true` 时生效**，
-       * 而 meshy-6 / meshy-7 的 should_remesh 默认是 false。
+       * 而标准模型的 should_remesh 默认是 false。
        *
        * 不显式打开这一位，那两个参数会被**静默忽略** —— 用户点了「背景件精度」，
        * 拿回来一个几十万面的东西，账照扣，要到进引擎才发现。
@@ -893,20 +878,17 @@ const ADAPTERS: Record<Exclude<Model3dApi, 'uebox-tasks'>, Model3dAdapter> = {
         body.enable_pbr = input.material !== 'shaded'
       }
       if (input.restPose) body.pose_mode = 't-pose'
-      return { path: `/openapi/v1/${kind}`, body: JSON.stringify(body) }
+      return { path: `/openapi/v2/${kind}`, body: JSON.stringify(body) }
     },
 
-    job(payload, input) {
-      // 创建任务的响应把 id 放在 `result`，与轮询响应的 `id` 不是同一个字段名
-      const id = (payload as { result?: unknown })?.result
+    job(payload) {
+      const id = (payload as { id?: unknown } | null)?.id
       if (typeof id !== 'string' || !id) return null
-      // download 位存的是任务类型而不是另一个 id —— 轮询要靠它拼回正确的端点
-      return { poll: id, download: meshyKind(input), cost: null }
+      return { poll: id, download: id, cost: null }
     },
 
     poll(job) {
-      const kind = job.download || 'image-to-3d'
-      return { method: 'GET', path: `/openapi/v1/${kind}/${encodeURIComponent(job.poll)}` }
+      return { method: 'GET', path: `/openapi/v2/tasks/${encodeURIComponent(job.poll)}` }
     },
 
     progress(payload) {
@@ -915,15 +897,13 @@ const ADAPTERS: Record<Exclude<Model3dApi, 'uebox-tasks'>, Model3dAdapter> = {
       const percent = typeof data.progress === 'number' ? data.progress : null
       const done = status === 'SUCCEEDED'
       const failed = status === 'FAILED' || status === 'CANCELED'
+      const error = data.task_error as { message?: string } | null
+      const output = data.output as { model_urls?: unknown } | null
       return {
         done,
         failed,
-        note: failed
-          ? String(data.task_error ?? status)
-          : percent !== null && !done
-            ? `${percent}%`
-            : '',
-        files: done ? collectMeshyUrls(data.model_urls) : undefined
+        note: failed ? error?.message || status : percent !== null && !done ? `${percent}%` : '',
+        files: done ? collectMeshyUrls(output?.model_urls) : undefined
       }
     }
   }
@@ -1148,19 +1128,11 @@ const MESHY_POLYCOUNT: Readonly<Record<Model3dQuality, number>> = Object.freeze(
  */
 const MESHY_MAX_IMAGES = 4
 
-/**
- * Meshy 的端点按任务类型分叉，提交与轮询都要用同一个。
- *
- * **两张以上必须走 multi-image-to-3d。** 单图端点只有一个 `image_url`，
- * 把第 2–4 张交给它就只能丢掉，而丢掉是静默的：任务正常完成、正常扣费，
- * 只是背面仍旧是模型猜的 —— 那正好是补四视图想要消灭的那件事。
- */
-function meshyKind(input: {
-  images: unknown[]
-}): 'image-to-3d' | 'multi-image-to-3d' | 'text-to-3d' {
-  if (input.images.length >= 2) return 'multi-image-to-3d'
-  return input.images.length > 0 ? 'image-to-3d' : 'text-to-3d'
-}
+const MESHY_LEGACY_GEOMETRY_MODELS = new Map([
+  ['meshy-5', 'latest'],
+  ['meshy-6', 'meshy-7.5'],
+  ['meshy-7', 'meshy-7.1']
+])
 
 /** Tripo V3 的提交端点同样按任务类型分叉（轮询则是统一的 /tasks/{id}），理由同上 */
 function tripoKind(input: {
@@ -1217,7 +1189,7 @@ function collectTripoOutput(output: unknown): Model3dFile[] {
 }
 
 /**
- * Meshy 的 `model_urls`：一个「格式 → 地址」的字典。
+ * Meshy 的 `output.model_urls`：一个「格式 → 地址」的字典。
  *
  * 没生成的格式**整个键都不在**（不是空串），所以只能遍历实际存在的键。
  */
@@ -1329,6 +1301,17 @@ function isRetryable(status: number): boolean {
   return status === 429 || status >= 500
 }
 
+function meshyUserAgent(): string {
+  return `uebox/${app?.getVersion?.() || 'dev'}`
+}
+
+function retryAfterMs(response: Response): number | undefined {
+  const value = response.headers.get('retry-after')
+  if (!value || !/^\d+$/.test(value)) return undefined
+  const ms = Number(value) * 1000
+  return Number.isSafeInteger(ms) ? ms : undefined
+}
+
 /** 调用方的取消信号与内部超时并联；没人给信号时就只有超时 */
 function withTimeout(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
   const timeout = AbortSignal.timeout(timeoutMs)
@@ -1417,10 +1400,19 @@ async function send(
   adapter: Model3dAdapter,
   request: HttpRequest,
   signal: AbortSignal
-): Promise<unknown> {
+): Promise<{ payload: unknown; retryAfterMs?: number }> {
   const apiKey = await resolveApiKey(provider.apiKey)
   const url = `${provider.baseUrl.replace(/\/+$/, '')}${request.path}`
   const scheme = adapter.authScheme ?? 'Bearer'
+  const isMeshy = provider.model3dApi === 'meshy'
+  const isMeshyCreate = isMeshy && request.method !== 'GET'
+  const providerHeaders = isMeshy
+    ? Object.fromEntries(
+        Object.entries(provider.headers ?? {}).filter(
+          ([name]) => name.toLowerCase() !== 'user-agent'
+        )
+      )
+    : provider.headers
 
   /*
    * **网络异常也要重试**，不只是 429/5xx。
@@ -1444,7 +1436,8 @@ async function send(
           // 手动补一个 multipart/form-data 会让厂商解不出任何字段
           ...(typeof request.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
           ...(apiKey ? { Authorization: `${scheme} ${apiKey}` } : {}),
-          ...provider.headers
+          ...providerHeaders,
+          ...(isMeshy ? { 'User-Agent': meshyUserAgent() } : {})
         },
         body: request.body,
         signal
@@ -1457,16 +1450,21 @@ async function send(
       response = null
     }
     if (response && (response.ok || !isRetryable(response.status))) break
+    // 创建请求失败不代表未扣费；只有明确被限流时才重发。
+    if (isMeshyCreate && response?.status !== 429) break
     if (attempt === NETWORK_ATTEMPTS - 1) break
     // 退避：1s、2s、4s。厂商限流和网络抖动都吃这一套
-    await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt))
+    const indicatedDelay = isMeshy && response?.status === 429 ? retryAfterMs(response) : undefined
+    if (indicatedDelay !== undefined && indicatedDelay >= POLL_TIMEOUT_MS) break
+    await new Promise((resolve) => setTimeout(resolve, indicatedDelay ?? 1000 * 2 ** attempt))
+    if (isMeshy) signal.throwIfAborted()
   }
 
   if (networkError) {
     throw new Model3dRequestError(
       0,
       request.path,
-      `连了 ${NETWORK_ATTEMPTS} 次都没连上：${networkError instanceof Error ? networkError.message : String(networkError)}`,
+      `连了 ${isMeshyCreate ? 1 : NETWORK_ATTEMPTS} 次都没连上：${networkError instanceof Error ? networkError.message : String(networkError)}`,
       url
     )
   }
@@ -1477,7 +1475,10 @@ async function send(
   }
 
   try {
-    return JSON.parse(raw)
+    return {
+      payload: JSON.parse(raw),
+      retryAfterMs: isMeshy ? retryAfterMs(response) : undefined
+    }
   } catch {
     throw new Model3dRequestError(
       response.status,
@@ -1518,7 +1519,7 @@ async function uploadImage(
     `reference.${extension}`
   )
 
-  const payload = await send(provider, adapter, { path: upload.path, body: form }, signal)
+  const { payload } = await send(provider, adapter, { path: upload.path, body: form }, signal)
   const token = upload.tokenAt(payload)
   if (!token) {
     throw new Model3dRequestError(200, upload.path, '上传成功但响应里没有文件 token')
@@ -1567,10 +1568,16 @@ export async function submitModel3d(
   }
 
   const httpRequest = adapter.submit(input)
-  const payload = await send(provider, adapter, httpRequest, signal)
+  const { payload, retryAfterMs } = await send(provider, adapter, httpRequest, signal)
 
   const parsed = adapter.job(payload, input)
-  const job = parsed ? { ...parsed, providerId: provider.id } : null
+  const job = parsed
+    ? {
+        ...parsed,
+        providerId: provider.id,
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {})
+      }
+    : null
   if (!job) {
     throw new Model3dRequestError(
       200,
@@ -1588,13 +1595,14 @@ export async function pollModel3d(
   signal?: AbortSignal
 ): Promise<JobProgress> {
   const adapter = adapterOf(provider)
-  const payload = await send(
+  const { payload, retryAfterMs } = await send(
     provider,
     adapter,
     adapter.poll(job),
     withTimeout(signal, POLL_TIMEOUT_MS)
   )
-  return adapter.progress(payload)
+  const progress = adapter.progress(payload)
+  return retryAfterMs !== undefined ? { ...progress, retryAfterMs } : progress
 }
 
 /**
@@ -1621,7 +1629,7 @@ export async function fetchModel3dFiles(
   }
 
   const request = adapter.files(job)
-  const payload = await send(provider, adapter, request, withTimeout(signal, FETCH_TIMEOUT_MS))
+  const { payload } = await send(provider, adapter, request, withTimeout(signal, FETCH_TIMEOUT_MS))
   const files = adapter.parseFiles(payload)
   if (files.length === 0) throw new Model3dNoFilesError(JSON.stringify(payload).slice(0, 500))
   return files
@@ -1759,7 +1767,13 @@ export async function resumeModel3d(
     }
     if (progress.note) request.onProgress?.(progress.note)
     if (Date.now() > deadline) throw new Model3dTimeoutError(job)
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
+    await new Promise((resolve) =>
+      setTimeout(
+        resolve,
+        Math.min(progress.retryAfterMs ?? POLL_INTERVAL_MS, deadline - Date.now())
+      )
+    )
+    if (Date.now() >= deadline) throw new Model3dTimeoutError(job)
   }
 
   const files = ready.length > 0 ? ready : await fetchModel3dFiles(provider, job, request.signal)
@@ -1871,7 +1885,7 @@ export async function rigModel3d(request: RigModel3dRequest): Promise<RiggedMode
   const adapter = adapterOf(provider)
 
   const submit = async (path: string, body: Record<string, unknown>): Promise<Model3dJob> => {
-    const payload = await send(
+    const { payload } = await send(
       provider,
       adapter,
       { path, body: JSON.stringify(body) },
@@ -1966,8 +1980,11 @@ async function awaitJob(
 ): Promise<JobProgress> {
   const deadline = Date.now() + JOB_TIMEOUT_MS
   let consecutiveFailures = 0
+  let pollDelay = job.retryAfterMs ?? POLL_INTERVAL_MS
   for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
+    await new Promise((resolve) => setTimeout(resolve, Math.min(pollDelay, deadline - Date.now())))
+    if (Date.now() >= deadline) throw new Model3dTimeoutError(job)
+    pollDelay = POLL_INTERVAL_MS
     let progress: JobProgress
     try {
       progress = await pollModel3d(provider, job, request.signal)
@@ -1985,6 +2002,7 @@ async function awaitJob(
     if (progress.note) request.onProgress?.(progress.note)
     if (progress.done) return progress
     if (Date.now() > deadline) throw new Model3dTimeoutError(job)
+    pollDelay = progress.retryAfterMs ?? POLL_INTERVAL_MS
   }
 }
 

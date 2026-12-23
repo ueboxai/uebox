@@ -1218,14 +1218,13 @@ const MANUAL_ENTRIES = {
   meshy: {
     name: 'Meshy',
     env: ['MESHY_API_KEY'],
-    doc: 'https://docs.meshy.ai/en/api/image-to-3d',
-    // 发在 `ai_model` 字段。`latest` 目前指向 meshy-7，但它是**会漂的**别名 ——
-    // 想要可复现的结果就选具体版本号
+    doc: 'https://docs.meshy.ai/api/v2/image-to-3d',
+    // 只列单图和多图都支持的几何模型；贴图模型由适配器单独指定。
     models: {
       latest: model3d('latest', 'Meshy 最新版（随官方更新）', 'meshy'),
-      'meshy-7': model3d('meshy-7', 'Meshy 7', 'meshy'),
-      'meshy-6': model3d('meshy-6', 'Meshy 6', 'meshy'),
-      'meshy-5': model3d('meshy-5', 'Meshy 5', 'meshy')
+      'meshy-7.5': model3d('meshy-7.5', 'Meshy 7.5', 'meshy'),
+      'meshy-7.1': model3d('meshy-7.1', 'Meshy 7.1', 'meshy'),
+      'meshy-6-lite': model3d('meshy-6-lite', 'Meshy 6 Lite', 'meshy')
     }
   },
 
