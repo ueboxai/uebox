@@ -9,6 +9,7 @@ import { isPlanProvider } from '../../../shared/creatorPlan'
 import { isBuiltinBinding } from '../../../shared/aiProvider'
 import { BUILTIN_STT_BASE_URL } from '../../../shared/builtinStt'
 import { builtinSttEngine } from './builtin'
+import { correctSpeech } from './speechCorrection'
 import {
   STT_INPUT_SAMPLE_RATE,
   STT_PACKET_MS,
@@ -131,8 +132,11 @@ export function hasSttAdapter(baseUrl: string, plan = false): boolean {
  */
 export function openSttSession(
   binding: SttBinding,
-  onEvent: (event: SttEvent) => void
+  emit: (event: SttEvent) => void
 ): SttSessionHandle {
+  // 不管哪一家识别的，都按纠错词表改一遍。中间结果也改，免得定稿时同一个词又跳一下
+  const onEvent = (event: SttEvent): void =>
+    emit(event.type === 'user-text' ? { ...event, text: correctSpeech(event.text) } : event)
   const config: SttSessionConfig = {
     apiKey: binding.apiKey,
     baseUrl: binding.baseUrl,

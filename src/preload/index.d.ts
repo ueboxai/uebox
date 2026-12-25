@@ -10,6 +10,7 @@ import type {
   NotificationActivationResult
 } from '../shared/agentNotificationActivation'
 import type { BuiltinSttStatus, UseModelFolderResult } from '../shared/builtinStt'
+import type { SpeechTerm } from '../shared/speechTerms'
 import type { TrayAction, TrayRecentSession } from '../shared/trayActions'
 import type { SharedSkillOrigin } from '../shared/share'
 import type {
@@ -3023,6 +3024,10 @@ declare global {
         agentComputerUseEnabled: boolean
         /** 设置「模型」页用精简还是高级界面，默认精简 */
         modelConfigMode: 'simple' | 'advanced'
+        /** 语音输入的纠错词表 */
+        speechTerms: SpeechTerm[]
+        /** 语音输入自动纠正虚幻引擎术语，默认开 */
+        speechUnrealTerms: boolean
       }>
       /** 更新应用设置 */
       set: (settings: {
@@ -3047,6 +3052,8 @@ declare global {
         agentBrowserAllowLocalNetwork?: boolean
         agentComputerUseEnabled?: boolean
         modelConfigMode?: 'simple' | 'advanced'
+        speechTerms?: SpeechTerm[]
+        speechUnrealTerms?: boolean
       }) => Promise<{ success: boolean }>
       /** 设置开机自启 */
       setAutoLaunch: (enabled: boolean) => Promise<{ success: boolean }>

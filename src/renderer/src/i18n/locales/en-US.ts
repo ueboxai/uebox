@@ -4116,7 +4116,17 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       feedbackConciseHint: 'Respond to questions without proactive progress updates.',
       feedbackDetailedHint: 'Report progress after a minute without feedback during long tasks.',
       autoHangup: 'End unanswered calls automatically',
-      autoHangupDesc: 'End idle calls after three unanswered prompts.'
+      autoHangupDesc: 'End idle calls after three unanswered prompts.',
+      terms: {
+        title: 'Voice input corrections',
+        unreal: 'Correct Unreal Engine terms automatically',
+        correct: 'Correct spelling',
+        heard: 'Misheard as, separated by commas',
+        add: 'Add',
+        remove: 'Delete',
+        removeLabel: 'Delete "{term}"',
+        saveFailed: 'Failed to save voice input corrections'
+      }
     },
     miniWindow: {
       title: 'Mini window',

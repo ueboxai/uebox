@@ -4175,7 +4175,17 @@ export default {
       feedbackConciseHint: '仅响应提问，不主动汇报进度。',
       feedbackDetailedHint: '长任务无反馈满一分钟时汇报进度。',
       autoHangup: '无人回应时自动结束通话',
-      autoHangupDesc: '空闲时连续三次无人回应则结束通话。'
+      autoHangupDesc: '空闲时连续三次无人回应则结束通话。',
+      terms: {
+        title: '语音输入纠错词表',
+        unreal: '自动纠正虚幻引擎术语',
+        correct: '正确写法',
+        heard: '识别错误的写法，多个用逗号隔开',
+        add: '添加',
+        remove: '删除',
+        removeLabel: '删除「{term}」',
+        saveFailed: '纠错词表保存失败'
+      }
     },
     miniWindow: {
       title: '小窗',

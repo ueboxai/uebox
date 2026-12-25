@@ -5,6 +5,7 @@ import {
   type AgentFileAccessScope,
   type TurnCompleteNotification
 } from '../appSettingsManager'
+import type { SpeechTerm } from '../../shared/speechTerms'
 import { agentBrowser } from '../services/agentBrowser'
 import UnrealPathManagerUtil from '../utils/UnrealPathManager'
 
@@ -57,6 +58,8 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
         agentBrowserAllowLocalNetwork?: boolean
         agentComputerUseEnabled?: boolean
         modelConfigMode?: 'simple' | 'advanced'
+        speechTerms?: SpeechTerm[]
+        speechUnrealTerms?: boolean
       }
     ) => {
       if (typeof settings.autoLaunch === 'boolean') {
@@ -142,6 +145,12 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
       }
       if (settings.modelConfigMode === 'simple' || settings.modelConfigMode === 'advanced') {
         appSettingsManager.setModelConfigMode(settings.modelConfigMode)
+      }
+      if (Array.isArray(settings.speechTerms)) {
+        appSettingsManager.setSpeechCorrection({ terms: settings.speechTerms })
+      }
+      if (typeof settings.speechUnrealTerms === 'boolean') {
+        appSettingsManager.setSpeechCorrection({ unrealTerms: settings.speechUnrealTerms })
       }
       return { success: true }
     }

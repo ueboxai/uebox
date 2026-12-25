@@ -1,3 +1,4 @@
+import type { SpeechTerm } from '../shared/speechTerms'
 import type {
   BrowserGroupState,
   BrowserCommand,
@@ -3298,6 +3299,8 @@ const api = {
       assetReadonlyLock: boolean
       agentBrowserAllowLocalNetwork: boolean
       agentComputerUseEnabled: boolean
+      speechTerms: SpeechTerm[]
+      speechUnrealTerms: boolean
     }> => ipcRenderer.invoke('app-settings:get'),
     /**
      * 更新应用设置
@@ -3323,6 +3326,8 @@ const api = {
       assetReadonlyLock?: boolean
       agentBrowserAllowLocalNetwork?: boolean
       agentComputerUseEnabled?: boolean
+      speechTerms?: SpeechTerm[]
+      speechUnrealTerms?: boolean
     }): Promise<{ success: boolean }> => ipcRenderer.invoke('app-settings:set', settings),
     /**
      * 设置开机自启
