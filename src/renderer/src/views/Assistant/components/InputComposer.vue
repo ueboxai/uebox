@@ -584,6 +584,23 @@
               <PhSliders />
             </span>
           </AppTooltip>
+          <!-- 语音输入：说的话实时写进草稿，不自动发送。通话时麦克风归通话 -->
+          <AppTooltip v-if="!voiceVisible" placement="top" :title="dictationLabel">
+            <AppButton
+              shape="circle"
+              class="voice-btn dictate-btn"
+              :class="{ live: dictation.active.value }"
+              :style="{ '--mic-level': dictationLevel }"
+              :aria-label="dictationLabel"
+              :aria-pressed="dictation.active.value"
+              @click="dictation.toggle"
+            >
+              <template #icon>
+                <PhCircleNotch v-if="dictation.state.value === 'finishing'" class="icon-spin" />
+                <PhMicrophone v-else />
+              </template>
+            </AppButton>
+          </AppTooltip>
           <!--
           实时语音。点开就一直听着，说完模型直接答；要动 UE 时它会把指令
           交给现有的 Agent 链路跑（确认框、撤销栈都还在）。
@@ -602,7 +619,7 @@
             <!--
             圆环画在按钮外面，不画在按钮里 —— 通话阶段（连接 / 在听 / 在想 /
             在调工具 / 在说）由它一个人交代，按钮只管颜色和按下去的手感。
-            连接中不再换成 spinner 图标：麦克风图标一直在，外面的环负责表示在忙。
+            连接中不再换成 spinner 图标：声波图标一直在，外面的环负责表示在忙。
           -->
             <span class="voice-slot">
               <VoiceRing :phase="props.voice.phase.value" :level="props.voice.outputLevel.value" />
@@ -621,7 +638,7 @@
                 @click="toggleVoice"
               >
                 <template #icon>
-                  <PhMicrophone />
+                  <PhWaveform />
                 </template>
               </AppButton>
             </span>
@@ -780,6 +797,7 @@ import {
   PhUsersThree,
   PhClipboardText,
   PhWarning,
+  PhWaveform,
   PhX,
   PhXCircle,
   PhYoutubeLogo
@@ -827,6 +845,7 @@ import {
 import VoiceRing from './VoiceRing.vue'
 import type { RealtimeVoiceState } from '../composables/useRealtimeVoice'
 import { startVoiceIn } from '../composables/voiceAssistant'
+import { useComposerDictation } from '../composables/useComposerDictation'
 import type { ModelCheckupView, SettingsView } from '@core/shared/aiProvider'
 
 type PendingImage = ChatImageDraft
@@ -976,10 +995,10 @@ const content = computed<string>({
 const voiceVisible = computed(() => props.voice.connecting.value || props.voice.active.value)
 
 /**
- * 输入框里的麦克风：**在眼前这条对话上开口**。
+ * 输入框里的语音通话：**在眼前这条对话上开口**。
  *
  * 曾经在这儿直接开语音，对白全落到一条固定的「语音助手」对话里 ——
- * 用户在某条对话里点麦克风，本来是想接着眼前这段上下文往下聊，结果语音既看不见
+ * 用户在某条对话里点通话，本来是想接着眼前这段上下文往下聊，结果语音既看不见
  * 这条对话说过什么，说的话也不写在这儿。绑定见 `voiceAssistant.startVoiceIn`。
  */
 function toggleVoice(): void {
@@ -1016,6 +1035,88 @@ const composerContent = computed<string>({
           ? buildPmCommandDraft(value)
           : value
   }
+})
+
+// ==================== 语音输入 ====================
+function textareaElement(): HTMLTextAreaElement | null {
+  return (
+    textareaRef.value?.$el?.closest?.('textarea') ??
+    textareaRef.value?.$el?.querySelector?.('textarea') ??
+    null
+  )
+}
+
+/** 听写的几种提示共用一个 key：后来的替换前一条，不会叠成一摞 */
+const DICTATION_NOTICE_KEY = 'composer-dictation'
+
+const dictation = useComposerDictation({
+  read: () => composerContent.value,
+  save: (value) => {
+    composerContent.value = value
+  },
+  caret: () => textareaElement()?.selectionEnd ?? null,
+  // 程序改写内容后光标会跳到末尾；用户正在中间改字时要放回去
+  moveCaret: (position) => {
+    void nextTick(() => {
+      const element = textareaElement()
+      if (element && document.activeElement === element) {
+        element.setSelectionRange(position, position)
+      }
+    })
+  },
+  microphoneDeviceId: () => aiConfigStore.voiceMicrophoneDeviceId,
+  onUnheard: () =>
+    message.info({
+      key: DICTATION_NOTICE_KEY,
+      content: t('assistantInputComposer.dictation.unheard')
+    }),
+  onError: (error) =>
+    message.error({
+      key: DICTATION_NOTICE_KEY,
+      content: error || t('assistantInputComposer.dictation.unavailable')
+    }),
+  onBusy: () =>
+    message.info({
+      key: DICTATION_NOTICE_KEY,
+      content: t('assistantInputComposer.dictation.busy')
+    }),
+  onUnconfigured: () =>
+    message.warning({
+      key: DICTATION_NOTICE_KEY,
+      content: t('assistantInputComposer.dictation.unconfigured'),
+      duration: 6,
+      action: {
+        label: t('assistantInputComposer.voice.openModelSettings'),
+        onClick: () => {
+          message.destroy(DICTATION_NOTICE_KEY)
+          openModelSettings()
+        }
+      }
+    })
+})
+const dictationLabel = computed(() => {
+  switch (dictation.state.value) {
+    case 'idle':
+      return t('assistantInputComposer.dictation.start')
+    case 'starting':
+      return t('assistantInputComposer.dictation.starting')
+    case 'finishing':
+      return t('assistantInputComposer.dictation.finishing')
+    default:
+      return t('assistantInputComposer.dictation.stop')
+  }
+})
+/** 开平方：人耳对响度的感觉是压缩的，线性映射看着太迟钝 */
+const dictationLevel = computed(() => Math.min(1, Math.sqrt(dictation.level.value * 6)).toFixed(3))
+// 换了对话：后面的字不能落进另一条的草稿。sync 是为了赶在下一条识别结果之前
+watch(
+  () => props.chatSid,
+  () => dictation.stop(),
+  { flush: 'sync' }
+)
+// 开始通话：麦克风让给通话
+watch(voiceVisible, (visible) => {
+  if (visible) dictation.stop()
 })
 
 function cancelGoalMode(): void {
@@ -2927,6 +3028,13 @@ function handleFollowUpAction(): void {
  * 否则这一下点击会顺手把刚弹出来的模型设置入口又关掉。
  */
 function handlePrimaryAction(event?: Event): void {
+  // 还在听写：等最后一句写进草稿再发
+  if (dictation.active.value) {
+    void dictation.finish().then((done) => {
+      if (done) handlePrimaryAction()
+    })
+    return
+  }
   if (canSendFollowUp.value) {
     handleFollowUpAction()
     return
@@ -3051,8 +3159,13 @@ function handleKeydown(e: KeyboardEvent): void {
 
   if (skillMenuVisible.value && skillCommandMenuRef.value?.onKeydown(e)) return
 
-  // Esc：有菜单先关菜单，没有菜单而在跑就停下这一轮
+  // Esc：在听写先停听写，有菜单先关菜单，都没有而在跑就停下这一轮
   if (e.key === 'Escape') {
+    if (dictation.active.value) {
+      e.preventDefault()
+      dictation.stop()
+      return
+    }
     if (showMentionPopover.value || showWikiPopover.value || showAgentModelDropdown.value) {
       e.preventDefault()
       showMentionPopover.value = false
@@ -3094,7 +3207,17 @@ function handleKeydown(e: KeyboardEvent): void {
   if (keyAction === null || keyAction === 'newline') return
 
   e.preventDefault()
+  // 还在听写：等最后一句写进草稿再发
+  if (dictation.active.value) {
+    void dictation.finish().then((done) => {
+      if (done) submitByKey(keyAction)
+    })
+    return
+  }
+  submitByKey(keyAction)
+}
 
+function submitByKey(keyAction: 'submit' | 'submit-opposite'): void {
   /*
    * 跑着的时候这一下有两种处置，用户在设置里选默认那种，加一个修饰键
    * 对**这一条**反着来。
@@ -3474,6 +3597,15 @@ onMounted(() => {
 
 .voice-btn.live :deep(svg) {
   animation: voice-icon-engage 260ms var(--easing-bounce) 1;
+}
+
+/* 听写时按钮外的一圈跟着说话声变宽：没有它，用户看不出麦克风到底收到声音没有 */
+.dictate-btn.live {
+  box-shadow: 0 0 0 calc(var(--mic-level, 0) * var(--space-2))
+    color-mix(in srgb, var(--color-danger-solid) 28%, transparent);
+}
+.dictate-btn.live :deep(svg.icon-spin) {
+  animation: spin 1s linear infinite;
 }
 
 /* 一次性的状态交接：图标顶一下再落回，告诉用户"从现在开始在录" */

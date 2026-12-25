@@ -98,6 +98,37 @@ describe('SimpleAddProviderModal', () => {
     expect(ids.slice(0, 2)).toEqual(['chatgpt', 'kimi-code'])
   })
 
+  it('本机语音识别：地址能改，测通后存下并设为语音识别', async () => {
+    const local = {
+      ...entry('local-stt', 'local'),
+      kind: 'stt',
+      baseUrl: 'http://127.0.0.1:7860',
+      requiresApiKey: false,
+      models: [{ id: 'SenseVoiceSmall' }]
+    } as unknown as CatalogEntry
+    const draft = ref({ id: 'local-stt', baseUrl: local.baseUrl, models: local.models })
+    const setRole = vi.fn()
+    const wrapper = mountModal([], {
+      catalog: ref([...catalog, local]),
+      roles: ref({}),
+      draft,
+      startCreate: vi.fn(),
+      test: vi.fn(async () => ({ ok: true })),
+      save: vi.fn(async () => ({ ok: true })),
+      setRole
+    })
+    await wrapper.get('[data-entry-id="local-stt"]').trigger('click')
+    await wrapper.get('[data-testid="local-base-url"]').setValue('http://127.0.0.1:50000/v1')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(draft.value.baseUrl).toBe('http://127.0.0.1:50000/v1')
+    expect(setRole).toHaveBeenCalledWith('stt', {
+      providerId: 'local-stt',
+      modelId: 'SenseVoiceSmall'
+    })
+    expect(wrapper.emitted('added')).toEqual([[['local-stt']]])
+  })
+
   it('点 Box Plan 交回设置页去连接', async () => {
     const wrapper = mountModal()
     await wrapper.find('[data-testid="pick-plan"]').trigger('click')

@@ -7,6 +7,7 @@ import {
   resolveSttBinding,
   type SttSessionHandle
 } from '../ai/stt'
+import { isLocalServiceUp, localServiceOf } from '../ai/localService'
 import { isRealtimeVoiceBusy } from './realtimeVoice'
 
 /**
@@ -98,6 +99,15 @@ export function registerSpeechToTextIPC(): void {
         ok: false as const,
         reason: 'failed' as const,
         error: UNSUPPORTED_STT_MESSAGE
+      }
+    }
+    // 本机服务没有握手，没启动也照样「就绪」，用户要连说三句才等到报错。开之前先看一眼
+    const local = localServiceOf(binding.baseUrl)
+    if (local && !(await isLocalServiceUp(local))) {
+      return {
+        ok: false as const,
+        reason: 'service-down' as const,
+        address: `${local.host}:${local.port}`
       }
     }
 

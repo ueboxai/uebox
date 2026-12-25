@@ -497,7 +497,8 @@ First work out why the install failed from the output above. If you can run comm
       loggedIn: 'Signed in',
       otherRoles: 'Other uses',
       advancedLink: 'Advanced configuration',
-      sameAsMain: 'Same as main model'
+      sameAsMain: 'Same as main model',
+      installGuide: 'How to install'
     },
     list: {
       modelCount: '{count} models',
@@ -508,7 +509,9 @@ First work out why the install failed from the output above. If you can run comm
       keyReady: 'Key configured',
       keyMissing: 'Key missing',
       linked: 'Signed in',
-      noKeyNeeded: 'No key needed'
+      noKeyNeeded: 'No key needed',
+      serviceUp: 'Service running',
+      serviceDown: 'Service not running'
     },
     editor: {
       addTitle: 'New provider',
@@ -840,8 +843,7 @@ First work out why the install failed from the output above. If you can run comm
       realtimeViaPipeline:
         'Unset: calls are answered by the chat model through speech-to-text and text-to-speech, with slightly more delay.',
       stt: 'Speech to text',
-      sttDesc:
-        'Hold the voice hotkey, speak, and get text in the search box. Falls back to the realtime voice role when unset.',
+      sttDesc: 'Used for voice input. Falls back to the realtime voice role when unset.',
       sttMore:
         'Doubao STT 2.0, Alibaba Qwen-Audio ASR and SiliconFlow SenseVoice are built in — transcription-only endpoints that never talk back. A local SenseVoice or Whisper server that speaks the OpenAI transcription API works too. Dictation still works when this is empty: it falls back to the realtime voice role, but only OpenAI gpt-realtime can turn off the automatic reply there, so a Doubao realtime binding reports that voice is unavailable. Cloud recognition bills by audio duration, far cheaper than transcribing through a chat model; local recognition is free.',
       sttMissing: 'Speech to text unavailable',
@@ -881,6 +883,7 @@ First work out why the install failed from the output above. If you can run comm
       },
       access: {
         free: 'No key needed',
+        local: 'Start the service first',
         oauth: 'Sign-in supported',
         key: 'API key required'
       },
@@ -4422,7 +4425,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         },
         voice: {
           interrupt: 'Interrupt voice assistant',
-          spotlight_dictate: 'Speak an instruction'
+          spotlight_dictate: 'Voice input'
         }
       }
     },
@@ -6179,6 +6182,16 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     }
   },
   assistantInputComposer: {
+    dictation: {
+      start: 'Voice input',
+      starting: 'Opening the microphone…',
+      stop: 'Stop voice input',
+      finishing: 'Transcribing…',
+      unheard: "Couldn't make that out. Please say it again",
+      busy: 'A voice call is in progress. Hang up first',
+      unconfigured: 'No speech recognition model is set',
+      unavailable: 'Voice input is unavailable'
+    },
     mediaUploading: 'Uploading {percent}%',
     pathOnlyAttachment:
       '### File: {name}\n\nLocal path: {path}\n\nThis format was not pre-parsed. Open it with a file-reading tool if you need its contents.',
@@ -7977,6 +7990,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       busy: 'The voice assistant is in a call. Use the keyboard instead',
       vendorUnsupported:
         'This voice model can only converse. Bind a Speech to text model in Settings → Models to dictate.',
+      serviceDown: 'The local speech recognition service is not running ({address})',
       micIconLabel: 'Voice input active',
       autoSubmit: 'Sending in {seconds}s. Edit the text to delay'
     }

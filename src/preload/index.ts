@@ -69,7 +69,7 @@ const RAW_REQUEST_CHANNELS = new Set(
   `agent-v3:approval-reply agent-v3:question-reply agent-v3:mcp:get-settings
 aigc:importLocalModel aigc:save3DModelFromUrls aigc:update3DModelFolderName app:show-input-context-menu asset:confirmOverwriteResponse asset:resolveImportError
 backup:create backup:delete backup:getConfig backup:list backup:restore backup:setConfig backup:stats
-clouddrive:downloadFile db:assetFolder:search db:assetSearch:engineFacet db:assetSearch:search db:settings:get db:settings:set db:shortcut:getAll db:shortcut:resetAll db:shortcut:update
+clouddrive:downloadFile db:assetFolder:search db:assetSearch:engineFacet db:assetSearch:search db:settings:get db:settings:set db:shortcut:getAll db:shortcut:getRegistrationStatus db:shortcut:resetAll db:shortcut:update
 diagnostics:abandon-import diagnostics:dismiss-import-recovery diagnostics:list-import-recovery diagnostics:resume-import dialog:saveFile dialog:savePdfFromHtml dialog:showSaveDialog file:execute fs:writeFile
 image:deleteTask image:getActiveTasks image:getHistory image:startGeneration legacy:import-blueprints legacy:read-all-nodes legacy:scan-db legacy:select-db
 assetNote:create assetNote:delete assetNote:getById assetNote:saveImage assetNote:saveVideo assetNote:search assetNote:update
@@ -2364,6 +2364,8 @@ const api = {
     checkup: (providerId: string, modelId: string, force?: boolean) =>
       ipcRenderer.invoke('ai-provider:checkup', providerId, modelId, force),
     checkups: () => ipcRenderer.invoke('ai-provider:checkups'),
+    /** 本机服务起没起来，按服务商 id 回；不在本机的不出现 */
+    localStatus: () => ipcRenderer.invoke('ai-provider:local-status'),
     revealConfig: () => ipcRenderer.invoke('ai-provider:reveal-config'),
     /**
      * 用系统浏览器走一次 OAuth。
@@ -2817,6 +2819,24 @@ const api = {
       const listener = (_event: unknown, payload: unknown): void => handler(payload)
       ipcRenderer.on('stt:event', listener)
       return () => ipcRenderer.removeListener('stt:event', listener)
+    }
+  },
+  /** 语音热键在盒子窗口里按下时，字写进眼前的对话草稿（主进程 `composerDictation.ts`） */
+  composerDictation: {
+    /** 这个窗口现在有没有能接听写的输入框 */
+    setReady: (ready: boolean) => ipcRenderer.send('composer-dictation:ready', ready),
+    /** 收到了 keyup，这次按住结束 */
+    released: () => ipcRenderer.send('composer-dictation:released'),
+    onToggle: (handler: () => void) => {
+      const listener = (): void => handler()
+      ipcRenderer.on('composer-dictation:toggle', listener)
+      return () => ipcRenderer.removeListener('composer-dictation:toggle', listener)
+    },
+    /** 热键还按着，约 31ms 一次 */
+    onHold: (handler: () => void) => {
+      const listener = (): void => handler()
+      ipcRenderer.on('composer-dictation:hold', listener)
+      return () => ipcRenderer.removeListener('composer-dictation:hold', listener)
     }
   },
   /**

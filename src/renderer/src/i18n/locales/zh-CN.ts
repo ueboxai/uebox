@@ -506,7 +506,8 @@ export default {
       loggedIn: '已登录',
       otherRoles: '其他用途',
       advancedLink: '高级配置',
-      sameAsMain: '同主模型'
+      sameAsMain: '同主模型',
+      installGuide: '安装方法'
     },
     list: {
       modelCount: '{count} 个模型',
@@ -519,7 +520,9 @@ export default {
       keyReady: '密钥已配置',
       keyMissing: '缺少密钥',
       linked: '已登录',
-      noKeyNeeded: '无需密钥'
+      noKeyNeeded: '无需密钥',
+      serviceUp: '服务已启动',
+      serviceDown: '服务未启动'
     },
     editor: {
       addTitle: '新服务商',
@@ -823,7 +826,7 @@ export default {
       realtimeMissing: '语音通话不可用',
       realtimeViaPipeline: '未设置时，通话由主模型应答（经语音识别与语音合成），响应稍慢。',
       stt: '语音识别',
-      sttDesc: '按下语音热键说话，转写为文字填入搜索框。未配置时使用实时语音通道。',
+      sttDesc: '用于语音输入。未配置时使用实时语音通道。',
       sttMore:
         '内置豆包 STT 2.0、阿里云 Qwen-Audio ASR 与硅基流动 SenseVoice，均为仅转写、不作回答的纯识别接口；也可接入本机运行的 SenseVoice、Whisper 等 OpenAI 兼容转写服务。未配置时仍可听写，将回退到实时语音通道；但该通道仅 OpenAI gpt-realtime 可关闭自动应答，绑定豆包实时语音时按热键将提示不可用。云端识别按时长计费，费用远低于借用对话模型转写；本机识别不产生费用。',
       sttMissing: '语音识别不可用',
@@ -862,6 +865,7 @@ export default {
       },
       access: {
         free: '免配置',
+        local: '需先启动服务',
         oauth: '可登录获取',
         key: '需 API Key'
       },
@@ -4290,7 +4294,7 @@ export default {
         },
         voice: {
           interrupt: '打断语音助手',
-          spotlight_dictate: '语音下指令'
+          spotlight_dictate: '语音输入'
         }
       }
     },
@@ -6009,6 +6013,16 @@ export default {
     }
   },
   assistantInputComposer: {
+    dictation: {
+      start: '语音输入',
+      starting: '正在打开麦克风…',
+      stop: '结束语音输入',
+      finishing: '识别中…',
+      unheard: '未能识别，请重新说一遍',
+      busy: '语音通话进行中，请先挂断',
+      unconfigured: '未设置语音识别模型',
+      unavailable: '语音输入不可用'
+    },
     mediaUploading: '上传中 {percent}%',
     pathOnlyAttachment:
       '### 文件：{name}\n\n本地路径：{path}\n\n该格式未预先解析，如需读取内容，请使用读文件工具打开。',
@@ -7719,6 +7733,7 @@ export default {
        * 两种处置，却给同一句话，用户既分不清也无从下手。现在直接说怎么修。
        */
       vendorUnsupported: '当前语音模型仅支持对话；在 设置 → 模型 中绑定「语音识别」模型后即可听写',
+      serviceDown: '本机语音识别服务未启动（{address}）',
       micIconLabel: '语音输入中',
       /** 倒计时期间的提示。按 Esc 取消，改字也会把倒计时推迟 */
       autoSubmit: '{seconds} 秒后发送，编辑内容可延后'

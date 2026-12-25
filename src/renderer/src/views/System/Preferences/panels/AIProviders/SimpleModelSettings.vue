@@ -30,6 +30,7 @@ import {
   useAiProviders,
   type ModelOption
 } from './useAiProviders'
+import { useLocalServices } from './useLocalServices'
 import { describeProbeFailure } from './probeCopy'
 import { modelSwitchBlocker } from './modelSwitchCheck'
 import {
@@ -56,6 +57,7 @@ async function refreshCheckups(): Promise<void> {
   checkups.value = await aiProviderAPI.checkups().catch(() => [])
 }
 
+const localServices = useLocalServices(providers)
 const initialLoading = computed(() => state.loading.value && state.settings.value === null)
 
 // ==================== 服务商卡片 ====================
@@ -77,6 +79,11 @@ function keyMissing(group: SourceGroup): boolean {
     }
     return !key.hasKey
   })
+}
+
+/** 本机服务没启动的那几家要标出来，否则用到的时候才报连接失败 */
+function serviceDown(group: SourceGroup): boolean {
+  return group.providers.some((provider) => localServices.value[provider.id] === false)
 }
 
 async function handleAdded(providerIds: string[]): Promise<void> {
@@ -312,6 +319,9 @@ onUnmounted(() => unsubscribeLink?.())
               <span>{{ $t('aiProvider.list.modelCount', { count: modelCount(group) }) }}</span>
               <span v-if="keyMissing(group)" class="source-key warn">{{
                 $t('aiProvider.list.keyMissing')
+              }}</span>
+              <span v-else-if="serviceDown(group)" class="source-key warn">{{
+                $t('aiProvider.list.serviceDown')
               }}</span>
             </span>
           </button>

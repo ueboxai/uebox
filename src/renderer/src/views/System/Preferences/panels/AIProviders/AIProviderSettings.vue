@@ -43,6 +43,7 @@ import {
   useAiProviders,
   type ModelOption
 } from './useAiProviders'
+import { useLocalServices } from './useLocalServices'
 import { describeProbeFailure } from './probeCopy'
 
 const { t } = useI18n()
@@ -66,6 +67,7 @@ const planCardEl = ref<HTMLElement | null>(null)
  * 只卡「settings 还没到」这一段：加载失败时 loading 复位、settings 仍为 null，
  * 页面退回普通空态让人能看见出了问题，而不是永远转骨架。
  */
+const localServices = useLocalServices(providers)
 const initialLoading = computed(() => state.loading.value && state.settings.value === null)
 
 /**
@@ -256,7 +258,13 @@ function keyStatus(provider: (typeof providers.value)[number]): {
   tone: 'ok' | 'warn' | 'none'
 } {
   const key = provider.apiKey
+  if (localServices.value[provider.id] === false) {
+    return { text: t('aiProvider.list.serviceDown'), tone: 'warn' }
+  }
   if (key.kind === 'none') {
+    if (localServices.value[provider.id]) {
+      return { text: t('aiProvider.list.serviceUp'), tone: 'ok' }
+    }
     // 「一把都没存」有两种截然相反的含义，光看 kind 分不出来：
     // 本机推理（Ollama / LMStudio）确实不需要，而厂商那边是**漏填了**。
     // 不问目录的话，后者会拿到一张绿卡写着「无需密钥」，然后在调用时 401 ——

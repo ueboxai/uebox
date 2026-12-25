@@ -2220,6 +2220,7 @@ declare global {
         | { ok: false; error: import('../shared/aiProvider').ProbeFailure }
       >
       checkups: () => Promise<import('../shared/aiProvider').ModelCheckupView[]>
+      localStatus: () => Promise<Record<string, boolean>>
       revealConfig: () => Promise<void>
       oauthLogin: (
         oauthProvider: string,
@@ -2562,12 +2563,13 @@ declare global {
       /**
        * `reason` 分三类，调用方处置不同：`busy`（助手页正在通话）**静默退回打字**，
        * `unconfigured`（没绑语音识别角色）**回落到实时语音那一路**，
-       * 只有 `failed` 需要把 `error` 说给用户听。
+       * `failed` 要把 `error` 说给用户听，`service-down` 是本机识别服务没启动。
        */
       start: () => Promise<
         | { ok: true; inputSampleRate: number }
         | { ok: false; reason: 'busy' | 'unconfigured' }
         | { ok: false; reason: 'failed'; error: string }
+        | { ok: false; reason: 'service-down'; address: string }
       >
       /**
        * 「按住说话」松手了：音频到此为止，但**终稿还要**。
@@ -2579,6 +2581,13 @@ declare global {
       stop: () => Promise<{ ok: true }>
       sendAudio: (base64: string) => void
       onEvent: (handler: (payload: unknown) => void) => () => void
+    }
+    /** 语音热键在盒子窗口里按下时，字写进眼前的对话草稿 */
+    composerDictation: {
+      setReady: (ready: boolean) => void
+      released: () => void
+      onToggle: (handler: () => void) => () => void
+      onHold: (handler: () => void) => () => void
     }
     /**
      * 视觉识别 API
