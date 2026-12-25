@@ -446,6 +446,28 @@ export default {
       saveFailed: '保存失败'
     }
   },
+  builtinStt: {
+    offer: '语音输入需要下载识别模型（{size}）',
+    download: '下载',
+    downloadWithSize: '下载（{size}）',
+    resumeWithSize: '继续下载（{size}）',
+    downloadingPercent: '语音识别模型下载中（{percent}%）',
+    downloaded: '语音识别模型已下载，可以使用语音输入',
+    cancel: '取消',
+    missing: '模型未下载',
+    ready: '模型已就绪',
+    useFolder: '使用已有模型',
+    noModelInFolder: '该文件夹中没有可用的 Zipformer 流式模型或 SenseVoice 模型',
+    remove: '移除',
+    removeTitle: '删除已下载的语音识别模型？',
+    error: {
+      network: '下载中断，请检查网络后重试',
+      disk: '磁盘空间不足，无法下载语音识别模型',
+      checksum: '下载的文件不完整，请重新下载',
+      write: '无法写入模型文件，请检查磁盘权限',
+      load: '模型加载失败，请移除后重新下载'
+    }
+  },
   aiProvider: {
     title: '服务商',
     banner: {
@@ -6020,7 +6042,6 @@ export default {
       finishing: '识别中…',
       unheard: '未能识别，请重新说一遍',
       busy: '语音通话进行中，请先挂断',
-      unconfigured: '未设置语音识别模型',
       unavailable: '语音输入不可用'
     },
     mediaUploading: '上传中 {percent}%',
@@ -7734,6 +7755,8 @@ export default {
        */
       vendorUnsupported: '当前语音模型仅支持对话；在 设置 → 模型 中绑定「语音识别」模型后即可听写',
       serviceDown: '本机语音识别服务未启动（{address}）',
+      modelMissing: '语音识别模型未下载，请在 设置 → 模型 中下载',
+      modelDownloading: '语音识别模型正在下载，请使用键盘输入',
       micIconLabel: '语音输入中',
       /** 倒计时期间的提示。按 Esc 取消，改字也会把倒计时推迟 */
       autoSubmit: '{seconds} 秒后发送，编辑内容可延后'

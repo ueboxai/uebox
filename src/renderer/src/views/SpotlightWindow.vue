@@ -302,6 +302,12 @@ async function beginDictation(): Promise<void> {
   if (failure === 'vendor-unsupported') {
     dictationNotice.value = t('spotlightWindow.dictation.vendorUnsupported')
   }
+  if (failure === 'model-missing') {
+    dictationNotice.value = t('spotlightWindow.dictation.modelMissing')
+  }
+  if (failure === 'model-downloading') {
+    dictationNotice.value = t('spotlightWindow.dictation.modelDownloading')
+  }
   // 其余几类 `start` 已经通过 onError 把话说清楚了，这里不再覆盖它
 }
 

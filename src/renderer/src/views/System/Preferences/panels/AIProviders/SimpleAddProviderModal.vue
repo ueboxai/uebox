@@ -16,7 +16,7 @@ import AppModal from '@renderer/components/AppModal.vue'
 import { message } from '@renderer/utils/messageManager'
 import { aiProviderAPI } from '@renderer/api/aiProvider'
 import { isPlanProvider } from '@core/shared/creatorPlan'
-import { BUILTIN_BROWSER_PROVIDER_ID, type CatalogEntry } from '@core/shared/aiProvider'
+import { isBuiltinProvider, type CatalogEntry } from '@core/shared/aiProvider'
 import { TAB_SECTIONS, isLocalEntry, sectionOf, type SectionKey } from './providerCatalogSections'
 import type { AiProvidersState } from './useAiProviders'
 import { describeProbeFailure } from './probeCopy'
@@ -97,7 +97,7 @@ const officialEntries = computed(() => {
   return props.state.catalog.value.filter(
     (item) =>
       (item.kind === 'chat' || item.kind === 'stt') &&
-      item.id !== BUILTIN_BROWSER_PROVIDER_ID &&
+      !isBuiltinProvider(item.id) &&
       !isPlanProvider(item.id) &&
       (!q || item.displayName.toLowerCase().includes(q) || item.id.includes(q))
   )

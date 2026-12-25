@@ -13,7 +13,7 @@ import { message } from '@renderer/utils/messageManager'
 import { aiProviderAPI } from '@renderer/api/aiProvider'
 import { isPlanProvider } from '@core/shared/creatorPlan'
 import {
-  BUILTIN_BROWSER_PROVIDER_ID,
+  isBuiltinProvider,
   bindingSeesImages,
   MODEL_ROLES,
   modelLabelWithBadge,
@@ -21,6 +21,8 @@ import {
   type ModelRole,
   type ProviderLinkPreview
 } from '@core/shared/aiProvider'
+import { BUILTIN_STT_PROVIDER_ID } from '@core/shared/builtinStt'
+import BuiltinSttModels from './BuiltinSttModels.vue'
 import CreatorPlanCard from './CreatorPlanCard.vue'
 import SimpleAddProviderModal from './SimpleAddProviderModal.vue'
 import SimpleProviderModal from './SimpleProviderModal.vue'
@@ -126,7 +128,7 @@ const modelGroups = computed<RoleGroup[]>(() => {
   const merged = new Map<string, RoleGroup>()
   for (const provider of [
     ...providers.value,
-    ...catalog.value.filter((entry) => entry.id === BUILTIN_BROWSER_PROVIDER_ID)
+    ...catalog.value.filter((entry) => isBuiltinProvider(entry.id))
   ]) {
     // 中转站拆出来的几个来源在这里是同一家：按地址叫名字、合成一组，不露出内部的拆分
     const sourceName = isRelayProvider(provider) ? hostOf(provider.baseUrl) : provider.displayName
@@ -354,6 +356,9 @@ onUnmounted(() => unsubscribeLink?.())
             <div v-else-if="pending[role]?.error" class="role-status error">
               {{ pending[role]?.error }}
             </div>
+            <BuiltinSttModels
+              v-if="role === 'stt' && roles.stt?.providerId === BUILTIN_STT_PROVIDER_ID"
+            />
           </div>
           <a-skeleton-button
             v-if="initialLoading"

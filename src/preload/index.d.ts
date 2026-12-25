@@ -9,6 +9,7 @@ import type {
   NotificationActivatePayload,
   NotificationActivationResult
 } from '../shared/agentNotificationActivation'
+import type { BuiltinSttStatus, UseModelFolderResult } from '../shared/builtinStt'
 import type { TrayAction, TrayRecentSession } from '../shared/trayActions'
 import type { SharedSkillOrigin } from '../shared/share'
 import type {
@@ -2563,11 +2564,15 @@ declare global {
       /**
        * `reason` 分三类，调用方处置不同：`busy`（助手页正在通话）**静默退回打字**，
        * `unconfigured`（没绑语音识别角色）**回落到实时语音那一路**，
-       * `failed` 要把 `error` 说给用户听，`service-down` 是本机识别服务没启动。
+       * `failed` 要把 `error` 说给用户听，`service-down` 是本机识别服务没启动，
+       * `model-missing` / `model-downloading` 是内置识别的模型还没下载 / 正在下载。
        */
       start: () => Promise<
         | { ok: true; inputSampleRate: number }
-        | { ok: false; reason: 'busy' | 'unconfigured' }
+        | {
+            ok: false
+            reason: 'busy' | 'unconfigured' | 'model-missing' | 'model-downloading'
+          }
         | { ok: false; reason: 'failed'; error: string }
         | { ok: false; reason: 'service-down'; address: string }
       >
@@ -2581,6 +2586,17 @@ declare global {
       stop: () => Promise<{ ok: true }>
       sendAudio: (base64: string) => void
       onEvent: (handler: (payload: unknown) => void) => () => void
+    }
+    /** 内置语音识别的模型 */
+    builtinStt: {
+      status: () => Promise<BuiltinSttStatus>
+      /** 开始下载就返回，进度走 `onChanged`。「语音识别」还没选模型时顺便选上内置的 */
+      download: () => Promise<void>
+      cancel: () => Promise<void>
+      /** 弹出选择文件夹的窗口 */
+      useFolder: () => Promise<UseModelFolderResult>
+      remove: () => Promise<void>
+      onChanged: (handler: (status: BuiltinSttStatus) => void) => () => void
     }
     /** 语音热键在盒子窗口里按下时，字写进眼前的对话草稿 */
     composerDictation: {

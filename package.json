@@ -148,6 +148,7 @@
     "pinia-plugin-persistedstate": "^4.7.1",
     "pinyin-pro": "^3.29.5",
     "sharp": "^0.35.6",
+    "sherpa-onnx-node": "2.0.4",
     "side-channel-list": "1.0.1",
     "side-channel-map": "1.0.1",
     "side-channel-weakmap": "1.0.2",

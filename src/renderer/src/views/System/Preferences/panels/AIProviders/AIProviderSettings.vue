@@ -23,7 +23,7 @@ import { useI18n } from 'vue-i18n'
 import { message } from '@renderer/utils/messageManager'
 import { isPlanProvider } from '@core/shared/creatorPlan'
 import {
-  BUILTIN_BROWSER_PROVIDER_ID,
+  isBuiltinProvider,
   bindingSeesImages,
   findVisionCapableRole,
   missingForVoicePipeline,
@@ -34,6 +34,8 @@ import {
   type ProviderLinkPreview
 } from '@core/shared/aiProvider'
 import AppModal from '@renderer/components/AppModal.vue'
+import { BUILTIN_STT_PROVIDER_ID } from '@core/shared/builtinStt'
+import BuiltinSttModels from './BuiltinSttModels.vue'
 import CreatorPlanCard from './CreatorPlanCard.vue'
 import ProviderCatalogModal from './ProviderCatalogModal.vue'
 import ModelManagerModal from './ModelManagerModal.vue'
@@ -304,19 +306,19 @@ interface RoleModelGroup {
   options: RoleModelOption[]
 }
 
-/** 内置浏览器免添加，不进「添加服务商」目录 */
+/** 盒子自带的免添加，不进「添加服务商」目录 */
 const addableCatalog = computed(() =>
-  catalog.value.filter((entry) => entry.id !== BUILTIN_BROWSER_PROVIDER_ID)
+  catalog.value.filter((entry) => !isBuiltinProvider(entry.id))
 )
 
 /**
  * Provider 在菜单里只出现一次，模型名不再被一长串相同前缀挤掉。
- * 内置浏览器不在 providers 里，从目录补进来 —— 检索角色直接就能选。
+ * 盒子自带的不在 providers 里，从目录补进来 —— 对应的角色直接就能选。
  */
 const modelGroups = computed<RoleModelGroup[]>(() =>
   [
     ...providers.value,
-    ...catalog.value.filter((entry) => entry.id === BUILTIN_BROWSER_PROVIDER_ID)
+    ...catalog.value.filter((entry) => isBuiltinProvider(entry.id))
   ].map((provider) => ({
     id: provider.id,
     name: provider.displayName,
@@ -572,6 +574,9 @@ async function handleRoleChange(role: ModelRole, value: string | undefined): Pro
               </span>
             </div>
             <div class="setting-desc">{{ $t(`aiProvider.roles.${role}Desc`) }}</div>
+            <BuiltinSttModels
+              v-if="role === 'stt' && roles.stt?.providerId === BUILTIN_STT_PROVIDER_ID"
+            />
             <div v-if="role === 'realtime' && voiceViaPipeline" class="setting-desc">
               {{ $t('aiProvider.roles.realtimeViaPipeline') }}
             </div>

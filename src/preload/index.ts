@@ -2821,6 +2821,19 @@ const api = {
       return () => ipcRenderer.removeListener('stt:event', listener)
     }
   },
+  /** 内置语音识别的模型：下载、复用已有的、看状态（主进程 `ipc/builtinStt.ts`） */
+  builtinStt: {
+    status: () => ipcRenderer.invoke('builtin-stt:status'),
+    download: () => ipcRenderer.invoke('builtin-stt:download'),
+    cancel: () => ipcRenderer.invoke('builtin-stt:cancel'),
+    useFolder: () => ipcRenderer.invoke('builtin-stt:use-folder'),
+    remove: () => ipcRenderer.invoke('builtin-stt:remove'),
+    onChanged: (handler: (status: unknown) => void) => {
+      const listener = (_event: unknown, status: unknown): void => handler(status)
+      ipcRenderer.on('builtin-stt:changed', listener)
+      return () => ipcRenderer.removeListener('builtin-stt:changed', listener)
+    }
+  },
   /** 语音热键在盒子窗口里按下时，字写进眼前的对话草稿（主进程 `composerDictation.ts`） */
   composerDictation: {
     /** 这个窗口现在有没有能接听写的输入框 */

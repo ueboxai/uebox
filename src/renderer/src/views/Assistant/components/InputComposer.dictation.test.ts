@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(),
   finish: vi.fn(),
   setReady: vi.fn(),
+  offer: vi.fn(),
   hotkey: { toggle: null as null | (() => void) }
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
@@ -40,6 +41,8 @@ vi.mock('@renderer/api/composerDictation', () => ({
     onHold: () => () => {}
   }
 }))
+
+vi.mock('@renderer/composables/builtinSttDownload', () => ({ offerBuiltinStt: mocks.offer }))
 
 let options: VoiceDictationOptions
 let state: Ref<string>
@@ -198,13 +201,25 @@ describe('输入框听写', () => {
     expect(wrapper.find('.dictate-btn').exists()).toBe(false)
   })
 
-  it('没设置识别模型：提示里能直接打开模型设置', async () => {
-    mocks.start.mockReturnValue('unconfigured')
+  it.each(['unconfigured', 'vendor-unsupported', 'model-missing', 'model-downloading'])(
+    '没有能用的识别模型（%s）：去问要不要下载内置的',
+    async (failure) => {
+      mocks.start.mockReturnValue(failure)
+      mocks.offer.mockResolvedValue(false)
+      await wrapper.get('.dictate-btn').trigger('click')
+      await flushPromises()
+      expect(mocks.offer).toHaveBeenCalledOnce()
+      expect(mocks.start).toHaveBeenCalledOnce()
+    }
+  )
+
+  it('内置的模型其实已经在：选上之后直接接着听写', async () => {
+    mocks.start.mockReturnValueOnce('unconfigured')
+    mocks.offer.mockResolvedValue(true)
     await wrapper.get('.dictate-btn').trigger('click')
     await flushPromises()
-    const notice = mocks.message.warning.mock.calls[0][0]
-    notice.action.onClick()
-    expect(mocks.push).toHaveBeenCalledWith({ path: '/preferences', query: { tab: 'models' } })
+    expect(mocks.start).toHaveBeenCalledTimes(2)
+    expect(state.value).toBe('listening')
   })
 
   it('热键走同一条路；卸载后不再占着热键', async () => {

@@ -846,6 +846,7 @@ import VoiceRing from './VoiceRing.vue'
 import type { RealtimeVoiceState } from '../composables/useRealtimeVoice'
 import { startVoiceIn } from '../composables/voiceAssistant'
 import { useComposerDictation } from '../composables/useComposerDictation'
+import { offerBuiltinStt } from '@renderer/composables/builtinSttDownload'
 import type { ModelCheckupView, SettingsView } from '@core/shared/aiProvider'
 
 type PendingImage = ChatImageDraft
@@ -1080,19 +1081,7 @@ const dictation = useComposerDictation({
       key: DICTATION_NOTICE_KEY,
       content: t('assistantInputComposer.dictation.busy')
     }),
-  onUnconfigured: () =>
-    message.warning({
-      key: DICTATION_NOTICE_KEY,
-      content: t('assistantInputComposer.dictation.unconfigured'),
-      duration: 6,
-      action: {
-        label: t('assistantInputComposer.voice.openModelSettings'),
-        onClick: () => {
-          message.destroy(DICTATION_NOTICE_KEY)
-          openModelSettings()
-        }
-      }
-    })
+  onUnconfigured: offerBuiltinStt
 })
 const dictationLabel = computed(() => {
   switch (dictation.state.value) {

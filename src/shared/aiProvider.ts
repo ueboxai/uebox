@@ -10,6 +10,8 @@
  * 渲染层可以提交 `apiKeyValue`，但拿回来的永远只是 `hasKey: boolean`。
  */
 
+import { BUILTIN_STT_PROVIDER_ID } from './builtinStt'
+
 /**
  * 厂商接口协议。
  *
@@ -386,6 +388,22 @@ export type ProviderKind =
  * 角色绑定指向它时不要求 providers 里有这一条。
  */
 export const BUILTIN_BROWSER_PROVIDER_ID = 'builtin-browser'
+
+/** 盒子自带、不用添加的来源，和它们各自能担任的角色 */
+const BUILTIN_PROVIDER_ROLES: Readonly<Record<string, ModelRole>> = Object.freeze({
+  [BUILTIN_BROWSER_PROVIDER_ID]: 'search',
+  [BUILTIN_STT_PROVIDER_ID]: 'stt'
+})
+
+/** 盒子自带的来源：不进服务商列表和「添加服务商」目录，对应的角色直接就能选 */
+export function isBuiltinProvider(providerId: string): boolean {
+  return Object.hasOwn(BUILTIN_PROVIDER_ROLES, providerId)
+}
+
+/** 这个角色绑的是盒子自带的来源，providers 里没有它也算数 */
+export function isBuiltinBinding(role: ModelRole, providerId: string): boolean {
+  return isBuiltinProvider(providerId) && BUILTIN_PROVIDER_ROLES[providerId] === role
+}
 
 export const PROVIDER_KINDS: readonly ProviderKind[] = Object.freeze([
   'chat',
@@ -895,7 +913,8 @@ export function missingForVoicePipeline(
     source.providers.find((item) => item.id === source.roles[role]?.providerId)
   const missing: ModelRole[] = []
   const stt = bound('stt')
-  if (!stt || stt.kind !== 'stt' || !sttUsable(stt)) missing.push('stt')
+  const builtinStt = isBuiltinBinding('stt', source.roles.stt?.providerId ?? '')
+  if (!builtinStt && (!stt || stt.kind !== 'stt' || !sttUsable(stt))) missing.push('stt')
   if (bound('tts')?.kind !== 'tts') missing.push('tts')
   if (!VOICE_PIPELINE_BRAIN_ROLES.some((role) => source.roles[role])) missing.push('chat')
   return missing

@@ -24,6 +24,7 @@ import { registerVisionIPC } from './vision'
 import { registerAttachmentIPC } from './attachment'
 import { registerRealtimeVoiceIPC } from './realtimeVoice'
 import { registerSpeechToTextIPC } from './speechToText'
+import { registerBuiltinSttIPC } from './builtinStt'
 import { registerComposerDictationIPC } from '../composerDictation'
 import { registerVideoThumbnailIPC } from './videoThumbnail'
 import { registerVideoCompressIPC } from './videoCompress'
@@ -124,6 +125,7 @@ export function registerAllIPC(setAppIconTheme: SetAppIconTheme): void {
 
   // 注册语音识别（听写）IPC。和上面那条是两条独立的连接，见 speechToText.ts
   registerSpeechToTextIPC()
+  registerBuiltinSttIPC()
   registerComposerDictationIPC()
 
   // 注册视频缩略图相关 IPC（视频首帧截取）

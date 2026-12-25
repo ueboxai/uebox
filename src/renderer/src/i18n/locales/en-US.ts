@@ -436,6 +436,28 @@ First work out why the install failed from the output above. If you can run comm
       saveFailed: 'Save failed'
     }
   },
+  builtinStt: {
+    offer: 'Voice input needs a speech recognition model ({size})',
+    download: 'Download',
+    downloadWithSize: 'Download ({size})',
+    resumeWithSize: 'Resume download ({size})',
+    downloadingPercent: 'Downloading the speech recognition model ({percent}%)',
+    downloaded: 'Speech recognition model downloaded. Voice input is ready',
+    cancel: 'Cancel',
+    missing: 'Model not downloaded',
+    ready: 'Model ready',
+    useFolder: 'Use existing model',
+    noModelInFolder: 'No usable streaming Zipformer or SenseVoice model in this folder',
+    remove: 'Remove',
+    removeTitle: 'Delete the downloaded speech recognition model?',
+    error: {
+      network: 'Download interrupted. Check your network and try again',
+      disk: 'Not enough disk space for the speech recognition model',
+      checksum: 'The downloaded file is incomplete. Download it again',
+      write: 'Cannot write the model file. Check disk permissions',
+      load: 'The model failed to load. Remove it and download again'
+    }
+  },
   aiProvider: {
     title: 'Providers',
     banner: {
@@ -6189,7 +6211,6 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       finishing: 'Transcribing…',
       unheard: "Couldn't make that out. Please say it again",
       busy: 'A voice call is in progress. Hang up first',
-      unconfigured: 'No speech recognition model is set',
       unavailable: 'Voice input is unavailable'
     },
     mediaUploading: 'Uploading {percent}%',
@@ -7991,6 +8012,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       vendorUnsupported:
         'This voice model can only converse. Bind a Speech to text model in Settings → Models to dictate.',
       serviceDown: 'The local speech recognition service is not running ({address})',
+      modelMissing: 'The speech recognition model is not downloaded. Get it in Settings → Models',
+      modelDownloading: 'The speech recognition model is downloading. Use the keyboard for now',
       micIconLabel: 'Voice input active',
       autoSubmit: 'Sending in {seconds}s. Edit the text to delay'
     }

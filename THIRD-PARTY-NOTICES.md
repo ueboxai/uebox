@@ -105,6 +105,20 @@ zip 本身即对应源码；来源与版本记录在
 [`resources/blender-mcp/blender-mcp-source.json`](resources/blender-mcp/blender-mcp-source.json)，
 由 `scripts/fetch-blender-mcp.mjs` 取得并按 commit 核对。本体的 Apache-2.0 不替代它。
 
+## sherpa-onnx / ONNX Runtime — Apache-2.0 / MIT
+
+内置语音识别使用未修改的 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.4
+（`sherpa-onnx-node` 与当前平台的预编译包，Apache-2.0，全文见 [`LICENSE`](LICENSE)）。
+预编译包内含 Microsoft [ONNX Runtime](https://github.com/microsoft/onnxruntime)（MIT，全文见
+[`licenses/ONNXRuntime-MIT.txt`](licenses/ONNXRuntime-MIT.txt)）。
+
+识别模型不随包提供，由用户在盒子里点击下载：
+
+- `sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01`：k2-fsa，Apache-2.0
+- `SenseVoiceSmall`（`sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17`）：FunAudioLLM / 阿里巴巴通义
+  实验室，由 k2-fsa 转换为 ONNX，适用
+  [FunASR Model License](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)
+
 ## 其他双许可组件
 
 | 组件 | 上游许可选项 | 本项目采用 |

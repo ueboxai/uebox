@@ -6685,5 +6685,22 @@ export const GENERATED_CATALOG: readonly CatalogEntry[] = Object.freeze([
         "displayName": "Kling 4.5 Preview（3–45 秒，480p / 1080p）"
       }
     ]
+  },
+  {
+    "id": "builtin-stt",
+    "displayName": "内置语音识别",
+    "group": "stt",
+    "kind": "stt",
+    "protocol": "openai-completions",
+    "baseUrl": "builtin:stt",
+    "apiKeyUrl": "https://github.com/k2-fsa/sherpa-onnx",
+    "requiresApiKey": false,
+    "hasLogo": false,
+    "models": [
+      {
+        "id": "zipformer-sensevoice",
+        "displayName": "SenseVoice"
+      }
+    ]
   }
 ] as CatalogEntry[])

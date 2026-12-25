@@ -1,7 +1,11 @@
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, type ComputedRef } from 'vue'
 import { composerDictationAPI } from '@renderer/api/composerDictation'
 import { HOLD_TAP_THRESHOLD_MS, useHoldWatch } from '@renderer/composables/useHoldWatch'
-import { useVoiceDictation, type VoiceDictation } from '@renderer/composables/useVoiceDictation'
+import {
+  useVoiceDictation,
+  type DictationFailure,
+  type VoiceDictation
+} from '@renderer/composables/useVoiceDictation'
 import { stopReadAloud } from './useReadAloud'
 import { createDictationDraft } from './dictationDraft'
 
@@ -39,6 +43,14 @@ function disclaim(handlers: (typeof claimants)[number]): void {
   composerDictationAPI.setReady(false)
 }
 
+/** 没有能用的识别模型。都交给同一处去问要不要下载内置的 */
+const NO_MODEL: ReadonlySet<DictationFailure> = new Set<DictationFailure>([
+  'unconfigured',
+  'vendor-unsupported',
+  'model-missing',
+  'model-downloading'
+])
+
 export interface ComposerDictationOptions {
   read: () => string
   save: (value: string) => void
@@ -49,8 +61,8 @@ export interface ComposerDictationOptions {
   onUnheard: () => void
   onError: (message: string) => void
   onBusy: () => void
-  /** 没有能用来听写的模型 */
-  onUnconfigured: () => void
+  /** 没有能用来听写的模型。回 true 表示现在有了，接着听写 */
+  onUnconfigured: () => Promise<boolean>
 }
 
 export interface ComposerDictation {
@@ -88,7 +100,10 @@ export function useComposerDictation(options: ComposerDictationOptions): Compose
     stopReadAloud()
     const failure = await dictation.start()
     if (failure === 'busy') options.onBusy()
-    if (failure === 'unconfigured' || failure === 'vendor-unsupported') options.onUnconfigured()
+    if (failure && NO_MODEL.has(failure)) {
+      const mine = round
+      if ((await options.onUnconfigured()) && mine === round) await dictation.start()
+    }
     // 其余几类 `start` 已经通过 onError 说清楚了
   }
 

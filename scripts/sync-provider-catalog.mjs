@@ -725,6 +725,14 @@ export const CURATED = [
     displayName: '硅基流动 SenseVoice'
   },
   {
+    id: 'builtin-stt',
+    group: 'stt',
+    // 盒子自带的引擎，不访问任何地址。值和 src/shared/builtinStt.ts 的 BUILTIN_STT_BASE_URL 一致
+    baseUrl: 'builtin:stt',
+    displayName: '内置语音识别',
+    requiresApiKey: false
+  },
+  {
     id: 'local-stt',
     group: 'stt',
     // Gradio 网页界面的默认地址：SenseVoice 官方 webui.py、各种一键包都是它，
@@ -1396,6 +1404,16 @@ const MANUAL_ENTRIES = {
       'FunAudioLLM/SenseVoiceSmall': {
         id: 'FunAudioLLM/SenseVoiceSmall',
         name: 'SenseVoice Small'
+      }
+    }
+  },
+  'builtin-stt': {
+    name: '内置语音识别',
+    doc: 'https://github.com/k2-fsa/sherpa-onnx',
+    models: {
+      'zipformer-sensevoice': {
+        id: 'zipformer-sensevoice',
+        name: 'SenseVoice'
       }
     }
   },
@@ -2252,6 +2270,7 @@ const NO_LOGO = new Set([
   'sunoapi-music',
   'builtin-browser',
   'searxng',
+  'builtin-stt',
   'local-stt',
   'local-tts'
 ])

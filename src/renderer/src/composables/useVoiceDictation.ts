@@ -40,12 +40,15 @@ import i18n from '@renderer/i18n'
  * - `vendor-unsupported`：回落到实时语音那一路，而绑的是豆包 —— 它做不到
  *   「只转写不回答」。**绑一个「语音识别」模型就能绕过这一条**
  * - `unconfigured`：识别和实时语音两个角色都没绑
+ * - `model-missing` / `model-downloading`：选的是内置识别，模型还没下载 / 正在下载
  * - `failed` / `mic-denied`：连接建不起来 / 麦克风没给权限
  */
 export type DictationFailure =
   | 'busy'
   | 'vendor-unsupported'
   | 'unconfigured'
+  | 'model-missing'
+  | 'model-downloading'
   | 'failed'
   | 'mic-denied'
 
@@ -61,7 +64,7 @@ interface DictationChannel {
     | { ok: true }
     | {
         ok: false
-        reason: 'busy' | 'vendor-unsupported' | 'unconfigured' | 'failed' | 'service-down'
+        reason: Exclude<DictationFailure, 'mic-denied'> | 'service-down'
         error?: string
         address?: string
       }
