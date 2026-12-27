@@ -307,35 +307,35 @@ interface RoleModelGroup {
 }
 
 /** 盒子自带的免添加，不进「添加服务商」目录 */
-const addableCatalog = computed(() =>
-  catalog.value.filter((entry) => !isBuiltinProvider(entry.id))
-)
+const addableCatalog = computed(() => catalog.value.filter((entry) => !isBuiltinProvider(entry.id)))
 
 /**
  * Provider 在菜单里只出现一次，模型名不再被一长串相同前缀挤掉。
  * 盒子自带的不在 providers 里，从目录补进来 —— 对应的角色直接就能选。
  */
 const modelGroups = computed<RoleModelGroup[]>(() =>
-  [
-    ...providers.value,
-    ...catalog.value.filter((entry) => isBuiltinProvider(entry.id))
-  ].map((provider) => ({
-    id: provider.id,
-    name: provider.displayName,
-    options: provider.models.map((model) => {
-      const modelName = model.displayName || model.id
-      return {
-        value: `${provider.id}::${model.id}`,
-        label: modelOptionLabel(provider.displayName, modelLabelWithBadge(modelName, model.badge)),
-        modelName,
-        badge: model.badge,
-        description: model.description,
-        kind: provider.kind,
-        supportsVision: model.supportsVision === true,
-        allowedRoles: model.allowedRoles
-      }
+  [...providers.value, ...catalog.value.filter((entry) => isBuiltinProvider(entry.id))].map(
+    (provider) => ({
+      id: provider.id,
+      name: provider.displayName,
+      options: provider.models.map((model) => {
+        const modelName = model.displayName || model.id
+        return {
+          value: `${provider.id}::${model.id}`,
+          label: modelOptionLabel(
+            provider.displayName,
+            modelLabelWithBadge(modelName, model.badge)
+          ),
+          modelName,
+          badge: model.badge,
+          description: model.description,
+          kind: provider.kind,
+          supportsVision: model.supportsVision === true,
+          allowedRoles: model.allowedRoles
+        }
+      })
     })
-  }))
+  )
 )
 
 /** 过滤规则连同它的理由都在 useAiProviders.ts 里，那边有测试守着 */
