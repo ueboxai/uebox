@@ -92,6 +92,12 @@ async function handleAdded(providerIds: string[]): Promise<void> {
   showAdd.value = false
   await Promise.all([state.load(), refreshCheckups()])
   const group = groups.value.find((item) => item.providers.some((p) => providerIds.includes(p.id)))
+  if (
+    !roles.value.video &&
+    group?.providers.some((p) => providerIds.includes(p.id) && p.videoApi === 'relay-video')
+  ) {
+    showOtherRoles.value = true
+  }
   if (group) openGroupKey.value = group.key
 }
 

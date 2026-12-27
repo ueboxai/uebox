@@ -129,6 +129,34 @@ describe('SimpleAddProviderModal', () => {
     expect(wrapper.emitted('added')).toEqual([[['local-stt']]])
   })
 
+  it.each(['muse-video-2', 'kling-4.5-preview'])(
+    '视频中转通过用户填写的地址和密钥连接，模型列表不可用时可补填 %s',
+    async (modelId) => {
+      const relayConnect = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, needsModelId: true, error: { code: 'listEmpty' } })
+        .mockResolvedValueOnce({ ok: true, data: { providerIds: ['relay-example-video'] } })
+      Object.assign(window.api.aiProvider, { relayConnect })
+      const startCreate = vi.fn()
+      const test = vi.fn()
+      const wrapper = mountModal([], { startCreate, test })
+      await wrapper.get('[data-testid="pick-relay"]').trigger('click')
+      const baseUrl = 'https://api.example/v1/videos/generations'
+      await wrapper.get('[data-testid="relay-base-url"]').setValue(baseUrl)
+      await wrapper.get('[data-testid="relay-api-key"]').setValue(' test-key ')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(relayConnect).toHaveBeenNthCalledWith(1, { baseUrl, apiKey: 'test-key' })
+      await wrapper.get('[data-testid="relay-model-id"]').setValue(modelId)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(relayConnect).toHaveBeenNthCalledWith(2, { baseUrl, apiKey: 'test-key', modelId })
+      expect(wrapper.emitted('added')).toEqual([[['relay-example-video']]])
+      expect(startCreate).not.toHaveBeenCalled()
+      expect(test).not.toHaveBeenCalled()
+    }
+  )
+
   it('点 Box Plan 交回设置页去连接', async () => {
     const wrapper = mountModal()
     await wrapper.find('[data-testid="pick-plan"]').trigger('click')

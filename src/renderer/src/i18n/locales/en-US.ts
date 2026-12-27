@@ -649,10 +649,13 @@ First work out why the install failed from the output above. If you can run comm
       },
       musicApi: 'Music API',
       videoApi: 'Video API',
+      relayVideoHint:
+        'Available models depend on the list returned by your relay. Duration, resolution and reference media can affect the cost. Drafts and upgrades are billed separately. Use public URLs or upload local files through your configured object storage.',
       videoApis: {
         'ark-video': 'Volcengine Ark Seedance',
         'minimax-video': 'MiniMax Hailuo',
-        'kling-video': 'Kling AI'
+        'kling-video': 'Kling AI',
+        'relay-video': 'Video relay (/videos/generations)'
       },
       vendorApiDesc:
         'Usually selected from the API URL. For custom gateways, follow the provider instructions.',
@@ -773,6 +776,8 @@ First work out why the install failed from the output above. If you can run comm
         'This provider does not offer a model list. Enter the model ID from its documentation.',
       listUnsupportedProtocol:
         'This protocol has no common model-list endpoint. Enter the model ID by hand.',
+      relayVideoEndpoint:
+        'The model ID alone cannot identify the video protocol. Go back and enter the full endpoint ending in /videos/generations.',
       listUnsupportedCodex:
         'The ChatGPT subscription endpoint does not expose a model list. See the built-in catalog, or enter one from the official announcements.',
       listHttpError: 'Could not fetch the model list.',
@@ -4169,7 +4174,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       title: 'Object storage',
       enable: 'Enable object storage',
       enableDesc:
-        'Connect your own S3-compatible bucket. Features that need files in the cloud use it; today that is images, video and audio in chat, plus local reference videos for video generation',
+        'Connect your own S3-compatible bucket for images, video and audio in chat and for local reference files used in video generation.',
       connectedSummary: '{provider} · {bucket} ({region})',
       edit: 'Edit',
       advanced: 'Advanced settings',

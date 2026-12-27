@@ -54,6 +54,8 @@ export type ImageApi =
   | 'openai-images'
   /** 同上，但**不发** `response_format` —— gpt-image 全家永远回 base64，给了就 400 */
   | 'gpt-images'
+  /** 图片中转站，按型号发送比例、分辨率和参考链接，支持异步任务 */
+  | 'relay-images'
   /** 同上，但**不发** `size` —— xAI 只认自己的比例参数，给了尺寸会被打回 */
   | 'grok-images'
   /** 硅基流动自成一套：`batch_size` / `image_size`，也不认 `response_format` */
@@ -193,11 +195,18 @@ export type VideoApi =
    * @see https://klingai.com/document-api/api/video/4-5-preview/text-to-video
    */
   | 'kling-video'
+  /** 视频中转协议，POST /videos/generations，按平台任务 id 轮询。 */
+  | 'relay-video'
   /**
    * Box Plan 的异步任务接口（`/tasks`，见 Box Plan 协议 05-tasks）。
    * 视频、3D、音乐共用一个客户端：`src/main/ai/creatorPlan/tasks.ts`。
    */
   | 'uebox-tasks'
+
+/** 仅用于用户已填写的地址。其他兼容网关可指定完整端点或手动选择协议。 */
+export function isKnownMediaRelay(baseUrl: string): boolean {
+  return /^https?:\/\/api\.toapis\.(cn|com)(?:\/v1)?\/*$/i.test(baseUrl)
+}
 
 /**
  * 生成 3D 网格接口的形状。
@@ -1223,6 +1232,8 @@ export type ProbeErrorCode =
   | 'listUnsupportedGenerative'
   /** 该协议没有通用的 /models */
   | 'listUnsupportedProtocol'
+  /** 由用户确认自定义中转的实际视频端点，避免按同名模型猜协议。 */
+  | 'relayVideoEndpoint'
   /** ChatGPT 订阅只有 /responses 一个端点 */
   | 'listUnsupportedCodex'
   /** /models 回了非 2xx，`raw` 是状态码 */

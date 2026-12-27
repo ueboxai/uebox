@@ -1,3 +1,4 @@
+import { relayImageModel } from '../../shared/relayImageModels'
 import { migrateRetiredModel } from './retiredModels'
 import { defaultSpeechVoice } from '../../shared/speech'
 import { randomUUID } from 'crypto'
@@ -17,6 +18,7 @@ import {
 import {
   isDoubaoRealtimeBaseUrl,
   isOpenAiRealtimeModelId,
+  isKnownMediaRelay,
   model3dApiFromBaseUrl,
   OPENAI_DEFAULT_REALTIME_VOICE,
   PROVIDER_KINDS,
@@ -153,6 +155,11 @@ function normalizeModel(
   const stored = str(source.id)
   if (!stored) return null
   const id = migrateRetiredModel(stored, baseUrl)
+  // 升级旧中转配置时也要覆盖同名直连模型的参数表，保留用户自定义的显示名。
+  const relay =
+    kind === 'image' && (isKnownMediaRelay(baseUrl) || source.imageApi === 'relay-images')
+      ? relayImageModel(id)
+      : undefined
   return {
     id,
     // 换了型号，旧名字（「Seedream 5.0」）就不对了，交给目录里的名字
@@ -202,6 +209,7 @@ function normalizeModel(
     imageSizes: kind === 'image' ? normalizeImageSizeTiers(source.imageSizes) : undefined,
     imageAspectRatios:
       kind === 'image' ? normalizeImageAspectRatios(source.imageAspectRatios) : undefined,
+    ...relay,
     teamPreference:
       kind === 'chat' && (source.teamPreference === 'prefer' || source.teamPreference === 'avoid')
         ? source.teamPreference
@@ -232,6 +240,7 @@ const IMAGE_APIS: readonly ImageApi[] = [
   'minimax-images',
   'uebox-images',
   'codex-images',
+  'relay-images',
   'modelscope-images'
 ]
 
@@ -346,14 +355,23 @@ function migrateProtocol(protocol: ProviderProtocol, baseUrl: string): ProviderP
   return protocol
 }
 
-const VIDEO_APIS: readonly VideoApi[] = ['ark-video', 'minimax-video', 'kling-video', 'uebox-tasks']
+const VIDEO_APIS: readonly VideoApi[] = [
+  'ark-video',
+  'minimax-video',
+  'kling-video',
+  'relay-video',
+  'uebox-tasks'
+]
 
 function normalizeVideoApi(value: unknown): VideoApi | undefined {
+  // 早期预设的来源 ID、密钥引用和历史任务令牌保持不变，只映射协议名。
+  if (value === 'toapis-video') return 'relay-video'
   return VIDEO_APIS.find((api) => api === value)
 }
 
 /** 按域名认视频厂商。与 model3dApiFromBaseUrl 同一个套路 */
 function videoApiFromBaseUrl(baseUrl: string): VideoApi | undefined {
+  if (isKnownMediaRelay(baseUrl) || /\/videos\/generations$/i.test(baseUrl)) return 'relay-video'
   if (/volces\.com|volcengine\.com/i.test(baseUrl)) return 'ark-video'
   if (/minimaxi?\.(com|io|chat)/i.test(baseUrl)) return 'minimax-video'
   if (/klingai\.com/i.test(baseUrl)) return 'kling-video'

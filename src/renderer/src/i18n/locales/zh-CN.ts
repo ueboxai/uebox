@@ -654,10 +654,13 @@ export default {
       },
       musicApi: '音乐接口',
       videoApi: '视频接口',
+      relayVideoHint:
+        '可用型号取决于中转站返回的模型列表。时长、分辨率和参考素材会影响费用，样片和转正片分别计费。可使用公网链接，本地素材会上传到你配置的对象存储。',
       videoApis: {
         'ark-video': '火山方舟 Seedance（即梦）',
         'minimax-video': 'MiniMax 海螺',
-        'kling-video': '可灵'
+        'kling-video': '可灵',
+        'relay-video': '视频中转（/videos/generations）'
       },
       vendorApiDesc: '通常会根据 API 地址自动选择；自建网关请按服务商说明设置。',
       protocol: '接口协议',
@@ -767,6 +770,8 @@ export default {
       unknown: '连接失败，服务商未返回原因。',
       listUnsupportedGenerative: '此服务商不支持获取模型列表，请按其文档填写模型 ID。',
       listUnsupportedProtocol: '该协议没有通用的模型列表接口，请手动填写模型 ID。',
+      relayVideoEndpoint:
+        '无法从型号确认视频协议。请返回并填写以 /videos/generations 结尾的完整视频接口地址。',
       listUnsupportedCodex:
         'ChatGPT 订阅接口不提供模型列表。可用型号见内置清单，或按官方公告手动填写。',
       listHttpError: '获取模型列表失败。',
@@ -3966,7 +3971,7 @@ export default {
       title: '对象存储',
       enable: '启用对象存储',
       enableDesc:
-        '接入自有的 S3 兼容存储桶，供需要将文件上传到云端的功能使用，目前包括对话中的图片和音视频，以及视频生成所用的本地参考视频',
+        '接入自有的 S3 兼容存储桶，供需要将文件上传到云端的功能使用，目前包括对话中的图片和音视频，以及视频生成所用的本地参考素材',
       connectedSummary: '{provider} · {bucket}（{region}）',
       edit: '修改',
       advanced: '高级设置',

@@ -187,6 +187,37 @@ describe('SimpleModelSettings', () => {
     expect(wrapper.find('[data-role="chat"] .role-status.error').exists()).toBe(true)
   })
 
+  it('中转站有多个视频型号且尚未绑定时展开视频选择，保留单张卡片', async () => {
+    const wrapper = await mountPage()
+    const id = 'relay-api-relay-cn-video'
+    current = {
+      ...current,
+      providers: [
+        ...current.providers,
+        {
+          ...current.providers[0],
+          id,
+          kind: 'video',
+          videoApi: 'relay-video',
+          models: [{ id: 'muse-video-2' }, { id: 'kling-4.5-preview' }]
+        }
+      ]
+    }
+    wrapper.getComponent(stubs.SimpleAddProviderModal).vm.$emit('added', [id])
+    await flushPromises()
+    expect(wrapper.findAll('[data-group-key]')).toHaveLength(1)
+    const video = wrapper.get('[data-role="video"]')
+    expect(video.findAll('.option').map((item) => item.attributes('data-value'))).toEqual([
+      id + '::muse-video-2',
+      id + '::kling-4.5-preview'
+    ])
+    expect(setRoles).not.toHaveBeenCalled()
+    video.getComponent(SelectStub).vm.$emit('change', id + '::kling-4.5-preview')
+    await flushPromises()
+    expect(current.roles.video).toEqual({ providerId: id, modelId: 'kling-4.5-preview' })
+    expect(checkup).not.toHaveBeenCalled()
+  })
+
   it('点卡片打开这个服务商', async () => {
     const wrapper = await mountPage()
     await wrapper.find('[data-group-key]').trigger('click')
