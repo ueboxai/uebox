@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 
+import { THINKING_CHOICES } from '../../../shared/thinkingLevels'
 import { writeSessionFile } from './atomicSessionFile'
 import { goalCheckSchema, laterRequestsOf } from './goalLoop'
 import { safeSessionFileBase, sessionsDir } from './transcriptStore'
@@ -19,9 +20,7 @@ function withLaterRequests<T extends { requests?: string[]; latestRequest?: stri
 
 const optionsSchema = z.object({
   mode: z.enum(['agent', 'ask']),
-  thinkingLevel: z
-    .enum(['auto', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
-    .optional(),
+  thinkingLevel: z.enum(THINKING_CHOICES).optional(),
   /** 「快速」开关，续跑沿用这一轮的。见 `supportsFastMode` */
   fastMode: z.boolean().optional(),
   skillLearning: z.enum(['off', 'ask', 'auto']).optional(),

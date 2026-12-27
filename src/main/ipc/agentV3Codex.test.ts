@@ -22,7 +22,7 @@ vi.mock('electron', () => ({
   app: { getPath: () => mock.documents, getVersion: () => '1.0.0' },
   ipcMain: { handle: vi.fn(), on: vi.fn(), removeListener: vi.fn() }
 }))
-vi.mock('../agent-v3/external/codex/run', () => ({ runCodexTurn: mock.run, BOX_EFFORTS: [] }))
+vi.mock('../agent-v3/external/codex/run', () => ({ runCodexTurn: mock.run }))
 vi.mock('../agent-v3/capabilities/mcp', () => ({
   mcpServerStatus: () => ({ running: mock.mcpRunning })
 }))
@@ -52,10 +52,10 @@ vi.mock('./agentV3Runs', () => ({
   acceptsSteer: (run: { ending?: boolean }) => !run.ending
 }))
 
-import { CodexNotInstalledError } from '../agent-v3/external/codex/service'
+import { CodexNotInstalledError, codexService } from '../agent-v3/external/codex/service'
 
 import type { ActiveAgentRun } from './agentV3Runs'
-import { executeCodex, steerCodex, usesCodex } from './agentV3Codex'
+import { codexThinkingLevels, executeCodex, steerCodex, usesCodex } from './agentV3Codex'
 
 const MODEL = { providerId: 'codex-cli', modelId: 'gpt-x' }
 
@@ -89,6 +89,26 @@ beforeEach(() => {
   mock.run.mockResolvedValue({ stopped: false })
   mock.load.mockResolvedValue(undefined)
   mock.save.mockResolvedValue(undefined)
+})
+
+it('只列出所选 Codex 模型实际支持的模式', async () => {
+  const list = vi.spyOn(codexService, 'listModels').mockResolvedValue([
+    {
+      id: 'gpt-6.3-astra',
+      name: 'Astra',
+      efforts: ['medium', 'max', 'ultra', 'persistent', 'unknown'],
+      defaultEffort: 'medium'
+    },
+    { id: 'other', name: 'Other', efforts: ['high', 'ultra'], defaultEffort: 'high' }
+  ])
+  try {
+    expect(await codexThinkingLevels('gpt-6.3-astra')).toMatchObject({
+      levels: ['medium', 'max', 'ultra', 'persistent']
+    })
+    expect(await codexThinkingLevels('other')).toMatchObject({ levels: ['high', 'ultra'] })
+  } finally {
+    list.mockRestore()
+  }
 })
 
 describe('usesCodex', () => {

@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path'
 import { app, ipcMain } from 'electron'
 
 import { isCodexHarness, type CodexHarnessModel } from '../../shared/codexHarness'
+import { CODEX_EFFORTS } from '../../shared/thinkingLevels'
 import type { AgentStartRejectionCode, SteerRejectionCode } from '../../shared/agentRunRejection'
 import { mcpServerStatus } from '../agent-v3/capabilities/mcp'
 import { hostUrl, readHostSettings } from '../agent-v3/capabilities/mcp/hostStore'
@@ -27,12 +28,7 @@ import type { SessionModel } from '../agent-v3/core/sessionModel'
 import type { SessionProjectScope } from '../agent-v3/core/sessionScope'
 import { parsePmCommand, parseTeamCommand } from '../agent-v3/core/team/teamCommand'
 import type { CodexPermissionMode } from '../agent-v3/external/codex/approvals'
-import {
-  BOX_EFFORTS,
-  prepareCodexThread,
-  runCodexTurn,
-  type CodexSteer
-} from '../agent-v3/external/codex/run'
+import { prepareCodexThread, runCodexTurn, type CodexSteer } from '../agent-v3/external/codex/run'
 import { CodexNotInstalledError, codexService } from '../agent-v3/external/codex/service'
 import { createApprovalRequester } from '../agent-v3/host/approvalChannel'
 import type { AgentV3Event } from '../agent-v3/host/eventBridge'
@@ -267,7 +263,7 @@ export async function codexThinkingLevels(modelId: string): Promise<unknown> {
   const model = (await codexService.listModels()).find((item) => item.id === modelId)
   if (!model) return null
   return {
-    levels: BOX_EFFORTS.filter((level) => model.efforts.includes(level)),
+    levels: CODEX_EFFORTS.filter((level) => model.efforts.includes(level)),
     levelMap: {},
     modelId,
     fastMode: false

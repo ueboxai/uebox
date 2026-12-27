@@ -17,6 +17,12 @@ import {
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 describe('会话执行配置', () => {
+  it.each(['ultra', 'persistent'] as const)('续跑保留 Codex 的 %s 模式', async (thinkingLevel) => {
+    const options = { mode: 'agent', thinkingLevel, codex: { threadId: 'abc' } } as const
+    await saveExecutionOptions(thinkingLevel, options)
+    expect(resumeExecutionOptions(await loadExecutionOptions(thinkingLevel))).toEqual(options)
+  })
+
   it('目标、复核次数和上次卡点可以跨进程重新读取', async () => {
     const goal = {
       objective: '完成用户目标',

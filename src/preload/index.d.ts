@@ -11,6 +11,7 @@ import type {
 } from '../shared/agentNotificationActivation'
 import type { BuiltinSttStatus, UseModelFolderResult } from '../shared/builtinStt'
 import type { SpeechTerm } from '../shared/speechTerms'
+import type { ThinkingLevelChoice } from '../shared/thinkingLevels'
 import type { TrayAction, TrayRecentSession } from '../shared/trayActions'
 import type { SharedSkillOrigin } from '../shared/share'
 import type {
@@ -4026,15 +4027,7 @@ declare global {
    * `auto` 是额外的一档，表示**不指定**，让模型按自己的默认来 ——
    * 与「最低」不是一回事，也是默认值：加上这个开关不会悄悄改掉所有人的行为。
    */
-  type AgentV3ThinkingLevel =
-    | 'auto'
-    | 'off'
-    | 'minimal'
-    | 'low'
-    | 'medium'
-    | 'high'
-    | 'xhigh'
-    | 'max'
+  type AgentV3ThinkingLevel = ThinkingLevelChoice
 
   /**
    * 技能沉淀档位。

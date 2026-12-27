@@ -6172,8 +6172,14 @@ export default {
         medium: '中',
         high: '高',
         xhigh: '极高',
-        max: '最高'
+        max: '最高',
+        ultra: 'Ultra',
+        persistent: '持续模式'
       },
+      ultraDesc: '自动分派子任务',
+      persistentDesc: '持续处理长任务',
+      switchToCodex: '切换到 Codex CLI',
+      newCodexChat: '要使用 {modes}，请新建对话，在 Codex CLI 下选择同名模型。',
       fast: '快速',
       fastDesc: '响应更快，额度消耗约 2 倍'
     },

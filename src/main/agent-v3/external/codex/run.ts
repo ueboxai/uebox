@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto'
 
 import type { CodexHarnessModel } from '../../../../shared/codexHarness'
+import { isCodexMode, STANDARD_EFFORTS } from '../../../../shared/thinkingLevels'
 import type { AgentV3Event } from '../../host/eventBridge'
 
 import {
@@ -89,19 +90,15 @@ export function toCodexInput(text: string, images: string[]): CodexUserInput[] {
   ]
 }
 
-/** 盒子里有的思考档位，从低到高 */
-export const BOX_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
-
 /** 盒子的思考档位 → 这个模型认的档位。没有对应的就用离它最近的一头 */
 export function effortFor(level: string, model: CodexHarnessModel | undefined): string | undefined {
   if (!model || model.efforts.length === 0) return undefined
   if (model.efforts.includes(level)) return level
-  if (level === 'off' || level === 'minimal') return model.efforts[0]
-  // `max` 再往上（ultra、persistent）会自己派子任务、一直跑下去，不能当成最近的一档
-  if (level === 'max' || level === 'xhigh') {
-    return model.efforts.filter((effort) => BOX_EFFORTS.includes(effort)).at(-1)
-  }
-  return model.defaultEffort
+  const ordinary = STANDARD_EFFORTS.filter((effort) => model.efforts.includes(effort))
+  if (level === 'off' || level === 'minimal') return ordinary[0]
+  // 换模型时只回落到普通档位，不能替用户打开自动分工或持续模式。
+  if (level === 'max' || level === 'xhigh' || isCodexMode(level)) return ordinary.at(-1)
+  return isCodexMode(model.defaultEffort) ? ordinary[0] : model.defaultEffort
 }
 
 function threadSettings(

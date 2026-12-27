@@ -6331,8 +6331,14 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         medium: 'Medium',
         high: 'High',
         xhigh: 'Extra high',
-        max: 'Max'
+        max: 'Max',
+        ultra: 'Ultra',
+        persistent: 'Persistent'
       },
+      ultraDesc: 'Delegate subtasks automatically',
+      persistentDesc: 'Keep working on long tasks',
+      switchToCodex: 'Switch to Codex CLI',
+      newCodexChat: 'To use {modes}, start a new chat and select the same model under Codex CLI.',
       fast: 'Fast',
       fastDesc: 'Faster responses, uses about 2× quota'
     },

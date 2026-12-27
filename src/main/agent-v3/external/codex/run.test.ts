@@ -39,6 +39,7 @@ function setup(
   options: {
     replies?: Record<string, Reply>
     input?: Partial<CodexTurnInput>
+    model?: typeof MODEL
     loaded?: string[]
     prepared?: string
   } = {}
@@ -65,7 +66,7 @@ function setup(
     },
     isLoaded: (id: string) => loaded.has(id),
     markLoaded: (id: string) => loaded.add(id),
-    listModels: async () => [MODEL],
+    listModels: async () => [options.model ?? MODEL],
     takePrepared
   } as unknown as CodexSessionPort
 
@@ -116,6 +117,15 @@ const completed = { turn: { id: 'turn-1', status: 'completed' } }
 afterEach(() => vi.useRealTimers())
 
 describe('runCodexTurn', () => {
+  it.each(['ultra', 'persistent'])('把明确选择的 %s 交给 Codex 执行', async (effort) => {
+    const model = { ...MODEL, id: 'gpt-6.3-astra', efforts: ['max', 'ultra', 'persistent'] }
+    const run = setup({ model, input: { model: model.id, thinkingLevel: effort } })
+    await run.steer
+    run.notify('turn/completed', completed)
+    await run.result
+    expect(run.calls[1]).toMatchObject(['turn/start', { model: model.id, effort }])
+  })
+
   it('新对话：开一条、存下 id、说完就结束', async () => {
     const run = setup({ input: { boxMcp: { url: 'http://127.0.0.1:1/', headers: { A: 'b' } } } })
     await run.steer
@@ -289,6 +299,9 @@ it('没有的思考档位用离它最近的', () => {
   expect(effortFor('off', MODEL)).toBe('low')
   expect(effortFor('max', MODEL)).toBe('high')
   expect(effortFor('max', { ...MODEL, efforts: ['low', 'high', 'ultra'] })).toBe('high')
+  expect(effortFor('xhigh', { ...MODEL, efforts: ['high', 'persistent'] })).toBe('high')
+  expect(effortFor('persistent', { ...MODEL, efforts: ['max', 'ultra'] })).toBe('max')
+  expect(effortFor('ultra', { ...MODEL, efforts: ['persistent', 'high'] })).toBe('high')
   expect(effortFor('auto', MODEL)).toBe('medium')
   expect(effortFor('high', undefined)).toBeUndefined()
 })

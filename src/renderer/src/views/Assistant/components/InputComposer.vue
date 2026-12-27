@@ -453,7 +453,11 @@
               <span class="mode-trigger-glow" />
             </AppButton>
             <Transition name="mode-dropdown">
-              <div v-if="showThinkingDropdown" class="mode-dropdown thinking-dropdown">
+              <div
+                v-if="showThinkingDropdown"
+                class="mode-dropdown thinking-dropdown"
+                :style="{ maxBlockSize: agentModelDropdownMaxHeight }"
+              >
                 <button
                   v-for="opt in thinkingOptions"
                   :key="opt.value"
@@ -467,6 +471,13 @@
                     {{ opt.label }}
                     <!-- 厂商给这一档起了别名时跟在后面，和厂商文档对得上 -->
                     <span v-if="opt.alias" class="thinking-alias">({{ opt.alias }})</span>
+                  </span>
+                  <span v-if="isCodexMode(opt.value)" class="mode-option-desc">
+                    {{
+                      onCodex
+                        ? t(`assistantInputComposer.thinking.${opt.value}Desc`)
+                        : t('assistantInputComposer.thinking.switchToCodex')
+                    }}
                   </span>
                   <div v-if="effectiveThinkingLevel === opt.value" class="mode-option-check">
                     <PhCheck />
@@ -492,6 +503,13 @@
                     <PhCheck />
                   </div>
                 </button>
+                <div v-if="codexAlternative?.started" class="mode-dropdown-note">
+                  {{
+                    t('assistantInputComposer.thinking.newCodexChat', {
+                      modes: codexAlternative.modes.map(thinkingLevelName).join(' / ')
+                    })
+                  }}
+                </div>
               </div>
             </Transition>
           </div>
@@ -755,6 +773,7 @@ import {
   loadCodexModels
 } from '../composables/codexModels'
 import { isCodexHarness } from '@core/shared/codexHarness'
+import { CODEX_MODES, isCodexMode } from '@core/shared/thinkingLevels'
 import {
   CHAT_AUDIO_EXTENSIONS,
   CHAT_DOC_EXTENSIONS,
@@ -1437,9 +1456,36 @@ const thinkingSupport = ref<ModelThinkingSupport | null>(null)
 const thinkingLevelName = (level: AgentV3ThinkingLevel): string =>
   t(`assistantInputComposer.thinking.levels.${level}`)
 
-const thinkingOptions = computed(() =>
-  buildThinkingOptions(thinkingSupport.value, thinkingLevelName)
-)
+// 同名的订阅模型走盒子内核。新对话可以明确切换到本机 Codex，已有消息的对话不能换执行端。
+const subscriptionModelId = computed(() => {
+  const binding = agentModelCatalog.value?.binding
+  if (!binding || onCodex.value || binding.modelId !== thinkingSupport.value?.modelId) return
+  const provider = agentModelSettings.value?.providers.find((p) => p.id === binding.providerId)
+  return provider?.protocol === 'openai-codex-responses' ? binding.modelId : undefined
+})
+const codexAlternative = computed(() => {
+  const id = subscriptionModelId.value
+  if (!id || !props.chatSid || props.isImageGenerationMode) return
+  const { models, started } = codexModelSource(props.chatSid)
+  const model = models.find((item) => item.id === id)
+  const modes = CODEX_MODES.filter((mode) => model?.efforts.includes(mode))
+  if (!modes.length) return
+  const option = agentModelCatalog.value?.options.find(
+    (item) => isCodexHarness(item) && item.modelId === id
+  )
+  return { started, modes, option: started || modelSwitchDisabled.value ? undefined : option }
+})
+
+const thinkingOptions = computed(() => {
+  const support = thinkingSupport.value
+  const alternate = codexAlternative.value
+  return buildThinkingOptions(
+    support && alternate?.option
+      ? { ...support, levels: [...support.levels, ...alternate.modes] }
+      : support,
+    thinkingLevelName
+  )
+})
 
 const showThinkingDropdown = ref(false)
 const thinkingLevel = computed(() => aiConfigStore.agentThinkingLevel)
@@ -1470,14 +1516,18 @@ const thinkingTriggerTitle = computed(
 /**
  * 问一次当前绑定的模型支持哪几档。
  *
- * 失败就保持 null（下拉列全集）——这只是为了画一个下拉，
+ * 失败就保持 null（下拉列普通档位）——这只是为了画一个下拉，
  * 不该因为取不到清单就把输入框弄坏。
  */
+let thinkingRequest = 0
 async function loadThinkingSupport(): Promise<void> {
+  const request = ++thinkingRequest
   try {
-    thinkingSupport.value = await agentV3API.thinkingLevels(sessionModel.value)
+    const support = await agentV3API.thinkingLevels(sessionModel.value)
+    if (request === thinkingRequest) thinkingSupport.value = support
   } catch (error) {
-    console.warn('[输入框] 取思考档位清单失败，按全集显示:', error)
+    if (request !== thinkingRequest) return
+    console.warn('[输入框] 取思考档位清单失败，按普通档位显示:', error)
     thinkingSupport.value = null
   }
 }
@@ -1485,8 +1535,15 @@ async function loadThinkingSupport(): Promise<void> {
 // 打开时才问：用户可能在设置页换了模型，缓存住的清单会是上一个模型的
 function toggleThinkingDropdown(): void {
   showThinkingDropdown.value = !showThinkingDropdown.value
-  if (showThinkingDropdown.value) void loadThinkingSupport()
+  if (showThinkingDropdown.value) {
+    syncAgentModelDropdownHeight()
+    void loadThinkingSupport()
+  }
 }
+
+watch([showThinkingDropdown, subscriptionModelId], ([open, id]) => {
+  if (open && id) void loadCodexModels()
+})
 
 onMounted(() => {
   void loadThinkingSupport()
@@ -1512,7 +1569,10 @@ watch(
 // 换了对话或对话换了模型，思考档位清单得按新模型重问
 watch(
   () => [sessionModel.value?.providerId, sessionModel.value?.modelId],
-  () => void loadThinkingSupport()
+  () => {
+    thinkingSupport.value = null
+    void loadThinkingSupport()
+  }
 )
 watch(
   onCodex,
@@ -1543,6 +1603,11 @@ function closeThinkingDropdown(): void {
 
 function selectThinkingLevel(level: AgentV3ThinkingLevel, event: Event): void {
   dismissModeDropdown(event, closeThinkingDropdown)
+  if (isCodexMode(level) && !onCodex.value) {
+    const alternate = codexAlternative.value
+    if (!alternate?.option || !alternate.modes.includes(level)) return
+    selectCodexModel(alternate.option)
+  }
   aiConfigStore.setAgentThinkingLevel(level)
 }
 
@@ -3955,6 +4020,10 @@ onMounted(() => {
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+}
+
+.thinking-dropdown {
+  overflow-y: auto;
 }
 
 .thinking-dropdown .mode-option-desc {
