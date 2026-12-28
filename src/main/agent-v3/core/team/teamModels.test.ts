@@ -208,16 +208,36 @@ describe('招人挑模型、派活用模型', () => {
     expect(await store.findMember('搭建')).toMatchObject({ model: GPT, modelBy: 'producer' })
   })
 
-  it('多个模型：说明里列出候选和事实，标出制作人自己用的', () => {
+  it('多个模型：说明里只列候选的固定事实', () => {
     const { byName } = tools({ models: teamModels() })
     const description = byName.team_hire!.description
     expect(description).toMatch(
-      /- anthropic\/claude-opus-5-5：Claude Opus 5\.5（Anthropic，能看图，上下文 1M） ← 你自己用的/
+      /- anthropic\/claude-opus-5-5：Claude Opus 5\.5（Anthropic，能看图，上下文 1M）\n/
     )
     expect(description).toMatch(
       /- deepseek\/deepseek-chat：DeepSeek V4（DeepSeek，看不了图，上下文 128k）\n/
     )
     expect(description).not.toMatch(/deepseek-ocr/)
+    // 会变的那几样不进说明，改成让制作人去 team_status 看
+    expect(description).not.toMatch(/你自己用的|在用户项目里|体检没过|体检提示/)
+    expect(description).toContain('team_status')
+  })
+
+  it('履历、体检结论、制作人自己用的模型都不进工具说明：说明一变，整段提示词前缀的缓存就作废', () => {
+    const description = (models: TeamModels): string =>
+      tools({ models }).byName.team_hire!.description
+    const plain = teamModels({ producer: CLAUDE })
+    const withHistory = teamModels({
+      producer: DEEPSEEK,
+      records: { 'deepseek/deepseek-chat': '搭建 1 件（被用户打回 1）' },
+      knownCheckup: () => ({ at: 1, reachable: true, tools: 'fail' })
+    })
+    // 履历多了一行、体检多了一条、自己用的模型换了一个 —— 说明一个字都不该变
+    expect(description(withHistory)).toBe(description(plain))
+    // 但完整简历（进 team_status 的那份）该有的一样不少
+    expect(describeCandidates(withHistory)).toContain('在用户项目里：搭建 1 件（被用户打回 1）')
+    expect(describeCandidates(withHistory)).toContain('体检没过：让它调一个工具，两次都没调')
+    expect(describeCandidates(withHistory)).toContain('← 你自己用的')
   })
 
   it('挑了和制作人不同的模型要写理由；挑一样的不用', async () => {

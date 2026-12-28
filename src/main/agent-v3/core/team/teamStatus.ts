@@ -27,7 +27,7 @@ import { contentInventory, formatCounts } from './inventory'
 import type { TeamSnapshots } from './snapshots'
 import type { TeamLive } from './teamLive'
 import type { TeamStore } from './teamStore'
-import { canChooseModels, modelLabel, type TeamModels } from './teamModels'
+import { canChooseModels, describeCandidates, modelLabel, type TeamModels } from './teamModels'
 
 /** 「进行中」多久没更新就提醒一句可能是过期备注 */
 const STALE_TASK_MS = 15 * 60_000
@@ -109,6 +109,21 @@ export async function buildTeamStatus(deps: TeamStatusDeps): Promise<string> {
             : `- ${who}：空闲${deps.live?.isRunning(member.name) ? '' : '（要它干活用 team_send）'}`
         })
       ].join('\n')
+    )
+  }
+
+  // ── 可招的模型 ──
+  /*
+   * 履历和体检结论放在这里，不放 `team_hire` 的工具说明里。
+   *
+   * 工具声明排在请求的最前面（`toolSearchCache.ts`）：说明里换一个字，缓存亲和键就换一个值，
+   * 整段提示词前缀的缓存当场作废。而履历每交回一件活就多一行 —— 写在说明里等于每干完
+   * 一件活就让制作人这一轮的缓存归零。工具结果追加在请求末尾，不碰前面那份前缀。
+   */
+  const models = deps.models
+  if (canChooseModels(models)) {
+    sections.push(
+      ['【可招的模型】（team_hire 的 model 填这里的 id）', describeCandidates(models)].join('\n')
     )
   }
 
@@ -213,8 +228,9 @@ export function createStatusTool(deps: TeamStatusDeps): UnrealAgentTool<unknown>
     concurrency: 'parallel',
     description:
       '团队此刻的现状，一次查全：磁盘上的资产概况和最近存过的文件、谁在干什么、谁占着哪些资产（已占多久）、' +
-      '最近实际改了什么（按写操作记账）、最近交回和停下的活（带 id）、任务板上很久没更新的项、最近的快照。' +
-      '队员说的和你查的对不上时，以这里为准；派活前先看一眼，别给队员发过期的现状。',
+      '最近实际改了什么（按写操作记账）、最近交回和停下的活（带 id）、任务板上很久没更新的项、最近的快照、' +
+      '可招的模型和它们在这个项目里的履历（招人前看）。' +
+      '队员说的和你查的对不上时，以这里为准；派活前先看一眼，别给队员发过时的现状。',
     input: statusInput,
     execute: async () => ({ text: await buildTeamStatus(deps) })
   })

@@ -184,6 +184,17 @@ export interface EngineFacts {
 
 export interface SessionContext {
   sessionId: string
+  /**
+   * 供应商缓存亲和键用哪个 id。省略就用 `sessionId`。
+   *
+   * 只有 `task` 子任务用得上：它的 `sessionId` 是一次性的（`<父>:sub-1`、`<父>:sub-2`…），
+   * 每个子任务换一个缓存键，于是明明系统提示词和工具清单一模一样，厂商那边也被当成
+   * 互不相干的请求，一个 token 都缓存不上。把亲和键钉在父会话上，同一父会话派出去的
+   * 子任务落在同一个缓存桶里，公共的那段前缀才可能复用。
+   *
+   * 只管缓存亲和，不管会话身份：界面、锁、日志、transcript 认的仍然是 `sessionId`。
+   */
+  promptCacheAffinity?: string
   /** Beta 覆盖值；省略读取应用设置。子任务继承父任务本轮的选择。 */
   toolSearchEnabled?: boolean
   /**
@@ -1253,7 +1264,7 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
           recovering(model, context, {
             ...options,
             sessionId: promptCacheKey(
-              ctx.sessionId,
+              ctx.promptCacheAffinity ?? ctx.sessionId,
               contextEpoch,
               toolSearchPrefixKey(model, context)
             )
@@ -1261,7 +1272,11 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
       : recovering,
     // **不是**业务 sessionId：这是供应商缓存亲和键，摘要检查点一换就该换，
     // 而业务 id 是会话身份、界面和锁都认它，不能动。见 `compactionCheckpoint.ts`。
-    sessionId: promptCacheKey(ctx.sessionId, checkpoint?.contextEpoch ?? 0),
+    // 一次性子任务连业务 id 也是一次性的，那一份由 `promptCacheAffinity` 钉在父会话上。
+    sessionId: promptCacheKey(
+      ctx.promptCacheAffinity ?? ctx.sessionId,
+      checkpoint?.contextEpoch ?? 0
+    ),
     initialState: {
       model: selection.model,
       systemPrompt: systemPromptFor(ctx),
@@ -1636,6 +1651,13 @@ export async function runSubAgent(
     ...parent,
     sessionId: subId,
     isSubAgent: true,
+    /*
+     * 一次性子任务的 `subId` 每个都不同（`:sub-1`、`:sub-2`…），缓存亲和键不能跟着它变：
+     * 同一父会话派出去的子任务，系统提示词和工具清单是同一份，钉在父会话上才落在同一个
+     * 缓存桶里、共用前面那段前缀。队员不在此列 —— 它的 `subId` 是固定的（`:mate-<名字>`），
+     * 每次派活本来就命中同一个键。
+     */
+    ...(input.member ? {} : { promptCacheAffinity: `${parent.sessionId}:sub` }),
     // 队员钉了思考档位就用它的，没钉跟团队那一档（`...parent` 带过来的）
     ...(input.member?.thinkingLevel ? { thinkingLevel: input.member.thinkingLevel } : {}),
     /*

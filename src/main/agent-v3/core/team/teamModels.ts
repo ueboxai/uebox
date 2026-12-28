@@ -95,28 +95,54 @@ export function describeCheckup(checkup: ModelCheckup): string {
 }
 
 /**
- * 写进招人工具说明里的候选名单，也就是每个模型的简历。只写事实：哪一家、能不能看图、
- * 上下文多长、官方标价、体检查出的问题、在用户项目里的履历。
+ * 候选的固定事实：哪一家、能不能看图、上下文多长、官方标价、用户有没有标优先。
  * 不写「审核该用另一家」这类规则 —— 怎么搭由制作人判断（见设计稿 5.1 节）。
+ *
+ * 只在用户改模型设置时才变，所以可以进工具说明。会变的那些（履历、体检结论、
+ * 哪一个是制作人自己在用的）见 `describeCandidates`，它们只能进工具结果。
+ */
+function fixedFacts(c: TeamModelCandidate): string[] {
+  return [
+    ...(c.preferred ? ['用户指定优先用'] : []),
+    c.providerName,
+    c.vision ? '能看图' : '看不了图',
+    ...(c.contextWindow ? [`上下文 ${formatContext(c.contextWindow)}`] : []),
+    ...(c.price ? [`官方标价 $${c.price.input}/$${c.price.output} 每百万 token（输入/输出）`] : [])
+  ]
+}
+
+function rosterLine(c: TeamModelCandidate): string {
+  return `- ${c.key}：${c.name}（${fixedFacts(c).join('，')}）`
+}
+
+/**
+ * 候选名单：每个模型的 id 和固定事实。写进 `team_hire` 的工具说明，**必须逐轮稳定**。
+ *
+ * 工具声明排在请求的最前面（见 `toolSearchCache.ts`）：说明里换一个字，
+ * `toolSearchPrefixKey` 就换一个值，整段提示词前缀的缓存当场作废。而履历每交回
+ * 一件活就多一行、体检结论跑一次就变、制作人自己用的模型用户随时能换 —— 这三样
+ * 一个字都不能进这里。team 模式下它们是缓存反复失效的主因。
+ */
+export function describeCandidateRoster(models: TeamModels): string {
+  return models.candidates.map(rosterLine).join('\n')
+}
+
+/**
+ * 一个模型的完整简历：名单里那一行，加上在用户项目里的履历、体检查出的问题，
+ * 以及「你自己用的」标记。
+ *
+ * **只进工具结果**（`team_status`、混合团队的 `team_open` 须知）：结果追加在请求
+ * 末尾，不碰前面已经缓存好的前缀。为什么不能进工具说明见 `describeCandidateRoster`。
  */
 export function describeCandidates(models: TeamModels): string {
   return models.candidates
     .map((c) => {
-      const facts = [
-        ...(c.preferred ? ['用户指定优先用'] : []),
-        c.providerName,
-        c.vision ? '能看图' : '看不了图',
-        ...(c.contextWindow ? [`上下文 ${formatContext(c.contextWindow)}`] : []),
-        ...(c.price
-          ? [`官方标价 $${c.price.input}/$${c.price.output} 每百万 token（输入/输出）`]
-          : [])
-      ]
       const mine = sameTeamModel(c, models.producer) ? ' ← 你自己用的' : ''
       const checkup = models.knownCheckup?.(c)
       const problem = checkup ? describeCheckup(checkup) : ''
       const record = models.records?.[c.key]
       return [
-        `- ${c.key}：${c.name}（${facts.join('，')}）${mine}`,
+        `${rosterLine(c)}${mine}`,
         ...(record ? [`    在用户项目里：${record}`] : []),
         ...(problem
           ? [`    ${checkup && checkupPassed(checkup) ? '体检提示' : '体检没过'}：${problem}`]

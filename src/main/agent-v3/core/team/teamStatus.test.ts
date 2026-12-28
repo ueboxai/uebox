@@ -6,12 +6,36 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const target = vi.hoisted(() => ({ path: undefined as string | undefined }))
 vi.mock('../projectTargetContext', () => ({ getTargetProjectPath: () => target.path }))
 
+import { teamModelCandidates } from '../../../../shared/agentTeam'
 import { acquire, forceReleaseAll } from '../assetLock'
 import { categorize, contentInventory, formatCounts } from './inventory'
 import { createTeamLive } from './teamLive'
 import { buildTeamStatus } from './teamStatus'
 import { createTeamStore, PRODUCER, type TeamStore } from './teamStore'
 import { createMessageTool } from './teamTools'
+
+/** 招人时能挑的模型。两个来源两个模型，`canChooseModels` 才算有得挑 */
+const PROVIDERS = [
+  {
+    id: 'anthropic',
+    displayName: 'Anthropic',
+    kind: 'chat' as const,
+    models: [
+      {
+        id: 'claude-opus-5-5',
+        displayName: 'Claude Opus 5.5',
+        supportsVision: true,
+        contextWindow: 1_000_000
+      }
+    ]
+  },
+  {
+    id: 'deepseek',
+    displayName: 'DeepSeek',
+    kind: 'chat' as const,
+    models: [{ id: 'deepseek-chat', displayName: 'DeepSeek V4', contextWindow: 128_000 }]
+  }
+]
 
 /**
  * 2026-09-26 真机反馈「多 Agent 协作对不齐真相」：制作人、两个队员各说一版现状，
@@ -128,6 +152,34 @@ describe('team_status', () => {
     expect(all).toHaveLength(200)
     expect(all.at(-1)?.what).toBe('204')
     expect(await store.activity(3)).toHaveLength(3)
+  })
+
+  it('可招的模型和它们在项目里的履历：招人前看的那份，不进 team_hire 的工具说明', async () => {
+    const text = await buildTeamStatus({
+      store,
+      sessionId: 's1',
+      models: {
+        candidates: teamModelCandidates(PROVIDERS),
+        producer: { providerId: 'anthropic', modelId: 'claude-opus-5-5' },
+        isAvailable: async () => true,
+        records: { 'deepseek/deepseek-chat': '搭建 1 件（被用户打回 1）' }
+      }
+    })
+    expect(text).toContain('【可招的模型】')
+    expect(text).toContain('anthropic/claude-opus-5-5')
+    expect(text).toMatch(/deepseek\/deepseek-chat[^\n]*\n\s+在用户项目里：搭建 1 件（被用户打回 1）/)
+  })
+
+  it('只有一个模型可选时不列这一节：没得挑就别占篇幅', async () => {
+    const text = await buildTeamStatus({
+      store,
+      sessionId: 's1',
+      models: {
+        candidates: teamModelCandidates(PROVIDERS).slice(0, 1),
+        isAvailable: async () => true
+      }
+    })
+    expect(text).not.toContain('【可招的模型】')
   })
 })
 

@@ -442,18 +442,26 @@ export function createAutoCompact(deps: CompactionDeps): CompactTransform & {
     }
   }
   /**
-   * 不看阈值，把一段已有的历史压掉，只留最近 `keepRecentTokens` 那段原文。压了返回 true。
+   * 把一段已有的历史压掉，只留最近 `keepRecentTokens` 那段原文。压了返回 true。
    *
    * 给队员接新活用（`runSubAgent`）：队员记得之前所有活，不压的话第 N 件活的每一步
    * 都要把前 N-1 件活的全过程重发一遍。真机上一个队员干了 6 件活，上下文从 2.4 万
    * 涨到 26.9 万，一共烧掉 900 万 token。最近那段（含上件活的交活报告）还是原文
+   *
+   * **不是每接一件活都压**：摘要外的原文得再攒够一段（`precompactionStep`）才续写。
+   * 每件活都重写一遍的代价不止是那一次摘要调用 —— 摘要措辞会变，`contextEpoch` 还要 +1，
+   * 于是供应商缓存亲和键换掉（`promptCacheKey`），这个队员自己那份暖缓存整段作废。
    */
   const compactHistory = async (
     messages: AgentMessage[],
     signal?: AbortSignal
   ): Promise<boolean> => {
     try {
-      return (await compactLatest(withoutSystemMessages(messages), signal)) !== undefined
+      return (
+        (await compactLatest(withoutSystemMessages(messages), signal, {
+          minUncoveredTokens: precompactionStep(deps.contextWindow)
+        })) !== undefined
+      )
     } catch {
       return false
     }
@@ -485,14 +493,35 @@ function createConversationCompact(deps: CompactionDeps): {
     if (!checkpointApplies(messages, checkpoint, deps.hashMessages)) checkpoint = undefined
   }
 
-  /** 不看阈值当场压。压不动返回 undefined。见 `createAutoCompact` 的 `compactForOverflow` */
+  /**
+   * 不看阈值当场压。压不动返回 undefined。见 `createAutoCompact` 的 `compactForOverflow`
+   *
+   * `minUncoveredTokens` 给「摘要之外的原文至少要有多少才值得再压一次」加一道门：
+   * 不设就是老行为（能切出头就压），`compactForOverflow` 用这个 —— 厂商已经回了超长，
+   * 这时候不该再省那一次摘要。
+   */
   const compactLatest = async (
     messages: AgentMessage[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options: { minUncoveredTokens?: number } = {}
   ): Promise<AgentMessage[] | undefined> => {
     // 队员接活时在第一个请求之前就来压，那时还没经过 `transform` 验过检查点
     validate(messages)
     const base = checkpoint ? applyCheckpoint(messages, checkpoint) : messages
+    /*
+     * 摘要之外还没攒够一段就不续写。
+     *
+     * 队员每接一件活都会走到这里（`runSubAgent`）：没有这道门时，上一件活多出来的那
+     * 几千 token 就够再压一次 —— 摘要重写一遍、`contextEpoch` +1、缓存亲和键跟着换
+     * （`promptCacheKey`），等于它每件活都从零开始缓存。门槛和后台续写同一个步长
+     * （`precompactionStep`）：攒够一段才换一次摘要。
+     */
+    if (options.minUncoveredTokens !== undefined) {
+      const uncovered = estimateMessagesTokens(
+        checkpoint ? messages.slice(checkpoint.cutIndex) : messages
+      )
+      if (uncovered < options.minUncoveredTokens) return undefined
+    }
     // 后台那份描述的是压之前的一代，换了检查点就作废
     if (deps.precompactKey) precompactions.delete(deps.precompactKey)
     const projected = await compactNow(

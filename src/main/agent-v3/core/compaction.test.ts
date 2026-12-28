@@ -875,7 +875,8 @@ describe('createAutoCompact —— 超长补救的当场压缩', () => {
     generateSummary.mockReset().mockResolvedValue({ ok: true, value: '前几件活' })
     const saved = vi.fn(async () => undefined)
     const compact = createAutoCompact({
-      ...deps(10_000_000),
+      // 80k 的原始历史，窗口 200k：够 `precompactionStep`（48k）那道门，压得动
+      ...deps(200_000),
       hashMessages: (messages) => `${messages.length}`,
       checkpoint: { save: saved }
     })
@@ -897,6 +898,34 @@ describe('createAutoCompact —— 超长补救的当场压缩', () => {
     expect(await compact.compactHistory([msg('user', '上一件活'), msg('assistant', '交了')])).toBe(
       false
     )
+    expect(generateSummary).not.toHaveBeenCalled()
+  })
+
+  it('队员接活：摘要外的原文没再攒够一段就不重压，缓存亲和键不跟着换', async () => {
+    generateSummary.mockReset().mockResolvedValue({ ok: true, value: '前几件活' })
+    const compact = createAutoCompact({
+      ...deps(200_000),
+      hashMessages: (messages) => `${messages.length}`,
+      checkpoint: {
+        initial: {
+          contextEpoch: 1,
+          summary: '前几件活',
+          cutIndex: 2,
+          sourceHash: '2',
+          createdAt: 1
+        },
+        save: async () => undefined
+      }
+    })
+    // 前两条已经被上一代摘要盖住，后面只剩几条零碎消息
+    const messages = [
+      bigMsg('user', 40_000),
+      bigMsg('assistant', 40_000),
+      msg('user', '再改一下'),
+      msg('assistant', '好了')
+    ]
+
+    expect(await compact.compactHistory(messages)).toBe(false)
     expect(generateSummary).not.toHaveBeenCalled()
   })
 

@@ -55,7 +55,7 @@ import { withoutSystemMessages } from '../systemMessages'
 import { checkupPassed } from './modelCheckups'
 import {
   canChooseModels,
-  describeCandidates,
+  describeCandidateRoster,
   describeCheckup,
   modelLabel,
   routeMember,
@@ -403,8 +403,9 @@ function createHireTool(deps: TeamToolDeps, now: () => number): UnrealAgentTool<
           '用户在任务板上亲手改过的模型（回话里标着「用户定的」），除非用户开口别再改。' +
           '某个岗位的活老被用户打回，可以同名再招一次换个模型，回话里跟用户说清依据。' +
           '挑了你以外的模型，盒子会先给它做一次入职体检（通不通、会不会调工具），没过会告诉你。' +
+          '哪个模型在这个项目里干过什么、体检什么结论、你自己此刻用的是哪个，调 team_status 看。' +
           HIRE_CANDIDATES_HEADING +
-          describeCandidates(models)
+          describeCandidateRoster(models)
         : ''),
     input: hireInput,
     execute: async ({
