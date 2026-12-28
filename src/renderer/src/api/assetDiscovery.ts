@@ -6,6 +6,7 @@ import type {
   SearchReference,
   DiscoveryResults as Results
 } from '@core/shared/assetDiscovery'
+import type { VisualPackAction, VisualPackStatus } from '@core/shared/visualPack'
 const search = (): typeof window.api.database.assetSearch => window.api.database.assetSearch
 export const discoveryAPI = {
   async status(vault: string, action: IndexAction = 'status'): Promise<DiscoveryStatus> {
@@ -22,6 +23,12 @@ export const discoveryAPI = {
   },
   async visualInstalled(): Promise<boolean> {
     return unwrapResult<boolean>(await search().visualInstalled(), 'indexFailed')
+  },
+  async visualPack(vault: string, action: VisualPackAction = 'status'): Promise<VisualPackStatus> {
+    return unwrapResult<VisualPackStatus>(await search().visualPack(vault, action), 'indexFailed')
+  },
+  onVisualPackChanged(handler: (status: VisualPackStatus) => void): () => void {
+    return search().onVisualPackChanged(handler)
   },
   async find(criteria: object, reference?: SearchReference): Promise<Results> {
     const result = await search().discover(criteria, reference ? { ...reference } : undefined)

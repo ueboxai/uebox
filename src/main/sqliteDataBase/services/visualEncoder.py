@@ -10,14 +10,16 @@ os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_T
                   TOKENIZERS_PARALLELISM="false", USE_TF="0", USE_FLAX="0")
 import torch
 from PIL import Image, ImageOps
-from transformers import AutoProcessor, AutoModel
+from transformers import AutoImageProcessor, AutoModel, AutoTokenizer
 
 Image.MAX_IMAGE_PIXELS = 20000000
 warnings.simplefilter("error", Image.DecompressionBombWarning)
 torch.set_num_threads(min(6, max(1, (os.cpu_count() or 4) // 2)))
 device = "cuda" if torch.cuda.is_available() else "cpu"
 root = sys.argv[1]
-processor = AutoProcessor.from_pretrained(root, local_files_only=True, trust_remote_code=False, use_fast=False)
+pictures = AutoImageProcessor.from_pretrained(root, local_files_only=True, trust_remote_code=False, use_fast=False)
+# The slow tokenizer goes through sentencepiece, which cannot open a non-ASCII path on Windows.
+tokenizer = AutoTokenizer.from_pretrained(root, local_files_only=True, trust_remote_code=False, use_fast=True)
 model = AutoModel.from_pretrained(root, local_files_only=True, trust_remote_code=False,
                                  use_safetensors=True).eval().to(device)
 if device == "cuda":
@@ -37,7 +39,7 @@ def picture(data):
 def encode(request):
     text = request.get("text")
     if text:
-        inputs = processor(text=[text], padding="max_length", truncation=True, max_length=64, return_tensors="pt")
+        inputs = tokenizer([text], padding="max_length", truncation=True, max_length=64, return_tensors="pt")
         values = model.get_text_features(**inputs.to(device))
         slots = [0]
     else:
@@ -50,7 +52,7 @@ def encode(request):
                 continue
         if not images:
             return [None] * len(request["images"])
-        inputs = processor(images=images, return_tensors="pt")
+        inputs = pictures(images=images, return_tensors="pt")
         values = model.get_image_features(pixel_values=inputs.pixel_values.to(device, dtype=model.dtype))
     if not torch.is_tensor(values):
         values = values.pooler_output

@@ -97,7 +97,12 @@ describe('下载', () => {
     await writeFile(join(root, 'final/model.onnx.part'), FINAL.subarray(0, 1000))
     const { store } = create(
       server((url, range) =>
-        isProbe(range) ? undefined : new Response(new Uint8Array(bodyOf(url)), { status: 200 })
+        isProbe(range)
+          ? undefined
+          : new Response(new Uint8Array(bodyOf(url)), {
+              status: 200,
+              headers: { 'content-length': String(bodyOf(url).length) }
+            })
       )
     )
     await store.download()

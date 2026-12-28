@@ -498,6 +498,7 @@
             :summary="searchSummary"
             @clear="clearReference"
             @refresh="refreshSmart"
+            @installed="checkVisualInstalled"
             @remove="removeConstraint"
             @pick="pickImage"
             @dragover="overPicture"

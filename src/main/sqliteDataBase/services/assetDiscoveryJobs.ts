@@ -10,7 +10,7 @@ import {
   nextFiles,
   storeEvidence
 } from '../models/assetDiscoveryIndex'
-import { encodeVisual, visualInstalled, visualRevision } from './visualEncoder'
+import { encodeVisual, visualInstalled, visualRemoved, visualRevision } from './visualEncoder'
 import createWorker from '../workers/assetMeasureWorker?nodeWorker'
 
 interface Job {
@@ -172,7 +172,8 @@ export function discoveryStatus(
     installed &&
     cfg.revision !== visualRevision &&
     (action !== 'status' || job.error !== 'modelFailed')
-  if (action !== 'status' || stale) {
+  const removed = Boolean(cfg.visual) && !installed && visualRemoved()
+  if (action !== 'status' || stale || removed) {
     if (action === 'enable' && !installed) throw new Error('modelMissing')
     job.generation++
     job.error = undefined
@@ -184,7 +185,7 @@ export function discoveryStatus(
           'UPDATE assetFacts SET priority=max(1,priority),version=version+1 WHERE hash IS NULL OR NOT EXISTS (SELECT 1 FROM assetPictures p WHERE p.hash=assetFacts.hash)'
         )
       }
-      if (action === 'disable') {
+      if (action === 'disable' || removed) {
         db.exec(
           'UPDATE assetDiscoveryConfig SET visual=0; DELETE FROM assetPictures; UPDATE assetFacts SET hash=NULL WHERE hash IS NOT NULL'
         )

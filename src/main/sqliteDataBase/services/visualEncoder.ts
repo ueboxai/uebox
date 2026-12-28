@@ -5,31 +5,46 @@ import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { createHash } from 'node:crypto'
 import source from './visualEncoder.py?raw'
+import { PACK_VERSION } from './visualPackFiles'
 
 // Pin model + preprocessing, not just dimensions. No network access or dynamic Python code from a vault.
 export const visualRevision = '787800c8990e6f058423089178e718139608408c'
 const home = join(homedir(), '.uebox', 'asset-search')
-const python = join(
-  home,
-  'runtime',
-  process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'
-)
-const root = join(
-  process.env.HF_HUB_CACHE ||
-    join(process.env.HF_HOME || join(homedir(), '.cache', 'huggingface'), 'hub'),
-  'models--google--siglip2-large-patch16-256',
-  'snapshots',
-  visualRevision
-)
+/** 一键安装装到这里，见 visualPack.ts */
+export const visualPackRoot = join(home, `pack-${PACK_VERSION}`)
+/** 用户卸载过。别的资产库打开时据此停用图像索引、清掉向量，重新安装后删掉 */
+export const visualRemovedFile = join(home, 'removed')
+/** 排在前面的先用。第二个是 scripts/install-asset-search.ps1 装的 */
+const locations = [
+  { python: join(visualPackRoot, 'runtime', 'python.exe'), root: join(visualPackRoot, 'model') },
+  {
+    python: join(
+      home,
+      'runtime',
+      process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'
+    ),
+    root: join(
+      process.env.HF_HUB_CACHE ||
+        join(process.env.HF_HOME || join(homedir(), '.cache', 'huggingface'), 'hub'),
+      'models--google--siglip2-large-patch16-256',
+      'snapshots',
+      visualRevision
+    )
+  }
+]
+const located = (): (typeof locations)[number] | undefined =>
+  locations.find(
+    ({ python, root }) =>
+      existsSync(python) &&
+      ['model.safetensors', 'config.json', 'tokenizer.json', 'preprocessor_config.json'].every(
+        (name) => existsSync(join(root, name))
+      )
+  )
 
 export function visualInstalled(): boolean {
-  return (
-    existsSync(python) &&
-    ['model.safetensors', 'config.json', 'tokenizer.json', 'preprocessor_config.json'].every(
-      (name) => existsSync(join(root, name))
-    )
-  )
+  return located() !== undefined
 }
+export const visualRemoved = (): boolean => existsSync(visualRemovedFile)
 
 type Batch = { text: string } | { images: string[] }
 let processHandle: ChildProcessWithoutNullStreams | undefined
@@ -53,8 +68,9 @@ function stop(child: ChildProcessWithoutNullStreams, reason: string): void {
   child.kill()
 }
 function start(): ChildProcessWithoutNullStreams {
-  if (!visualInstalled()) throw new Error('modelMissing')
-  const child = spawn(python, ['-I', '-u', '-c', source, root], {
+  const found = located()
+  if (!found) throw new Error('modelMissing')
+  const child = spawn(found.python, ['-I', '-u', '-c', source, found.root], {
     cwd: home,
     windowsHide: true,
     stdio: 'pipe'

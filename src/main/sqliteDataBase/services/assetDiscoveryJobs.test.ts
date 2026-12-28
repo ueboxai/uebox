@@ -3,10 +3,11 @@ import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.unmock('better-sqlite3')
-const visual = vi.hoisted(() => ({ installed: true, encode: vi.fn() }))
+const visual = vi.hoisted(() => ({ installed: true, removed: false, encode: vi.fn() }))
 vi.mock('./visualEncoder', () => ({
   visualRevision: 'rev',
   visualInstalled: () => visual.installed,
+  visualRemoved: () => visual.removed,
   encodeVisual: visual.encode
 }))
 vi.mock('../workers/assetMeasureWorker?nodeWorker', () => ({
@@ -42,6 +43,7 @@ const pictures = (): number =>
 
 beforeEach(() => {
   visual.installed = true
+  visual.removed = false
   visual.encode
     .mockReset()
     .mockImplementation(async ({ images }: { images: string[] }) =>
@@ -56,6 +58,17 @@ beforeEach(() => {
 afterEach(() => db.close())
 
 describe('图像索引', () => {
+  it('在别的库里卸载过，打开这个库时停用并清掉向量，不报缺模型，暂停状态不变', async () => {
+    await warmDiscovery(db)
+    expect(pictures()).toBe(1)
+    discoveryStatus(db, 'pause')
+    visual.installed = false
+    expect(discoveryStatus(db)).toMatchObject({ visual: true, error: 'modelMissing' })
+    visual.removed = true
+    expect(discoveryStatus(db)).toMatchObject({ visual: false, paused: true, error: undefined })
+    expect(pictures()).toBe(0)
+  })
+
   it('模型缺失期间导入的资产，装回模型后补算，已有的向量不重算', async () => {
     expect(await warmDiscovery(db)).toMatchObject({ pending: 0, images: 1 })
     visual.installed = false

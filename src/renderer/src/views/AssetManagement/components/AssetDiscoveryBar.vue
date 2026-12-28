@@ -4,12 +4,16 @@ import { useI18n } from 'vue-i18n'
 import { PhImage, PhX, PhPause, PhPlay, PhArrowClockwise } from '@phosphor-icons/vue'
 import AppButton from '@renderer/components/AppButton.vue'
 import AppModal from '@renderer/components/AppModal.vue'
+import { confirmDialog } from '@renderer/utils/dialog'
+import { formatFileSize } from '@renderer/utils/tool'
+import { message } from '@renderer/utils/messageManager'
 import { discoveryAPI, discoveryError } from '@renderer/api/assetDiscovery'
 import {
   parseAssetQuery,
   type DiscoveryStatus,
   type IndexAction
 } from '@core/shared/assetDiscovery'
+import type { VisualPackAction, VisualPackStatus } from '@core/shared/visualPack'
 
 const props = defineProps<{ vault: string; keyword: string; reference: string; summary: string }>()
 const emit = defineEmits<{
@@ -17,11 +21,13 @@ const emit = defineEmits<{
   refresh: []
   pick: [file: File]
   remove: [raw: string]
+  installed: []
 }>()
 const { t } = useI18n()
 const status = ref<DiscoveryStatus>()
 const error = ref('')
 const setup = ref(false)
+const pack = ref<VisualPackStatus>()
 const fileInput = ref<HTMLInputElement>()
 const working = ref(false)
 const conditions = computed(() => parseAssetQuery(props.keyword.normalize('NFKC')).constraints)
@@ -55,6 +61,67 @@ async function update(action: IndexAction = 'status'): Promise<void> {
     if (token === epoch) working.value = false
   }
 }
+const percent = computed(() =>
+  pack.value ? Math.floor((pack.value.receivedBytes / pack.value.totalBytes) * 100) : 0
+)
+const installLabel = computed(() => {
+  if (!pack.value) return ''
+  const { totalBytes, receivedBytes } = pack.value
+  return t(receivedBytes ? 'assetDiscovery.installResume' : 'assetDiscovery.install', {
+    size: formatFileSize(totalBytes - receivedBytes)
+  })
+})
+/** 工具栏上那个按钮的后半截：没装就提示能装，装的时候报进度 */
+const visualLabel = computed(() => {
+  if (pack.value?.state === 'downloading')
+    return t('assetDiscovery.installPercent', { percent: percent.value })
+  if (pack.value?.state === 'installing') return t('assetDiscovery.installing')
+  if (status.value?.visual && status.value.installed)
+    return t('assetDiscovery.imageCount', { n: status.value.images })
+  if (status.value?.installed) return t('assetDiscovery.enable')
+  return pack.value?.state === 'missing' ? t('assetDiscovery.installShort') : ''
+})
+function onPack(next: VisualPackStatus): void {
+  const before = pack.value?.state
+  pack.value = next
+  if (before === next.state || (next.state !== 'ready' && before !== 'ready')) return
+  // 装好或卸载了：索引状态和「以图搜图」入口都要跟着变
+  void update()
+  emit('installed')
+}
+async function runPack(action: VisualPackAction): Promise<void> {
+  try {
+    const next = await discoveryAPI.visualPack(props.vault, action)
+    if (active) onPack(next)
+  } catch (e) {
+    error.value = discoveryError(e)
+  }
+}
+/** 安装包近 2 GB，在后台下：弹窗马上关掉，进度在侧边栏底部（layout/components/VisualPackRow.vue） */
+function install(): void {
+  setup.value = false
+  message.info(t('assetDiscovery.installStarted'))
+  void runPack('install')
+}
+function uninstall(): void {
+  confirmDialog({
+    title: t('assetDiscovery.uninstallTitle'),
+    okText: t('assetDiscovery.uninstall'),
+    cancelText: t('assetDiscovery.cancel'),
+    danger: true,
+    onOk: () => runPack('remove')
+  })
+}
+/** 取消下载后留在磁盘上的部分 */
+function discard(): void {
+  confirmDialog({
+    title: t('assetDiscovery.discardTitle'),
+    okText: t('assetDiscovery.discard'),
+    cancelText: t('assetDiscovery.cancel'),
+    danger: true,
+    onOk: () => runPack('remove')
+  })
+}
 function openSettings(): void {
   setup.value = true
   void update()
@@ -64,9 +131,15 @@ function onPick(): void {
   if (file) emit('pick', file)
   if (fileInput.value) fileInput.value.value = ''
 }
-onMounted(() => void update())
+let unsubscribe: (() => void) | undefined
+onMounted(() => {
+  unsubscribe = discoveryAPI.onVisualPackChanged(onPack)
+  void update()
+  void runPack('status')
+})
 onBeforeUnmount(() => {
   active = false
+  unsubscribe?.()
   clearTimeout(timer)
 })
 defineExpose({ update })
@@ -107,14 +180,7 @@ defineExpose({ update })
             ? t('assetDiscovery.pending', { n: status.pending })
             : t('assetDiscovery.index')
         }}
-        <template v-if="status?.visual || status?.installed">
-          ·
-          {{
-            status.visual
-              ? t('assetDiscovery.imageCount', { n: status.images })
-              : t('assetDiscovery.enable')
-          }}
-        </template>
+        <template v-if="visualLabel">· {{ visualLabel }}</template>
       </AppButton>
       <AppButton
         v-if="status?.pending"
@@ -131,7 +197,16 @@ defineExpose({ update })
       <div class="settings">
         <p v-if="status">{{ t('assetDiscovery.coverage', { ...status }) }}</p>
         <p v-if="error" role="alert">{{ t(error) }}</p>
+        <p v-if="pack?.error" role="alert">{{ t(`assetDiscovery.installError.${pack.error}`) }}</p>
         <div class="actions">
+          <AppButton
+            v-if="pack?.state === 'missing' && status && !status.installed"
+            variant="primary"
+            data-testid="visual-install"
+            @click="install"
+          >
+            {{ installLabel }}
+          </AppButton>
           <AppButton
             v-if="status?.visual || status?.installed"
             :disabled="working"
@@ -143,6 +218,20 @@ defineExpose({ update })
           <AppButton :disabled="working" @click="update('rebuild')"
             ><PhArrowClockwise />{{ t('assetDiscovery.rebuild') }}</AppButton
           >
+          <AppButton
+            v-if="pack?.state === 'ready'"
+            data-testid="visual-uninstall"
+            @click="uninstall"
+          >
+            {{ t('assetDiscovery.uninstall') }}
+          </AppButton>
+          <AppButton
+            v-if="pack?.state === 'missing' && pack.receivedBytes"
+            data-testid="visual-discard"
+            @click="discard"
+          >
+            {{ t('assetDiscovery.discard') }}
+          </AppButton>
         </div>
       </div>
     </AppModal>

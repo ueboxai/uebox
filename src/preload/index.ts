@@ -650,6 +650,13 @@ const api = {
       discoveryIndex: (vaultId: string, action: string, key?: string) =>
         ipcRenderer.invoke('db:assetSearch:discoveryIndex', vaultId, action, key),
       visualInstalled: () => ipcRenderer.invoke('db:assetSearch:visualInstalled'),
+      visualPack: (vaultId: string, action: string) =>
+        ipcRenderer.invoke('db:assetSearch:visualPack', vaultId, action),
+      onVisualPackChanged: (handler: (status: unknown) => void) => {
+        const listener = (_event: unknown, status: unknown): void => handler(status)
+        ipcRenderer.on('visual-pack:changed', listener)
+        return () => ipcRenderer.removeListener('visual-pack:changed', listener)
+      },
       discover: (criteria: unknown, reference?: unknown) =>
         ipcRenderer.invoke('db:assetSearch:discover', criteria, reference),
       search: (criteria: any) => ipcRenderer.invoke('db:assetSearch:search', criteria)

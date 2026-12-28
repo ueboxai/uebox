@@ -740,6 +740,18 @@ declare global {
         }>
       }
       visualInstalled: () => Promise<{ success: boolean; data: boolean; error?: string }>
+      /** 图像搜索的一键安装。`install` 开始就返回，进度走 `onVisualPackChanged` */
+      visualPack: (
+        vaultId: string,
+        action: import('../shared/visualPack').VisualPackAction
+      ) => Promise<{
+        success: boolean
+        data: import('../shared/visualPack').VisualPackStatus
+        error?: string
+      }>
+      onVisualPackChanged: (
+        handler: (status: import('../shared/visualPack').VisualPackStatus) => void
+      ) => () => void
       discover: (
         criteria: unknown,
         reference?: import('../shared/assetDiscovery').SearchReference

@@ -1,10 +1,14 @@
-import { createHash } from 'node:crypto'
-import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, statfs, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { Readable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
 import type { BuiltinSttError, BuiltinSttStatus } from '../../../../shared/builtinStt'
+import {
+  DownloadError,
+  acceptDownload,
+  downloadErrorCode,
+  sizeOf,
+  transfer,
+  type DownloadFetch
+} from '../../../utils/resumableDownload'
 import {
   MODEL_FILES,
   downloadedFinal,
@@ -28,13 +32,10 @@ export interface ReadyModels {
   final: FinalModel
 }
 
-/** 只用到这几样，测试里可以换成假的 */
-type Fetch = (url: string, init: RequestInit) => Promise<Response>
-
 export interface ModelStoreOptions {
   /** 模型目录 */
   root: string
-  fetch: Fetch
+  fetch: DownloadFetch
   onChange: (status: BuiltinSttStatus) => void
   files?: readonly ModelFile[]
   /** 连接、下载途中多久没动静算断了 */
@@ -44,33 +45,6 @@ export interface ModelStoreOptions {
 /** 选下载源时最多等这么久 */
 const PICK_SOURCE_MS = 10_000
 const STALL_MS = 30_000
-
-class DownloadError extends Error {
-  constructor(readonly code: BuiltinSttError) {
-    super(code)
-  }
-}
-
-const sizeOf = (path: string): Promise<number> =>
-  stat(path).then(
-    (info) => info.size,
-    () => 0
-  )
-
-async function sha256Of(path: string): Promise<string> {
-  const hash = createHash('sha256')
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
-  return hash.digest('hex')
-}
-
-/** 写盘出错和网络出错在同一条流水线里抛出来，靠 Node 的错误码分开 */
-function errorCode(error: unknown): BuiltinSttError {
-  if (error instanceof DownloadError) return error.code
-  const code = (error as NodeJS.ErrnoException | undefined)?.code
-  if (code === 'ENOSPC') return 'disk'
-  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS' || code === 'EBUSY') return 'write'
-  return 'network'
-}
 
 export class BuiltinSttModelStore {
   private readonly files: readonly ModelFile[]
@@ -204,7 +178,7 @@ export class BuiltinSttModelStore {
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        this.error = errorCode(error)
+        this.error = downloadErrorCode(error)
         console.warn('[内置语音识别] 模型下载失败:', error)
       }
     } finally {
@@ -232,24 +206,26 @@ export class BuiltinSttModelStore {
     let complete = (await sizeOf(part)) === file.size
     for (const url of complete ? [] : await this.orderSources(file, signal)) {
       try {
-        await this.transfer(url, file, part, signal, onSize)
+        await transfer(url, {
+          fetch: this.options.fetch,
+          part,
+          size: file.size,
+          signal,
+          stallMs: this.stallMs,
+          onSize
+        })
         complete = true
         break
       } catch (error) {
         signal.throwIfAborted()
         // 换个源救不了磁盘的问题
-        if (errorCode(error) !== 'network') throw error
+        if (downloadErrorCode(error) !== 'network') throw error
         last = error
       }
     }
     if (!complete) throw last
 
-    if ((await sha256Of(part)) !== file.sha256) {
-      await rm(part, { force: true })
-      throw new DownloadError('checksum')
-    }
-    signal.throwIfAborted()
-    await rename(part, target)
+    await acceptDownload(part, target, file.sha256, signal)
   }
 
   /** 先应答的源排第一。国内连 Hugging Face 要等到超时才失败，不能按固定顺序试 */
@@ -274,48 +250,6 @@ export class BuiltinSttModelStore {
     signal.throwIfAborted()
     if (!first) throw new DownloadError('network')
     return [first, ...file.urls.filter((url) => url !== first)]
-  }
-
-  private async transfer(
-    url: string,
-    file: ModelFile,
-    part: string,
-    signal: AbortSignal,
-    onSize: (size: number) => void
-  ): Promise<void> {
-    let have = await sizeOf(part)
-    // 比原文件还大，说明不是这一份的断点
-    if (have > file.size) have = 0
-
-    const stalled = new AbortController()
-    let timer = setTimeout(() => stalled.abort(), this.stallMs)
-    const alive = (): void => {
-      clearTimeout(timer)
-      timer = setTimeout(() => stalled.abort(), this.stallMs)
-    }
-    const combined = AbortSignal.any([signal, stalled.signal])
-    try {
-      const response = await this.options.fetch(url, {
-        signal: combined,
-        headers: have ? { Range: `bytes=${have}-` } : {}
-      })
-      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`)
-      // 这个源不支持续传，从头给了整份
-      if (response.status !== 206) have = 0
-      onSize(have)
-      const body = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
-      body.on('data', (chunk: Buffer) => {
-        alive()
-        have += chunk.length
-        onSize(Math.min(have, file.size))
-      })
-      await pipeline(body, createWriteStream(part, { flags: have ? 'a' : 'w' }), {
-        signal: combined
-      })
-      if ((await sizeOf(part)) < file.size) throw new Error('连接提前断开')
-    } finally {
-      clearTimeout(timer)
-    }
   }
 
   /** 改用用户自己的模型文件夹。一个能用的都没认出来就回 false，原来的设置不动 */
