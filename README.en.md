@@ -121,7 +121,7 @@ UE 5.0–5.9. Windows is the primary platform. Plugin source: [`plugin/UnrealAge
 pnpm install
 pnpm dev
 pnpm verify:changed   # before commit, checks only your changes (~30 s)
-pnpm verify           # before push / PR, full gate
+pnpm verify           # full gate, CI runs it after push / PR
 ```
 
 - Developing with an AI coding assistant: read [AGENTS.md](AGENTS.md) first; guide: [Add a feature with AI](docs/contributing/vibe-coding.md)

@@ -121,7 +121,7 @@ UE 5.0–5.9。Windows 为主力平台。插件源码：[`plugin/UnrealAgentLink
 pnpm install
 pnpm dev
 pnpm verify:changed   # 提交前，只查改动（约 30 秒）
-pnpm verify           # push / PR 前，完整门禁
+pnpm verify           # 完整门禁，push / PR 后由 CI 跑
 ```
 
 - 用 AI 编码助手开发：先读 [AGENTS.md](AGENTS.md)，指南见 [用 AI 加功能](docs/contributing/vibe-coding.zh-CN.md)
