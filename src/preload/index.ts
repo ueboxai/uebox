@@ -647,6 +647,10 @@ const api = {
     },
     // 统一资产搜索
     assetSearch: {
+      discoveryIndex: (vaultId: string, action: string, key?: string) =>
+        ipcRenderer.invoke('db:assetSearch:discoveryIndex', vaultId, action, key),
+      discover: (criteria: unknown, reference?: unknown) =>
+        ipcRenderer.invoke('db:assetSearch:discover', criteria, reference),
       search: (criteria: any) => ipcRenderer.invoke('db:assetSearch:search', criteria)
     },
     // 资产库语义搜索（默认关闭，用户在设置里自己开）

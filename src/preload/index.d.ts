@@ -720,6 +720,34 @@ declare global {
       resume: () => Promise<{ success: boolean; data: AssetSemanticStatus; error?: string }>
     }
     assetSearch: {
+      discoveryIndex: {
+        (
+          vaultId: string,
+          action: import('../shared/assetDiscovery').IndexAction
+        ): Promise<{
+          success: boolean
+          data: import('../shared/assetDiscovery').DiscoveryStatus
+          error?: string
+        }>
+        (
+          vaultId: string,
+          action: 'status',
+          key: string
+        ): Promise<{
+          success: boolean
+          data: import('../shared/assetDiscovery').AssetFacts
+          error?: string
+        }>
+      }
+      discover: (
+        criteria: unknown,
+        reference?: import('../shared/assetDiscovery').SearchReference
+      ) => Promise<{
+        success: boolean
+        data: import('../shared/assetDiscovery').DiscoveryResults
+        error?: string
+        cancelled?: boolean
+      }>
       search: (
         criteria: AssetSearchCriteria
       ) => Promise<{ success: boolean; data: AssetData[]; error?: string }>

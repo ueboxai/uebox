@@ -179,6 +179,10 @@
             <label class="ue-meta-label">{{ $t('assetLib.details.engineVersion') }}</label>
             <div class="ue-meta-value">{{ asset?.engineVersion }}</div>
           </div>
+          <div v-for="row in technicalRows" :key="row.key" class="ue-meta-row">
+            <label class="ue-meta-label">{{ t('assetDiscovery.' + row.key) }}</label>
+            <div class="ue-meta-value">{{ row.value }}</div>
+          </div>
           <div v-if="asset?.className" class="ue-meta-row">
             <label class="ue-meta-label">{{ $t('assetLib.details.className') }}</label>
             <div class="ue-meta-value">{{ asset?.className }}</div>
@@ -836,6 +840,8 @@ import { ensureFFmpeg } from '@renderer/utils/ffmpegGuard'
 import { resolveErrorText } from '../utils/assetVaultHelpers'
 import { useAssetLibraryStore } from '@renderer/store/modules/assetLibraryStore'
 import { getActiveLibrarySource } from '../data/activeLibrarySource'
+import { discoveryAPI } from '@renderer/api/assetDiscovery'
+import type { AssetFacts } from '@core/shared/assetDiscovery'
 import TeamHistorySection from '../team/TeamHistorySection.vue'
 import TeamFolderRules from '../team/TeamFolderRules.vue'
 
@@ -1559,6 +1565,60 @@ const currentVault = computed(() => vaultStore.currentVault)
 // ---- 当前数据源能做什么（服务器库：标签和备注按名字存在服务端，没有封面编辑和依赖图）
 const libraryStore = useAssetLibraryStore()
 const libraryCaps = computed(() => libraryStore.capabilities)
+const measurements = ref<AssetFacts>({})
+watch(
+  () => [props.asset, currentVault.value, libraryCaps.value.vaultFeatures] as const,
+  ([asset, vault, local], _, onCleanup) => {
+    measurements.value = {}
+    if (!asset?.assetKey || !vault || !local || vault.vaultType === VaultType.NETWORK) return
+    const cached = (asset as { facts?: AssetFacts }).facts
+    if (cached) {
+      measurements.value = cached
+      return
+    }
+    let obsolete = false
+    onCleanup(() => {
+      obsolete = true
+    })
+    void discoveryAPI
+      .facts(vault.id, String(asset.assetKey))
+      .then((facts) => {
+        if (!obsolete) measurements.value = facts
+      })
+      .catch(() => {
+        /* The optional index can be unavailable during a vault switch. */
+      })
+  },
+  { immediate: true }
+)
+const technicalRows = computed(() => {
+  const facts = measurements.value
+  const rows: { key: string; value: string }[] = []
+  if (facts.xCm || facts.yCm || facts.zCm) {
+    rows.push({
+      key: 'dimensions',
+      value: [facts.xCm, facts.yCm, facts.zCm].map((n) => n ?? '—').join(' × ') + ' cm'
+    })
+  }
+  for (const key of [
+    'triangles',
+    'vertices',
+    'materials',
+    'lods',
+    'collisions',
+    'pixels',
+    'nanite'
+  ] as const) {
+    const n = facts[key]
+    if (n !== undefined)
+      rows.push({
+        key,
+        value:
+          key === 'nanite' ? t(n ? 'assetDiscovery.on' : 'assetDiscovery.off') : n.toLocaleString()
+      })
+  }
+  return rows
+})
 const capabilityReason = (name: string): string => {
   const key = libraryCaps.value.reasons[name]
   return key ? t(key) : ''

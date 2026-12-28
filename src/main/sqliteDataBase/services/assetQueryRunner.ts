@@ -33,6 +33,8 @@ import {
 } from '../models/assetSearchCore'
 import type { AssetQueryRequest, AssetQueryResponse } from './assetQueryProtocol'
 import { WATCHED_WAL_AUTOCHECKPOINT } from '../vaultConnectionPragmas'
+import { rankDiscovery, type DiscoveryInput, type DiscoveryPage } from '../models/assetDiscovery'
+import { getSqliteVecPath, ensureSqliteVecLoaded } from '../sqliteVec'
 
 const MAX_WORKER_FAILURES = 3
 /** 让 worker 放手最多等这么久，等不到就结束它（结束也要等它手上那条原生查询跑完） */
@@ -112,12 +114,23 @@ export class AssetQueryRunner {
     return this.query('engine-facet', db, criteria, publicDb)
   }
 
+  discover(
+    db: Database.Database,
+    criteria: AssetSearchCriteria,
+    publicDb: Database.Database | null,
+    input: DiscoveryInput,
+    group?: string
+  ): Promise<DiscoveryPage> {
+    return this.query('search', db, criteria, publicDb, group, input)
+  }
+
   private async query<T>(
     op: 'search' | 'engine-facet',
     db: Database.Database,
     criteria: AssetSearchCriteria,
     publicDb: Database.Database | null,
-    group?: string
+    group?: string,
+    discovery?: DiscoveryInput
   ): Promise<T> {
     if (this.retired.has(db) || !db.open) {
       throw new QueryCancelledError('保管库连接已关闭')
@@ -132,6 +145,12 @@ export class AssetQueryRunner {
             // 主连接开了内存映射（库在本机 userData 下）worker 才跟着开，见 vaultConnectionPragmas
             mmap: Number(db.pragma('mmap_size', { simple: true })) > 0,
             publicDbPath: fileBackedPath(publicDb),
+            ...(discovery
+              ? {
+                  discovery,
+                  vecPath: discovery.textVector || discovery.picture ? getSqliteVecPath() : null
+                }
+              : {}),
             criteria
           },
           group
@@ -142,6 +161,10 @@ export class AssetQueryRunner {
         if (!(error instanceof WorkerUnavailableError)) throw error
         console.warn('[资产查询] worker 不可用，这一次在主进程查询:', error.message)
       }
+    }
+    if (discovery) {
+      if (discovery.picture || discovery.textVector) ensureSqliteVecLoaded(db)
+      return rankDiscovery(db, criteria, discovery, { publicDb }) as T
     }
     const inProcess = op === 'engine-facet' ? countAssetsByEngineVersion : searchInProcess
     return inProcess(db, criteria, { publicDb }) as T
@@ -361,6 +384,7 @@ export class AssetQueryRunner {
 }
 
 const runner = new AssetQueryRunner(() => createAssetQueryWorker({}))
+export const discoverOffMainThread = runner.discover.bind(runner)
 
 export function searchAssetsOffMainThread(
   db: Database.Database,
