@@ -110,6 +110,15 @@ const DEFAULT_SHORTCUTS: Shortcut[] = [
     description: '语音输入',
     enabled: false,
     is_locked: false
+  },
+  // 没开 Sky 就打开，开着就管麦克风
+  {
+    action_key: 'voice.sky',
+    accelerator: 'CommandOrControl+Alt+V',
+    type: 'global',
+    description: '打开 Sky，或开关它的麦克风',
+    enabled: true,
+    is_locked: false
   }
 ]
 

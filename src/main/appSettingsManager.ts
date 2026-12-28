@@ -7,6 +7,7 @@ import { projectComparisonKey } from './utils/projectPath'
 import { setMainLanguage } from './i18n'
 import { DEFAULT_GOAL_MAX_ROUNDS, normalizeGoalMaxRounds } from '../shared/goalRounds'
 import { normalizeSpeechTerms, type SpeechTerm } from '../shared/speechTerms'
+import { DEFAULT_SKY_SETTINGS, normalizeSkySettings, type SkySettings } from '../shared/sky'
 import { setSpeechTerms } from './ai/stt/speechCorrection'
 
 /**
@@ -194,6 +195,7 @@ interface AppSettings {
   speechTerms: SpeechTerm[]
   /** 语音输入自动纠正虚幻引擎术语（预置的那份，见 `ai/stt/unrealTerms.ts`） */
   speechUnrealTerms: boolean
+  sky: SkySettings
 }
 
 /**
@@ -244,7 +246,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   agentComputerUseEnabled: true,
   modelConfigMode: 'simple',
   speechTerms: [],
-  speechUnrealTerms: true
+  speechUnrealTerms: true,
+  sky: DEFAULT_SKY_SETTINGS
 }
 
 /** 只保留字符串项；不是数组就当空名单 */
@@ -341,6 +344,7 @@ class AppSettingsManager {
           // 只有明确关掉才算关：旧配置里没有这个字段的，跟着默认走
           agentComputerUseEnabled: mergedSettings.agentComputerUseEnabled !== false,
           modelConfigMode: mergedSettings.modelConfigMode === 'advanced' ? 'advanced' : 'simple',
+          sky: normalizeSkySettings(mergedSettings.sky),
           speechTerms: normalizeSpeechTerms(mergedSettings.speechTerms),
           speechUnrealTerms: mergedSettings.speechUnrealTerms !== false
         }
@@ -415,11 +419,37 @@ class AppSettingsManager {
     const next = { ...this.settings, agentComputerUseEnabled: enabled }
     writeFileSync(this.configPath, JSON.stringify(next, null, 2))
     this.settings = next
+    if (!enabled) this.revokeSky?.()
+  }
+
+  private revokeSky?: () => void
+
+  onSkyAccessRevoked(close: () => void): () => void {
+    this.revokeSky = close
+    return () => {
+      if (this.revokeSky === close) this.revokeSky = undefined
+    }
   }
 
   /** 允不允许操作电脑。只认 false 才算关（见字段注释） */
   getAgentComputerUseEnabled(): boolean {
     return this.settings.agentComputerUseEnabled !== false
+  }
+
+  getSkySettings(): SkySettings {
+    return this.settings.sky
+  }
+
+  /** 同上：先落盘再更新内存。下次打开 Sky 生效 */
+  setSkySettings(change: Partial<SkySettings>): void {
+    const next = {
+      ...this.settings,
+      sky: normalizeSkySettings({ ...this.settings.sky, ...change })
+    }
+    writeFileSync(this.configPath, JSON.stringify(next, null, 2))
+    const restricted = this.settings.sky.scope === 'screen' && next.sky.scope === 'editor'
+    this.settings = next
+    if (restricted) this.revokeSky?.()
   }
 
   setModelConfigMode(mode: 'simple' | 'advanced'): void {

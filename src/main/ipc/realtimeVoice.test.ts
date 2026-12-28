@@ -11,7 +11,14 @@ const mock = vi.hoisted(() => ({
   }>,
   readSettings: vi.fn(),
   cascadeMissing: vi.fn((): string[] => ['语音识别', '语音合成']),
-  cascadeOpened: [] as Array<{ instructions: string }>
+  createCascadeDeps: vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({})),
+  cascadeOpened: [] as Array<{ instructions: string }>,
+  sky: undefined as undefined | { report: ReturnType<typeof vi.fn>; listener: object },
+  skyOwner: undefined as undefined | object,
+  builtin: null as null | object,
+  voice: undefined as
+    | undefined
+    | { speak: (text: string) => boolean; hush: () => void; running: () => number }
 }))
 vi.mock('electron', () => ({
   ipcMain: {
@@ -20,6 +27,19 @@ vi.mock('electron', () => ({
     on: (name: string, fn: (event: unknown, args?: unknown) => unknown) =>
       mock.handlers.set(name, fn)
   }
+}))
+vi.mock('../sky/current', () => ({
+  bindSkyVoice: (port: typeof mock.voice) => (mock.voice = port),
+  currentSky: () => mock.sky
+}))
+vi.mock('../voiceOverlay', () => ({
+  desktopVoiceActive: () => !!mock.skyOwner,
+  desktopVoiceMuted: () => false,
+  desktopVoiceOwner: () => mock.skyOwner,
+  showSkyOwner: vi.fn()
+}))
+vi.mock('../ai/stt/builtin', () => ({
+  builtinSttModels: { store: { models: async () => mock.builtin } }
 }))
 vi.mock('../agent-v3/tools/adapted/project/splitByRisk', () => ({ createProjectListTool: vi.fn() }))
 // 开会话时会在后台 import 整份工具注册表；不桩掉的话它在测试文件跑完后才失败并打日志，
@@ -41,7 +61,7 @@ vi.mock('../ai/realtime/doubaoRealtime', () => ({
 }))
 vi.mock('../ai/realtime/cascadeDeps', () => ({
   missingForCascade: mock.cascadeMissing,
-  createCascadeDeps: async () => ({})
+  createCascadeDeps: mock.createCascadeDeps
 }))
 vi.mock('../ai/realtime/cascadeRealtime', () => ({
   CASCADE_AUDIO: { inputSampleRate: 16000, outputSampleRate: 24000 },
@@ -298,6 +318,27 @@ describe('语音 IPC 生命周期', () => {
     await invoke('stop')
   })
 
+  it('语音任务等审批时叫回主窗口，别的对话不管', async () => {
+    const { invoke, start, notifyAgentRun } = await harness()
+    const { showSkyOwner } = await import('../voiceOverlay')
+    const show = vi.mocked(showSkyOwner)
+    show.mockClear()
+    await start()
+    invoke('dispatch', { instruction: 'job', agentSessionId: 'worker' })
+    const approval = {
+      type: 'approval',
+      toolCallId: 'a1',
+      toolName: 'ue_save',
+      risk: 'write',
+      allowAlways: false
+    } as const
+    notifyAgentRun({ ...approval, sessionId: 'other' })
+    expect(show).not.toHaveBeenCalled()
+    notifyAgentRun({ ...approval, sessionId: 'worker' })
+    expect(show).toHaveBeenCalledOnce()
+    await invoke('stop')
+  })
+
   it('读取配置时取消连接，迟到的配置不能再开网络连接', async () => {
     const { invoke } = await harness()
     let resolveSettings: (value: typeof settings) => void = () => {}
@@ -420,6 +461,111 @@ describe('没绑实时语音时的拼装通话', () => {
     expect(mock.cascadeOpened).toHaveLength(1)
     expect(mock.connections).toHaveLength(0)
     await invoke('stop')
+  })
+
+  describe('Sky', () => {
+    const doubao = (kind: string): unknown => ({
+      id: `doubao-${kind}`,
+      kind,
+      apiKey: { kind: 'stored' },
+      models: [{ id: `seed-${kind}` }]
+    })
+    beforeEach(() => {
+      mock.sky = { report: vi.fn(), listener: {} }
+      mock.skyOwner = { id: 1, isDestroyed: () => false, send: vi.fn() }
+      mock.createCascadeDeps.mockClear()
+    })
+    afterEach(() => {
+      mock.sky = undefined
+      mock.skyOwner = undefined
+      mock.builtin = null
+    })
+
+    it('用用户选的识别和合成，没选的那样才用豆包', async () => {
+      mock.readSettings.mockResolvedValue({
+        roles: { stt: { providerId: 'mine', modelId: 'm' } },
+        providers: [doubao('stt'), doubao('tts')]
+      })
+      const invoke = await invoker()
+      await invoke('start')
+      expect(mock.createCascadeDeps).toHaveBeenLastCalledWith(
+        undefined,
+        expect.objectContaining({
+          listener: mock.sky!.listener,
+          stt: { providerId: 'mine', modelId: 'm' },
+          tts: { providerId: 'doubao-tts', modelId: 'seed-tts' }
+        })
+      )
+      await invoke('stop')
+    })
+
+    it('选的识别服务开在本机却没启动：换成自带的并说一声；自带的没下载就说清怎么办', async () => {
+      const providers = [{ id: 'mine', kind: 'stt', baseUrl: 'http://127.0.0.1:1/api' }]
+      const stt = { providerId: 'mine', modelId: 'm' }
+      mock.readSettings.mockResolvedValue({ roles: { stt }, providers })
+      const invoke = await invoker()
+      await expect(invoke('start')).resolves.toMatchObject({ ok: false, code: 'unconfigured' })
+      mock.builtin = {}
+      await invoke('start')
+      expect(mock.createCascadeDeps).toHaveBeenLastCalledWith(
+        undefined,
+        expect.objectContaining({
+          stt: { providerId: 'builtin-stt', modelId: 'zipformer-sensevoice' }
+        })
+      )
+      expect((mock.skyOwner as { send: unknown }).send).toHaveBeenCalledWith(
+        'sky:event',
+        expect.objectContaining({ type: 'say' })
+      )
+      await invoke('stop')
+    })
+
+    it('什么都没配，自带的识别下载好了就用它，没有合成也能开', async () => {
+      mock.readSettings.mockResolvedValue({ roles: {}, providers: [] })
+      mock.builtin = {}
+      const invoke = await invoker()
+      await expect(invoke('start')).resolves.toMatchObject({ ok: true, inputSampleRate: 16000 })
+      expect(mock.createCascadeDeps).toHaveBeenLastCalledWith(
+        undefined,
+        expect.objectContaining({
+          stt: { providerId: 'builtin-stt', modelId: 'zipformer-sensevoice' },
+          tts: undefined
+        })
+      )
+      await invoke('stop')
+    })
+
+    it('一个识别都没有：说清去哪儿配，打字照样能用', async () => {
+      mock.readSettings.mockResolvedValue({ ...settings })
+      const invoke = await invoker()
+      await expect(invoke('start')).resolves.toMatchObject({
+        ok: false,
+        code: 'unconfigured',
+        error: expect.stringContaining('语音识别')
+      })
+    })
+
+    it('没开麦时，后台任务的结果也送到 Sky', async () => {
+      vi.useFakeTimers()
+      const { notifyAgentRun } = await import('../agent-v3/host/runObserver')
+      const invoke = await invoker()
+      invoke('dispatch', { instruction: '建一个门', agentSessionId: 'worker' })
+      notifyAgentRun({ type: 'started', sessionId: 'worker' })
+      expect(mock.voice!.running()).toBe(1)
+      notifyAgentRun({
+        type: 'report',
+        sessionId: 'worker',
+        status: 'done',
+        message: '门做好了'
+      })
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(mock.sky!.report).toHaveBeenCalledWith(
+        expect.stringContaining('门做好了'),
+        expect.any(String)
+      )
+      expect(mock.voice!.speak('在')).toBe(false)
+      vi.useRealTimers()
+    })
   })
 
   it('缺了哪样：照旧报没配实时语音，并说出另一条路', async () => {

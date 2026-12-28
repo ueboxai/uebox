@@ -31,15 +31,10 @@
         <button
           type="button"
           class="hero-sphere-button"
-          :aria-label="
-            t(
-              voice.connecting.value
-                ? 'assistantInputComposer.voice.cancelConnection'
-                : 'assistantInputComposer.voice.start'
-            )
-          "
-          :aria-busy="voice.connecting.value"
-          @click="toggleVoice"
+          :aria-label="t(skyOpen ? 'desktopVoice.recall' : 'desktopVoice.launch')"
+          :title="t(skyOpen ? 'desktopVoice.recall' : 'desktopVoice.launch')"
+          :disabled="!skyOpen && voice.connecting.value"
+          @click="openSky"
         >
           <BrandSphere :size="180" :mouse-x="sphereMouseX" :mouse-y="sphereMouseY" />
         </button>
@@ -429,6 +424,8 @@ import {
 import { bubbleAttachments, type SteerAttachments } from './composables/turnAttachments'
 import {
   attachVoiceHost,
+  launchSky,
+  skyOpen,
   startVoiceIn,
   useVoiceAssistant,
   voiceChatSid,
@@ -928,7 +925,7 @@ const voiceHost: VoiceHost = {
 let detachVoiceHost: (() => void) | null = attachVoiceHost(voiceHost)
 
 /** 语音连上后立即进入同一套普通对话界面；不再切换到独立的“语音页”。 */
-const conversationMode = computed(() => isChatMode.value || voice.active.value)
+const conversationMode = computed(() => isChatMode.value || (!skyOpen.value && voice.active.value))
 
 const shellRef = ref<HTMLElement | null>(null)
 const { open: activityOpen } = useActivityPanel()
@@ -945,9 +942,10 @@ const voiceStatusText = computed(() =>
 // 没连上的报错只在点麦克风的那条对话里显示；新开的对话不带上一条的报错
 const showVoiceStatus = computed(
   () =>
-    voice.connecting.value ||
-    voice.active.value ||
-    (Boolean(voice.error.value) && voiceChatSid() === sid.value)
+    !skyOpen.value &&
+    (voice.connecting.value ||
+      voice.active.value ||
+      (Boolean(voice.error.value) && voiceChatSid() === sid.value))
 )
 
 /** 没连上的那条语音报错只属于点麦克风那一刻：换了对话或离开页面就收起 */
@@ -977,14 +975,14 @@ const voiceInterruptLabel = computed(() =>
 )
 const voiceInterruptHint = computed(() => t('assistantInputComposer.voice.interruptHint'))
 
-/**
- * 点球体开/关语音。
- *
- * 开的时候**就地绑住眼前这条对话**，不再跳去一条固定的「语音助手」。球体只在
- * 一条消息都没有的对话上出现，所以每次从这儿开口都是一条干净的新对话 ——
- * 用户要再开一段独立的，点「新对话」就行，上一段原样留在侧边栏。
- * 派出去的活仍在「语音任务」那条，用户自己切过去看。
- */
+function openSky(): void {
+  const projectName = pendingProjectName.value
+  const projectPath =
+    typeof route.query.projectPath === 'string' ? route.query.projectPath.trim() : ''
+  void launchSky(sid.value, projectName ? { projectName, projectPath } : undefined)
+}
+
+/** 普通通话的重试入口不切换到 Sky。 */
 function toggleVoice(): void {
   if (voice.active.value || voice.connecting.value) {
     void voice.stop()

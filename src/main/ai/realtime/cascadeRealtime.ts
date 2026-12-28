@@ -152,7 +152,23 @@ export interface ReplyStream extends AsyncIterable<AssistantMessageEvent> {
   result: () => Promise<AssistantMessage>
 }
 
+/** Sky 的快脑。装了它，听到的每一步都交过去，这里的对话模型不再应答 */
+export interface CascadeListener {
+  /** 有人出声了，还不知道说的什么 */
+  started: () => void
+  /** 刚才那下不是在跟它说话 */
+  ignored: () => void
+  partial: (text: string) => void
+  /** 一整句。回声和附和已经滤掉了 */
+  final: (text: string) => void
+  /** 叫停这种一听就懂的，不用等判定模型 */
+  urgent: (text: string) => boolean
+  /** 快脑手上有活，或者交出去的活还在跑 */
+  busy: () => boolean
+}
+
 export interface CascadeDeps {
+  listener?: CascadeListener
   /** 直连试用：识别终稿直接交给当前对话的 Agent，跳过前台模型转述。 */
   directAgent?: boolean
   /** 开一路识别。断了会再调一次 */
@@ -363,6 +379,9 @@ export function openCascadeSession(
           // 中间态照常上字幕；整句要先判过才算数，判过之前不上屏
           if (!event.final) {
             emit(event)
+            // 喇叭在响、又没人开过口的，多半是它自己的回声，不能拿去预备
+            if (heldSpans.length || Date.now() >= playbackUntil + ECHO_TAIL_MS)
+              deps.listener?.partial(event.text)
             break
           }
           const text = event.text.trim()
@@ -376,6 +395,7 @@ export function openCascadeSession(
         }
         case 'asr-failed':
           startedUnderHold(event.audioMs)
+          deps.listener?.ignored()
           if (event.reason === 'service') {
             // 识别服务这一句没办成，他说了什么不知道 —— 可能正是「停一下」。接着放，让他再说一遍
             releaseOutput()
@@ -449,6 +469,7 @@ export function openCascadeSession(
 
   /** 刚才那不算插话：接着放 */
   function releaseOutput(): void {
+    deps.listener?.ignored()
     if (clearHold()) emit({ type: 'output-release' })
   }
 
@@ -458,6 +479,15 @@ export function openCascadeSession(
    */
   function giveUpHold(): void {
     releaseOutput()
+  }
+
+  /** 没在出声时有人开口：同样等不到结果就当杂音，别让快脑一直停着手 */
+  let wordsTimer: ReturnType<typeof setTimeout> | undefined
+  function waitForWords(): void {
+    clearTimeout(wordsTimer)
+    wordsTimer = setTimeout(() => {
+      if (!endpointer.speaking) deps.listener?.ignored()
+    }, HOLD_RESULT_GRACE_MS)
   }
 
   /** 掐掉手上的事。`notify` 为真时告诉渲染层把喇叭里排着的也掐掉 */
@@ -494,12 +524,14 @@ export function openCascadeSession(
      */
     if (!heard && Date.now() < playbackUntil + ECHO_TAIL_MS) {
       console.log(`[拼装通话] 当作回声：「${text}」`)
+      deps.listener?.ignored()
       return
     }
-    const busy = speaking() || hold !== null
-    const verdict = deps.judgeUtterance
-      ? await deps.judgeUtterance({ text, assistantSaying, busy, asrTags })
-      : null
+    const busy = deps.listener ? speaking() || deps.listener.busy() : speaking() || hold !== null
+    const verdict =
+      deps.judgeUtterance && !deps.listener?.urgent(text)
+        ? await deps.judgeUtterance({ text, assistantSaying, busy, asrTags })
+        : null
     if (closed) return
     const ignore =
       verdict !== null &&
@@ -739,6 +771,10 @@ export function openCascadeSession(
     // 打字发来的没有那条终稿，渲染层「丢弃残片」只能等三秒兜底，新回答的头一两秒全被吞掉。
     // 被掐那一轮已经停发音频了（排着的由 `interrupted` 清掉），这里直接告诉它这句说完了
     else emit({ type: 'user-speech-done' })
+    if (deps.listener) {
+      deps.listener.final(text)
+      return
+    }
     if (deps.directAgent) {
       directCall = `voice-direct-${++directSequence}`
       emit({
@@ -771,9 +807,10 @@ export function openCascadeSession(
   function announceLater(notice: VoiceAnnouncement): void {
     schedule(async (signal) => {
       await settleToolResults()
-      if (!deps.directAgent) history.push(userMessage(notice.context))
+      const inHistory = !deps.directAgent && !deps.listener
+      if (inHistory) history.push(userMessage(notice.context))
       if (signal.aborted) return
-      if (!deps.directAgent) history.push(spokenMessage(notice.speech))
+      if (inHistory) history.push(spokenMessage(notice.speech))
       assistantSaying = notice.speech
       emit({ type: 'announced', text: notice.speech })
       const mouth = createMouth(signal)
@@ -787,6 +824,7 @@ export function openCascadeSession(
     if (closed) return
     // 先置位再发 `closed`：上层收到它会回头再关一次，那一次得直接返回
     closed = true
+    clearTimeout(wordsTimer)
     clearHold()
     interrupt(false)
     resultsArrived?.()
@@ -808,6 +846,7 @@ export function openCascadeSession(
       const wasTalking = endpointer.speaking
       endpointer.push(pcm)
       // 它在说、或者在想的时候有人出声：先停播，等识别结果再定（不再一听见就掐）
+      if (!wasTalking && endpointer.speaking) deps.listener?.started()
       if (!wasTalking && endpointer.speaking && (speaking() || hold)) {
         holdOutput()
         // 这一段从这一包算起，到他停下为止
@@ -820,6 +859,7 @@ export function openCascadeSession(
         emit({ type: 'user-speech-done' })
         // 停下来这么久还没识别结果，就是识别那一路认定不是人声，接着放
         if (hold && !hold.grace) hold.grace = setTimeout(giveUpHold, HOLD_RESULT_GRACE_MS)
+        else if (!hold && deps.listener) waitForWords()
       }
     },
     sendText(text) {

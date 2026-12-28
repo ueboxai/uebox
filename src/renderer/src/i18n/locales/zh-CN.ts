@@ -1,4 +1,30 @@
 export default {
+  desktopVoice: {
+    launch: '打开 Sky',
+    recall: '显示 Sky 浮条',
+    launchFailed: 'Sky 启动失败，请重试。',
+    start: '开麦说话',
+    active: '收音中',
+    micOff: '麦克风已关闭。',
+    holdToTalk: '按住快捷键说话。',
+    look: '停止看屏幕',
+    lookOff: '开始看屏幕',
+    typing: '输入要做的事',
+    countdown: '{left} 秒后{text}，说「停」取消',
+    micStop: '点击关闭麦克风',
+    noSignal: '没有检测到麦克风声音。请检查静音开关和盒子选择的输入设备。',
+    ready: '正在收音，请直接说话。',
+    connecting: '连接中',
+    audio: '语音回复',
+    silent: '仅字幕',
+    stop: '停止',
+    close: '退出 Sky',
+    stopped: '已停止。',
+    drag: '拖动浮条',
+    collapse: '收起浮条',
+    expand: '展开浮条',
+    failed: '操作失败，请重试。'
+  },
   mediaPermissions: {
     macScreenDenied:
       '屏幕录制权限被拒绝。请在「系统设置 → 隐私与安全性 → 屏幕录制（或屏幕与系统音频录制）」中允许虚幻盒子，然后重启应用。',
@@ -4261,6 +4287,31 @@ export default {
         remove: '删除',
         removeLabel: '删除「{term}」',
         saveFailed: '纠错词表保存失败'
+      },
+      sky: {
+        lookModel: '看屏幕模型',
+        workModel: '执行模型',
+        modelAuto: '自动',
+        modelFollow: '与对话相同',
+        mic: '麦克风',
+        micOpen: '一直开着',
+        micHold: '按住快捷键',
+        speed: '动作速度',
+        speedNormal: '正常',
+        speedFast: '快',
+        scope: '查看范围',
+        scopeScreen: '整个屏幕',
+        scopeEditor: '虚幻编辑器',
+        recording: '录屏时显示标记',
+        memory: '记忆',
+        memoryEmpty: '没有记忆',
+        clear: '清空',
+        clearTitle: '清空全部记忆？',
+        clearContent: '清空后无法恢复。',
+        routines: '学会的做法',
+        remove: '删除「{name}」',
+        saveFailed: 'Sky 设置保存失败',
+        loadFailed: 'Sky 记忆读取失败'
       }
     },
     miniWindow: {
@@ -4402,7 +4453,8 @@ export default {
         },
         voice: {
           interrupt: '打断语音助手',
-          spotlight_dictate: '语音输入'
+          spotlight_dictate: '语音输入',
+          sky: 'Sky'
         }
       }
     },

@@ -1,4 +1,5 @@
 #include "UAL_CommandHandler.h"
+#include "UAL_AgentUndo.h"
 #include "UAL_NetworkManager.h"
 #include "UAL_CommandUtils.h"
 #include "UAL_ActorCommands.h"
@@ -25,6 +26,7 @@
 #include "UAL_SequenceDiffCommands.h"
 #include "UAL_RenderCommands.h"
 #include "UAL_ComponentInspectCommands.h"
+#include "UAL_UiCommands.h"
 #include "UAL_UndoCommands.h"
 #include "UAL_WidgetCommands.h"
 #include "UAL_AssetGuidelineCommands.h"
@@ -109,6 +111,9 @@ void FUAL_CommandHandler::ProcessMessage(const FString& JsonPayload)
 
 	UE_LOG(LogUALCommand, Display, TEXT("Recv message type=%s method=%s id=%s"), *Type, *Method, *RequestId);
 
+	// 编辑器在后台时每秒只有 3 帧，有人在用就先别降速
+	FUAL_UiCommands::KeepAwake();
+
 	if (Type != TEXT("req"))
 	{
 		if (Type == TEXT("res"))
@@ -119,6 +124,17 @@ void FUAL_CommandHandler::ProcessMessage(const FString& JsonPayload)
 		{
 			UE_LOG(LogUALCommand, Verbose, TEXT("Ignore non-request message: %s"), *Type);
 		}
+		return;
+	}
+
+	if (FUAL_UiCommands::ShouldWait(Method))
+	{
+		// 编辑器停在对话框里，等它关了再执行，和对话框里收不到消息时一样
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Payload = JsonPayload](float) -> bool
+		{
+			ProcessMessage(Payload);
+			return false;
+		}));
 		return;
 	}
 
@@ -143,6 +159,13 @@ void FUAL_CommandHandler::ProcessMessage(const FString& JsonPayload)
 	 * 「只存 agent 自己改过的」「只撤 agent 自己做过的」都是这么来的。
 	 */
 	FUAL_CommandScope TouchScope;
+	FString SkyOperation;
+	Root->TryGetStringField(TEXT("skyOperation"), SkyOperation);
+	FGuid SkyId;
+	// 先看长度：5.5 之前的 ParseExact 不检查，空字符串会直接断言崩溃
+	const TGuardValue<FString> Context(FUAL_AgentUndo::SkyContext,
+		SkyOperation.Len() == 36 && FGuid::ParseExact(SkyOperation, EGuidFormats::DigitsWithHyphens, SkyId)
+			? FString(TEXT("Sky:")) + SkyOperation : FString());
 	FString Capture, Task;
 	Root->TryGetStringField(TEXT("taskCapture"), Capture);
 	Root->TryGetStringField(TEXT("taskOwner"), Task);
@@ -184,6 +207,7 @@ void FUAL_CommandHandler::RegisterCommands()
 	FUAL_ComponentInspectCommands::RegisterCommands(CommandMap);
 	FUAL_UndoCommands::RegisterCommands(CommandMap);
 	FUAL_WidgetCommands::RegisterCommands(CommandMap);
+	FUAL_UiCommands::RegisterCommands(CommandMap);
 	// 资产指南（UAssetGuideline）：「缺失项目设置！」那几个弹框背后的要求，查 + 改
 	FUAL_AssetGuidelineCommands::RegisterCommands(CommandMap);
 	// PCG 是可选插件，命令始终注册 —— PCG 没启用时由 pcg.status 如实汇报，

@@ -61,12 +61,13 @@ class FUAL_ScopedTransaction : private UALTransactionDetail::FUndoScopeGuard
 {
 public:
 	explicit FUAL_ScopedTransaction(const FText& SessionName, const bool bShouldActuallyTransact = true)
-		: Inner(SessionName, bShouldActuallyTransact)
+		: Inner(*FUAL_AgentUndo::SkyContext, SessionName, nullptr, bShouldActuallyTransact)
 	{
 	}
 
 	FUAL_ScopedTransaction(const TCHAR* TransactionContext, const FText& SessionName, UObject* PrimaryObject, const bool bShouldActuallyTransact = true)
-		: Inner(TransactionContext, SessionName, PrimaryObject, bShouldActuallyTransact)
+		: Inner(FUAL_AgentUndo::SkyContext.IsEmpty() ? TransactionContext : *FUAL_AgentUndo::SkyContext,
+			SessionName, PrimaryObject, bShouldActuallyTransact)
 	{
 	}
 

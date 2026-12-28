@@ -6,6 +6,7 @@ import {
   type TurnCompleteNotification
 } from '../appSettingsManager'
 import type { SpeechTerm } from '../../shared/speechTerms'
+import type { SkySettings } from '../../shared/sky'
 import { agentBrowser } from '../services/agentBrowser'
 import UnrealPathManagerUtil from '../utils/UnrealPathManager'
 
@@ -60,6 +61,7 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
         modelConfigMode?: 'simple' | 'advanced'
         speechTerms?: SpeechTerm[]
         speechUnrealTerms?: boolean
+        sky?: Partial<SkySettings>
       }
     ) => {
       if (typeof settings.autoLaunch === 'boolean') {
@@ -148,6 +150,9 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
       }
       if (Array.isArray(settings.speechTerms)) {
         appSettingsManager.setSpeechCorrection({ terms: settings.speechTerms })
+      }
+      if (settings.sky && typeof settings.sky === 'object') {
+        appSettingsManager.setSkySettings(settings.sky)
       }
       if (typeof settings.speechUnrealTerms === 'boolean') {
         appSettingsManager.setSpeechCorrection({ unrealTerms: settings.speechUnrealTerms })

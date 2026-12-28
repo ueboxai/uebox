@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 
+class UTransactor;
 class UTransBuffer;
 
 /**
@@ -61,11 +62,16 @@ public:
 	 * 别直接调 —— 用 `FUAL_ScopedTransaction`，它靠构造/析构顺序保证
 	 * 事务的 Begin 和 End 落在同一条缓冲上。
 	 */
+	// Only populated during a tagged RPC on the game thread. Nested calls restore their caller.
+	static FString SkyContext;
 	static void PushScope();
 	static void PopScope();
 
 	/** agent 缓冲此刻是否顶替着 `GEditor->Trans` */
 	static bool IsOverrideActive();
+
+	/** 用户自己那条撤销栈，只许读。agent 缓冲正顶替着时给的是被换下来的那条 */
+	static const UTransactor* UserBuffer();
 
 	/** 一步撤销记录 */
 	struct FEntry
@@ -144,7 +150,9 @@ public:
 	 * @param OutTouched 这几步动过的包和对象，取自撤销**之前**的事务内容
 	 * @return 真正撤掉了几步
 	 */
-	static int32 Undo(int32 Steps, TArray<FString>& OutTitles, FTouched& OutTouched, FString& OutError);
+	static int32 Undo(int32 Steps, TArray<FString>& OutTitles, FTouched& OutTouched, FString& OutError,
+		const FString& RequiredContext = FString());
+	static int32 OwnedSteps(const FString& Context);
 
 	/** 重做 Steps 步（Steps <= 0 表示全部重做回来）。参数语义同 Undo */
 	static int32 Redo(int32 Steps, TArray<FString>& OutTitles, FTouched& OutTouched, FString& OutError);

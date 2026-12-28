@@ -2659,6 +2659,27 @@ const api = {
     reply: (result: { id: string; ok: boolean; error?: string; data?: unknown }) =>
       ipcRenderer.send('remote:command-result', result)
   },
+  sky: {
+    onEvent: (handler: (event: import('../shared/sky').SkyEvent) => void) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        event: import('../shared/sky').SkyEvent
+      ): void => handler(event)
+      ipcRenderer.on('sky:event', listener)
+      return () => ipcRenderer.off('sky:event', listener)
+    },
+    onLaunch: (handler: () => void) => {
+      const listener = (): void => handler()
+      ipcRenderer.on('sky:launch', listener)
+      return () => ipcRenderer.off('sky:launch', listener)
+    },
+    dispatched: (id: number, ok: boolean, detail: string) =>
+      ipcRenderer.send('sky:dispatched', id, ok, detail),
+    memory: () => ipcRenderer.invoke('sky:memory'),
+    editMemory: (id: string, text: string) => ipcRenderer.invoke('sky:memory-edit', id, text),
+    clearMemory: () => ipcRenderer.invoke('sky:memory-clear'),
+    forgetRoutine: (name: string) => ipcRenderer.invoke('sky:routine-forget', name)
+  },
   /**
    * 实时语音连接。
    *
@@ -2666,6 +2687,21 @@ const api = {
    * 下行和其余事件都从 `onEvent` 回来。密钥只在主进程。
    */
   realtimeVoice: {
+    desktopEnabled: process.argv.includes('--desktop-voice'),
+    openDesktop: (model?: { providerId: string; modelId: string }, projectPath?: string) =>
+      ipcRenderer.invoke('desktop-voice:open', model, projectPath),
+    desktopView: (view: import('../shared/voiceOverlay').VoiceOverlayView) =>
+      ipcRenderer.send('desktop-voice:view', view),
+    onDesktopAction: (
+      handler: (action: import('../shared/voiceOverlay').VoiceOverlayCommand) => void
+    ) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        action: import('../shared/voiceOverlay').VoiceOverlayCommand
+      ): void => handler(action)
+      ipcRenderer.on('desktop-voice:action', listener)
+      return () => ipcRenderer.off('desktop-voice:action', listener)
+    },
     /**
      * 上行要多少赫兹，**在开会话之前问**。
      *
@@ -3312,6 +3348,7 @@ const api = {
       assetReadonlyLock: boolean
       agentBrowserAllowLocalNetwork: boolean
       agentComputerUseEnabled: boolean
+      sky: import('../shared/sky').SkySettings
       speechTerms: SpeechTerm[]
       speechUnrealTerms: boolean
     }> => ipcRenderer.invoke('app-settings:get'),
@@ -3339,6 +3376,7 @@ const api = {
       assetReadonlyLock?: boolean
       agentBrowserAllowLocalNetwork?: boolean
       agentComputerUseEnabled?: boolean
+      sky?: Partial<import('../shared/sky').SkySettings>
       speechTerms?: SpeechTerm[]
       speechUnrealTerms?: boolean
     }): Promise<{ success: boolean }> => ipcRenderer.invoke('app-settings:set', settings),

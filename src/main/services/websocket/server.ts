@@ -9,7 +9,7 @@ import { logger } from '../logger'
 import { config } from '../config'
 import { projectManager } from '../project'
 import { MessageEnvelope, MessageType } from '../types'
-import { taskCapture } from '../project/taskCapture'
+import { skyOperation, taskCapture } from '../project/taskCapture'
 import {
   type BridgeStartErrorCode,
   ServerState,
@@ -344,9 +344,11 @@ export class WebSocketService implements IWebSocketService {
 
     // 构建请求消息 (JSON-RPC 风格，使用 params)
     const capture = taskCapture.getStore()
+    const sky = skyOperation.getStore()
     const envelope: IMessageEnvelope = {
       ver: PROTOCOL_VERSION,
       type: 'req',
+      ...(sky?.connectionId === targetId && { skyOperation: sky.id }),
       ...(capture &&
         capture.connectionId === targetId && { taskCapture: capture.id, taskOwner: capture.owner }),
       id: messageId,

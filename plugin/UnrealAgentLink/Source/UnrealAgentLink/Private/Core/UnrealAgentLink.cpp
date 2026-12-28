@@ -12,6 +12,7 @@
 #include "ToolMenus.h"
 #include "UAL_NetworkManager.h"
 #include "UAL_CommandHandler.h"
+#include "UAL_UiCommands.h"
 #include "UAL_LogInterceptor.h"
 #include "UAL_AgentUndo.h"
 #include "UAL_BlueprintChanges.h"
@@ -161,6 +162,7 @@ void FUnrealAgentLinkModule::ShutdownModule()
 	}
 	LogInterceptor.Reset();
 	CommandHandler.Reset();
+	FUAL_UiCommands::Shutdown();
 
 	// 摘掉包标脏委托，别在模块卸载后留个指向已卸载代码的悬空回调
 	FUAL_TouchedPackages::Shutdown();
@@ -228,6 +230,19 @@ void FUnrealAgentLinkModule::RegisterMenus()
 
 void FUnrealAgentLinkModule::HandleSocketMessage(const FString& Data)
 {
+	// ui.press 弹出的对话框开着时，下面那个 Ticker 是停的，对话框里的按钮就没法按了
+	const bool bTaken = FUAL_UiCommands::RunInDialog([this, Data]()
+	{
+		if (CommandHandler.IsValid())
+		{
+			CommandHandler->ProcessMessage(Data);
+		}
+	});
+	if (bTaken)
+	{
+		return;
+	}
+
 	// UE 5.3+ 修复：使用 Ticker 而不是 AsyncTask 调度到 GameThread
 	// AsyncTask(GameThread) 虽然在 GameThread 上执行，但仍处于 TaskGraph 调度上下文中
 	// 当后续代码触发 Interchange 导入时，Interchange 内部也使用 TaskGraph，

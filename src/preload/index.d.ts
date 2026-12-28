@@ -2477,8 +2477,35 @@ declare global {
       ) => () => void
       reply: (result: { id: string; ok: boolean; error?: string; data?: unknown }) => void
     }
+    sky: {
+      onEvent: (handler: (event: import('../shared/sky').SkyEvent) => void) => () => void
+      /** 全局快捷键或托盘要打开 Sky */
+      onLaunch: (handler: () => void) => () => void
+      dispatched: (id: number, ok: boolean, detail: string) => void
+      memory: () => Promise<{
+        success: boolean
+        data: import('../shared/sky').SkyMemoryView
+        error?: string
+      }>
+      /** 改成空的就是删掉 */
+      editMemory: (
+        id: string,
+        text: string
+      ) => Promise<{ success: boolean; data: undefined; error?: string }>
+      clearMemory: () => Promise<{ success: boolean; data: undefined; error?: string }>
+      forgetRoutine: (name: string) => Promise<{ success: boolean; data: boolean; error?: string }>
+    }
     /** 实时语音连接。密钥只在主进程，渲染层只负责麦克风与喇叭 */
     realtimeVoice: {
+      desktopEnabled: boolean
+      openDesktop: (
+        model?: { providerId: string; modelId: string },
+        projectPath?: string
+      ) => Promise<{ success: boolean; data: null; error?: string }>
+      desktopView: (view: import('../shared/voiceOverlay').VoiceOverlayView) => void
+      onDesktopAction: (
+        handler: (action: import('../shared/voiceOverlay').VoiceOverlayCommand) => void
+      ) => () => void
       /** 上行采样率。开会话之前问，麦克风要赶在连接之前开起来攒首字 */
       audioSpec: () => Promise<
         { ok: true; inputSampleRate: number; outputSampleRate: number } | { ok: false }
@@ -3064,6 +3091,7 @@ declare global {
         agentBrowserAllowLocalNetwork: boolean
         /** 允不允许 agent 操作电脑上的其他程序，默认开 */
         agentComputerUseEnabled: boolean
+        sky: import('../shared/sky').SkySettings
         /** 设置「模型」页用精简还是高级界面，默认精简 */
         modelConfigMode: 'simple' | 'advanced'
         /** 语音输入的纠错词表 */
@@ -3093,6 +3121,7 @@ declare global {
         assetReadonlyLock?: boolean
         agentBrowserAllowLocalNetwork?: boolean
         agentComputerUseEnabled?: boolean
+        sky?: Partial<import('../shared/sky').SkySettings>
         modelConfigMode?: 'simple' | 'advanced'
         speechTerms?: SpeechTerm[]
         speechUnrealTerms?: boolean

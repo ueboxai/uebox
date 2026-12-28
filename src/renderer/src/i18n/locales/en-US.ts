@@ -1,4 +1,30 @@
 export default {
+  desktopVoice: {
+    launch: 'Open Sky',
+    recall: 'Show Sky toolbar',
+    launchFailed: 'Could not launch Sky. Try again.',
+    start: 'Start mic',
+    active: 'Listening',
+    micOff: 'Microphone off.',
+    holdToTalk: 'Hold the shortcut to talk.',
+    look: 'Stop viewing the screen',
+    lookOff: 'View the screen',
+    typing: 'Type a request',
+    countdown: '{text} in {left}s. Say “stop” to cancel',
+    micStop: 'Click to turn off the microphone',
+    noSignal: 'No microphone signal. Check mute and the input device selected in Box.',
+    ready: 'Listening. Go ahead.',
+    connecting: 'Linking',
+    audio: 'Voice',
+    silent: 'Text',
+    stop: 'Stop',
+    close: 'Exit Sky',
+    stopped: 'Stopped.',
+    drag: 'Drag toolbar',
+    collapse: 'Collapse toolbar',
+    expand: 'Expand toolbar',
+    failed: 'Could not complete the action. Try again.'
+  },
   mediaPermissions: {
     macScreenDenied:
       'Screen recording access is blocked. In System Settings → Privacy & Security → Screen Recording (or Screen & System Audio Recording), allow Unreal Box, then restart the app.',
@@ -4203,6 +4229,31 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         remove: 'Delete',
         removeLabel: 'Delete "{term}"',
         saveFailed: 'Failed to save voice input corrections'
+      },
+      sky: {
+        lookModel: 'Screen model',
+        workModel: 'Task model',
+        modelAuto: 'Automatic',
+        modelFollow: 'Same as chat',
+        mic: 'Microphone',
+        micOpen: 'Always on',
+        micHold: 'Hold shortcut',
+        speed: 'Action speed',
+        speedNormal: 'Normal',
+        speedFast: 'Fast',
+        scope: 'Can view',
+        scopeScreen: 'Entire screen',
+        scopeEditor: 'Unreal Editor',
+        recording: 'Show markers in recordings',
+        memory: 'Memory',
+        memoryEmpty: 'No memories',
+        clear: 'Clear',
+        clearTitle: 'Clear all memories?',
+        clearContent: 'This cannot be undone.',
+        routines: 'Learned routines',
+        remove: 'Delete “{name}”',
+        saveFailed: 'Could not save Sky settings',
+        loadFailed: 'Could not load Sky memory'
       }
     },
     miniWindow: {
@@ -4534,7 +4585,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         },
         voice: {
           interrupt: 'Interrupt voice assistant',
-          spotlight_dictate: 'Voice input'
+          spotlight_dictate: 'Voice input',
+          sky: 'Sky'
         }
       }
     },

@@ -1,5 +1,6 @@
 import { unwrapResult } from '@renderer/common/utils'
 import type { SpeechTerm } from '@core/shared/speechTerms'
+import type { SkySettings } from '@core/shared/sky'
 
 export type AppIconTheme = 'light' | 'dark'
 
@@ -72,6 +73,13 @@ export const appSettingsAPI = {
   },
   async setSpeechUnrealTerms(enabled: boolean): Promise<void> {
     const result = await window.api.appSettings.set({ speechUnrealTerms: enabled })
+    unwrapResult({ ...result, data: undefined })
+  },
+  async getSky(): Promise<SkySettings> {
+    return (await window.api.appSettings.get()).sky
+  },
+  async setSky(change: Partial<SkySettings>): Promise<void> {
+    const result = await window.api.appSettings.set({ sky: change })
     unwrapResult({ ...result, data: undefined })
   },
   async setThemeIcon(theme: AppIconTheme): Promise<boolean> {

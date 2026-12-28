@@ -437,6 +437,8 @@ void FUAL_AgentUndo::Shutdown()
 	GUALUndoWatermark = 0;
 }
 
+FString FUAL_AgentUndo::SkyContext;
+
 void FUAL_AgentUndo::PushScope()
 {
 	if (++GUndoScopeDepth != 1)
@@ -507,6 +509,16 @@ void FUAL_AgentUndo::PopScope()
 bool FUAL_AgentUndo::IsOverrideActive()
 {
 	return GbUALUndoOverrideActive;
+}
+
+const UTransactor* FUAL_AgentUndo::UserBuffer()
+{
+	if (GUALSavedGlobalBuffer)
+	{
+		return GUALSavedGlobalBuffer;
+	}
+	const UTransactor* Current = GEditor ? static_cast<const UTransactor*>(GEditor->Trans) : nullptr;
+	return Current == GUALAgentBuffer ? nullptr : Current;
 }
 
 FGuid FUAL_AgentUndo::TopTransactionFor(const FString& PackageName)
@@ -627,7 +639,28 @@ void FUAL_AgentUndo::MarkSeen()
 	GUALUndoWatermark = UAL_ActiveUndoCount();
 }
 
-int32 FUAL_AgentUndo::Undo(int32 Steps, TArray<FString>& OutTitles, FTouched& OutTouched, FString& OutError)
+// Reject a foreign top step and interleaved groups before undoing anything.
+int32 FUAL_AgentUndo::OwnedSteps(const FString& Context)
+{
+	if (Context.IsEmpty() || !GUALAgentBuffer) return 0;
+	int32 Owned = 0;
+	bool bGap = false;
+	for (int32 Index = UAL_ActiveUndoCount() - 1; Index >= 0; --Index)
+	{
+		const FTransaction* Step = GUALAgentBuffer->GetTransaction(Index);
+		if (!Step || Step->GetContext().Context != Context)
+		{
+			bGap = true;
+			continue;
+		}
+		if (bGap) return -1;
+		++Owned;
+	}
+	return Owned;
+}
+
+int32 FUAL_AgentUndo::Undo(int32 Steps, TArray<FString>& OutTitles, FTouched& OutTouched, FString& OutError,
+	const FString& RequiredContext)
 {
 	OutTitles.Reset();
 	OutTouched = FTouched();
@@ -663,7 +696,13 @@ int32 FUAL_AgentUndo::Undo(int32 Steps, TArray<FString>& OutTitles, FTouched& Ou
 		const int32 TopIndex = UAL_ActiveUndoCount() - 1;
 		FString Title;
 		FTouched StepTouched;
-		if (const FTransaction* Transaction = TopIndex >= 0 ? GUALAgentBuffer->GetTransaction(TopIndex) : nullptr)
+		const FTransaction* Transaction = TopIndex >= 0 ? GUALAgentBuffer->GetTransaction(TopIndex) : nullptr;
+		if (!RequiredContext.IsEmpty() && (!Transaction || Transaction->GetContext().Context != RequiredContext))
+		{
+			OutError = TEXT("Undo stopped: the next transaction belongs to another operation.");
+			break;
+		}
+		if (Transaction)
 		{
 			Title = Transaction->GetContext().Title.ToString();
 			UAL_AccumulateTransaction(Transaction, StepTouched);

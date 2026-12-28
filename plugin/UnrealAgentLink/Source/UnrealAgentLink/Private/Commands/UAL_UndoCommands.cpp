@@ -63,12 +63,14 @@ namespace
 		int32 Applied,
 		const TArray<FString>& Titles,
 		const FUAL_AgentUndo::FTouched& Touched,
-		const FString& Error)
+		const FString& Error,
+		int32 Requested = INDEX_NONE)
 	{
 		TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
 		Result->SetBoolField(TEXT("ok"), Error.IsEmpty());
 		Result->SetStringField(TEXT("action"), Action);
 		Result->SetNumberField(TEXT("steps_applied"), Applied);
+		if (Requested != INDEX_NONE) Result->SetNumberField(TEXT("steps_requested"), Requested);
 		Result->SetArrayField(TEXT("step_titles"), UAL_UndoJsonStrings(Titles));
 		Result->SetNumberField(TEXT("remaining"), FUAL_AgentUndo::UndoableCount());
 		Result->SetNumberField(TEXT("redoable"), FUAL_AgentUndo::RedoableCount());
@@ -97,6 +99,29 @@ void FUAL_UndoCommands::RegisterCommands(TMap<FString, TFunction<void(const TSha
 	CommandMap.Add(TEXT("editor.undo_history"), [](const TSharedPtr<FJsonObject>& Payload, const FString RequestId)
 	{
 		Handle_UndoHistory(Payload, RequestId);
+	});
+
+	// Separate method so an older plugin cannot ignore a guard and undo arbitrary steps.
+	CommandMap.Add(TEXT("editor.undo_owned"), [](const TSharedPtr<FJsonObject>& Payload, const FString RequestId)
+	{
+		FString Operation;
+		FGuid Id;
+		if (!Payload.IsValid() || !Payload->TryGetStringField(TEXT("operation"), Operation)
+			|| Operation.Len() != 36
+			|| !FGuid::ParseExact(Operation, EGuidFormats::DigitsWithHyphens, Id))
+		{
+			UAL_CommandUtils::SendError(RequestId, 400, TEXT("Missing or invalid operation id"));
+			return;
+		}
+		const FString Context = FString(TEXT("Sky:")) + Operation;
+		const int32 Steps = FUAL_AgentUndo::OwnedSteps(Context);
+		TArray<FString> Titles;
+		FUAL_AgentUndo::FTouched Touched;
+		FString Error;
+		int32 Applied = 0;
+		if (Steps > 0) Applied = FUAL_AgentUndo::Undo(Steps, Titles, Touched, Error, Context);
+		else Error = Steps < 0 ? TEXT("Another task has made changes. Undo refused.") : TEXT("No steps for this operation.");
+		UAL_RespondWithUndoResult(RequestId, TEXT("undo"), Applied, Titles, Touched, Error, FMath::Max(0, Steps));
 	});
 
 	CommandMap.Add(TEXT("editor.undo"), [](const TSharedPtr<FJsonObject>& Payload, const FString RequestId)

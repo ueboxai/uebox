@@ -1,3 +1,4 @@
+import { connect } from 'node:net'
 import { ipcMain, type WebContents } from 'electron'
 import { observeAgentRuns } from '../agent-v3/host/runObserver'
 import { createProjectListTool } from '../agent-v3/tools/adapted/project/splitByRisk'
@@ -6,6 +7,13 @@ import { resolveApiKey } from '../ai/credentials'
 import { selectConversationHistory } from '../ai/realtime/conversationHistory'
 import type { VoiceFloor } from '../ai/realtime/narrator'
 import { createVoiceTaskBus, describeTask, estimateSpeechMs } from '../ai/realtime/taskBus'
+import {
+  desktopVoiceActive,
+  desktopVoiceMuted,
+  desktopVoiceOwner,
+  showSkyOwner
+} from '../voiceOverlay'
+import { bindSkyVoice, currentSky } from '../sky/current'
 import {
   FAREWELL,
   PROGRESS_SYSTEM_PROMPT,
@@ -29,9 +37,11 @@ import {
 } from '../ai/realtime/frontDesk'
 import { OPENAI_AUDIO, openOpenAiRealtimeSession } from '../ai/realtime/openaiRealtime'
 import { CASCADE_AUDIO, openCascadeSession, type CascadeDeps } from '../ai/realtime/cascadeRealtime'
+import { mt } from '../i18n'
 import { correctSpeech } from '../ai/stt/speechCorrection'
 import { createCascadeDeps, missingForCascade } from '../ai/realtime/cascadeDeps'
-import type { ModelBinding } from '../ai/types'
+import type { AiProviderSettings, ModelBinding } from '../ai/types'
+import { BUILTIN_STT_MODEL_ID, BUILTIN_STT_PROVIDER_ID } from '../../shared/builtinStt'
 import { normalizeRealtimeEchoGuard, type RealtimeEchoGuard } from '../../shared/realtimeEchoGuard'
 import type {
   AudioSpec,
@@ -212,6 +222,8 @@ async function condenseForSpeech(
 let antiSilenceEnabled = true
 let autoHangupEnabled = true
 let lastTalkAt = 0
+/** 本机服务没开时会立刻被拒绝，等这么久还没连上就当没开 */
+const LOCAL_SERVICE_MS = 800
 let chatterDone = 0
 
 /** 有人出声了（用户、模型、或者我们自己的播报）。冷场计时重来 */
@@ -224,6 +236,7 @@ function markTalked(): void {
  * `check_task` 得答得出来。所以它是模块级的，不随 session 重建。
  */
 const taskBus = createVoiceTaskBus({
+  captionsOnly: desktopVoiceMuted,
   summarize: condenseForSpeech,
   /**
    * 走 `announce`，**不是** `sendText`。
@@ -237,7 +250,10 @@ const taskBus = createVoiceTaskBus({
    * `[系统通知]` 前缀加提示词纪律让模型分清「这不是用户说的话」。
    */
   announce: ({ speech, context, kind, taskId }) => {
-    active?.handle.announce({ speech, context: `[系统通知] ${context}` })
+    // Sky 开着时，后台的进展要让它知道，不然用户接着问它答不上来
+    const sky = currentSky()
+    if (sky) sky.report(speech, context)
+    else active?.handle.announce({ speech, context: `[系统通知] ${context}` })
     // 播报也算「有人出声」：刚念完一条结果紧接着又冷场追问，那是碎碎念
     markTalked()
     // 反问念出去了。渲染层据此把用户的下一句直接当答案交回去 ——
@@ -254,8 +270,9 @@ const taskBus = createVoiceTaskBus({
    * 下次开语音时 `resume` 再推。
    */
   startRun: (task) => {
-    if (!active || !floor.active || active.sender.isDestroyed()) return false
-    active.sender.send('realtime-voice:run-task', {
+    const sender = active ? floor.active && active.sender : desktopVoiceOwner()
+    if (!sender || sender.isDestroyed()) return false
+    sender.send('realtime-voice:run-task', {
       taskId: task.id,
       attempt: task.attempt,
       agentSessionId: task.agentSessionId,
@@ -264,7 +281,11 @@ const taskBus = createVoiceTaskBus({
     })
     return true
   },
-  floor: () => floor,
+  // Sky 不开麦也能用：打字交代的活一样要排队、要报结果
+  floor: () =>
+    !active && desktopVoiceOwner()
+      ? { active: true, userSpeaking: false, assistantSpeaking: false }
+      : floor,
   toolRisk: (toolName) => toolRisks?.[toolName]
 })
 
@@ -318,7 +339,8 @@ let flushTimer: NodeJS.Timeout | null = null
  * 就是照实说。原话也会写回对话（`announced` 事件），用户在屏幕上看得到。
  */
 function guardAgainstSilence(): void {
-  if (!active) return
+  // Sky 陪在旁边，不催人说话，也不因为安静就挂断
+  if (!active || desktopVoiceActive(active.sender)) return
   const action = decideSilenceAction({
     now: Date.now(),
     enabled: antiSilenceEnabled,
@@ -490,7 +512,81 @@ export class RealtimeVoiceUnconfiguredError extends Error {
  * 普通对话模型也能通话，只是慢一点。**绑了实时语音就一定用它** —— 用户专门配的
  * 端到端模型比拼装的快，不该被另外三样顶替。
  */
-async function resolveRealtimeBinding(brain?: ModelBinding): Promise<{
+/**
+ * Sky 的耳朵和嘴。用户选了哪个就用哪个，没选就用已经配好密钥的豆包，再没有就用盒子自带的识别。
+ * 想和做归 Sky 的快脑，所以不需要实时语音模型。
+ */
+async function skyCascade(
+  settings: AiProviderSettings,
+  brain?: ModelBinding
+): Promise<CascadeDeps> {
+  const sky = currentSky()
+  const sender = desktopVoiceOwner()
+  if (!sky || !sender) throw new Error('Sky 还没有准备好。')
+  const configured = (kind: 'stt' | 'tts'): ModelBinding | undefined => {
+    if (settings.roles[kind]) return settings.roles[kind]
+    const provider = settings.providers.find(
+      (item) => item.id === `doubao-${kind}` && item.kind === kind && item.apiKey.kind !== 'none'
+    )
+    const model = provider?.models[0]
+    return provider && model ? { providerId: provider.id, modelId: model.id } : undefined
+  }
+  const chosen = configured('stt')
+  const down = !!chosen && !(await localServiceUp(settings, chosen))
+  const stt = chosen && !down ? chosen : await builtinStt()
+  if (down && !stt) throw new RealtimeVoiceUnconfiguredError(mt('sky.sttDown'))
+  if (down) sender.send('sky:event', { type: 'say', text: mt('sky.sttFallback') })
+  if (!stt) {
+    throw new RealtimeVoiceUnconfiguredError(
+      '还没有语音识别。请在「设置 → 模型」里下载盒子自带的识别模型，或选择一个语音识别服务。'
+    )
+  }
+  return createCascadeDeps(brain, {
+    listener: sky.listener,
+    stt,
+    tts: configured('tts'),
+    muted: desktopVoiceMuted,
+    speakLocally: (text) => {
+      if (!sender.isDestroyed()) sender.send('realtime-voice:event', { type: 'speak', text })
+    }
+  })
+}
+
+/** 识别服务开在自己电脑上的，忘了启动是常事，先敲一下门。别处的服务不在这里查 */
+async function localServiceUp(
+  settings: AiProviderSettings,
+  binding: ModelBinding
+): Promise<boolean> {
+  const address = settings.providers.find((item) => item.id === binding.providerId)?.baseUrl
+  const url = address && URL.canParse(address) ? new URL(address) : undefined
+  if (!url || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return true
+  return new Promise((resolve) => {
+    const socket = connect({
+      host: url.hostname.replace(/[[\]]/g, ''),
+      port: Number(url.port) || (url.protocol === 'https:' ? 443 : 80)
+    })
+    const end = (up: boolean): void => {
+      socket.destroy()
+      resolve(up)
+    }
+    socket.setTimeout(LOCAL_SERVICE_MS, () => end(false))
+    socket.once('connect', () => end(true))
+    socket.once('error', () => end(false))
+  })
+}
+
+/** 自带的识别模型下载好了没有 */
+async function builtinStt(): Promise<ModelBinding | undefined> {
+  const { builtinSttModels } = await import('../ai/stt/builtin')
+  return (await builtinSttModels.store.models())
+    ? { providerId: BUILTIN_STT_PROVIDER_ID, modelId: BUILTIN_STT_MODEL_ID }
+    : undefined
+}
+
+async function resolveRealtimeBinding(
+  brain?: ModelBinding,
+  sky = false
+): Promise<{
   apiKey: string
   baseUrl: string
   model: string
@@ -501,6 +597,7 @@ async function resolveRealtimeBinding(brain?: ModelBinding): Promise<{
   cascade?: CascadeDeps
 }> {
   const settings = await readSettings()
+  if (sky) return { apiKey: '', baseUrl: '', model: '', cascade: await skyCascade(settings, brain) }
   const binding = settings.roles.realtime
   if (!binding) {
     if (missingForCascade(settings).length === 0) {
@@ -595,6 +692,20 @@ function activatePlayback(): void {
 }
 
 export function registerRealtimeVoiceIPC(): void {
+  bindSkyVoice({
+    speak: (text) => {
+      if (!active || !floor.active || !desktopVoiceActive(active.sender)) return false
+      active.handle.announce({ speech: text, context: '' })
+      markTalked()
+      return true
+    },
+    hush: () => active?.handle.cancelResponse(),
+    running: () => taskBus.running().length
+  })
+  // 通话有自己的定时器；这一个管 Sky 没开麦的时候
+  setInterval(() => {
+    if (!active && desktopVoiceOwner()) taskBus.flush()
+  }, 1_000).unref()
   /*
    * 「正在通话」这一位只在主窗口的渲染进程里有，而小窗是另一个渲染进程：它照样会在
    * 通话期间把回复念出来，念进正开着的麦克风。主窗口报上来，这里转给每个窗口
@@ -636,6 +747,7 @@ export function registerRealtimeVoiceIPC(): void {
             )
         : undefined
     taskBus.onSignal(signal)
+    if (signal.type === 'approval' && taskBus.isVoiceTask(signal.sessionId)) showSkyOwner()
     if (answeredTask && active && !active.sender.isDestroyed()) {
       active.sender.send('realtime-voice:event', {
         type: 'question-settled',
@@ -651,9 +763,9 @@ export function registerRealtimeVoiceIPC(): void {
    * 回一个 `ok: false`，让渲染层跳过 preroll 照旧走 `start`，
    * 那条路上的报错信息更全（它会告诉用户去哪儿绑模型）。
    */
-  ipcMain.handle('realtime-voice:audio-spec', async () => {
+  ipcMain.handle('realtime-voice:audio-spec', async (event) => {
     try {
-      const binding = await resolveRealtimeBinding()
+      const binding = await resolveRealtimeBinding(undefined, desktopVoiceActive(event.sender))
       return { ok: true as const, ...realtimeAudioSpec(binding) }
     } catch {
       return { ok: false as const }
@@ -690,7 +802,8 @@ export function registerRealtimeVoiceIPC(): void {
           typeof args?.brain?.providerId === 'string' && typeof args.brain.modelId === 'string'
             ? { providerId: args.brain.providerId, modelId: args.brain.modelId }
             : undefined
-        const binding = await resolveRealtimeBinding(brain).finally(() => {
+        const sky = desktopVoiceActive(event.sender)
+        const binding = await resolveRealtimeBinding(brain, sky).finally(() => {
           if (startingSender === event.sender.id) startingSender = null
         })
         if (generation !== connectionGeneration) return { ok: false, error: '语音连接已取消。' }
