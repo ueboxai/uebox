@@ -129,6 +129,7 @@ const required = [
   'licenses/LGPL-2.1.txt',
   'licenses/libvips-Windows-NOTICES.md',
   'licenses/Lore-MIT.txt',
+  'licenses/Lore-THIRD-PARTY-NOTICES.txt',
   'licenses/ONNXRuntime-MIT.txt'
 ]
 async function archive(name: string, additions: string[] = [], omitted?: string): Promise<string> {

@@ -3,7 +3,11 @@
  * 团队门面：加入团队把账号所在的工程和团队上的资产库全部放进切换器（没有「选择工程」），
  * 外包区不单独进；同步到本机默认不带源文件夹；放入不传 UE 自己生成的目录。
  */
-import { describe, expect, it, vi } from 'vitest'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as loreCli from '../loreCli'
 import type { CatalogHttp, RawResponse } from '../http'
 import type { CatalogLibraryRecord } from '../../../shared/catalogLibrary'
 import {
@@ -154,6 +158,84 @@ describe('joining a team', () => {
     const result = await service.join({ server: 'http://h', member: 'xiaowang', password: 'x' })
     expect(result).toMatchObject({ noProjects: true, openKey: null, member: 'xiaowang' })
     service.dispose()
+  })
+})
+
+describe('team folder sync with Lore views', () => {
+  let localPath: string
+  let service: TeamService
+  const update = vi.fn<TeamHost['updateTeamLink']>()
+  const clean = { code: 0, stdout: '', stderr: '' }
+
+  beforeEach(async () => {
+    localPath = await mkdtemp(join(tmpdir(), 'team-view-'))
+    await mkdir(join(localPath, '.lore'))
+    await writeFile(join(localPath, '.lore', 'view'), 'SourceArt/**\n')
+    const host = fakeHost(fakeHttp({}), [])
+    host.record = async (key) => ({
+      key,
+      name: 'Demo',
+      addedAt: 0,
+      serverId: 'srv',
+      libraryId: 'demo',
+      team: {
+        projectId: 'demo',
+        projectName: 'Demo',
+        role: 'member',
+        company: null,
+        localPath,
+        unsynced: ['SourceArt']
+      }
+    })
+    host.loreContext = async () => ({
+      binary: 'lore',
+      identityToken: async () => 'member',
+      caFile: null
+    })
+    host.updateTeamLink = update.mockReset()
+    service = new TeamService(host)
+  })
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    service.dispose()
+    await rm(localPath, { recursive: true, force: true })
+  })
+
+  it('lets sync compare the new view to the installed view before recording the change', async () => {
+    const run = vi.spyOn(loreCli, 'runLoreChecked').mockImplementation(async (_, args) => {
+      expect(args.slice(0, 2)).toEqual(['sync', '--view'])
+      expect(await readFile(args[2], 'utf8')).toBe('')
+      expect(await readFile(join(localPath, '.lore', 'view'), 'utf8')).toBe('SourceArt/**\n')
+      expect(update).not.toHaveBeenCalled()
+      return clean
+    })
+    await service.setFolderSynced('demo', 'SourceArt', true)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(update).toHaveBeenCalledWith('demo', { unsynced: [] })
+    expect(await readdir(join(localPath, '.lore'))).toEqual(['view'])
+  })
+
+  it('keeps the existing view and settings when sync fails', async () => {
+    vi.spyOn(loreCli, 'runLoreChecked').mockRejectedValue(new Error('sync failed'))
+    await expect(service.setFolderSynced('demo', 'SourceArt', true)).rejects.toThrow('sync failed')
+    expect(update).not.toHaveBeenCalled()
+    expect(await readFile(join(localPath, '.lore', 'view'), 'utf8')).toBe('SourceArt/**\n')
+    expect(await readdir(join(localPath, '.lore'))).toEqual(['view'])
+  })
+
+  it('refuses to remove a folder with pending or unreadable changes', async () => {
+    const run = vi
+      .spyOn(loreCli, 'runLoreChecked')
+      .mockResolvedValueOnce({ ...clean, stdout: 'M Content/Map.umap\n' })
+      .mockRejectedValueOnce(new Error('status failed'))
+    expect(await service.setFolderSynced('demo', 'Content', false)).toEqual({
+      ok: false,
+      pending: 1
+    })
+    await expect(service.setFolderSynced('demo', 'Content', false)).rejects.toThrow('status failed')
+    expect(run.mock.calls.map(([, args]) => args[0])).toEqual(['status', 'status'])
+    expect(update).not.toHaveBeenCalled()
   })
 })
 

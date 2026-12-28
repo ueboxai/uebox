@@ -29,7 +29,12 @@ import type {
 } from '../../../shared/teamProject'
 import type { CatalogHttp } from '../http'
 import { runLoreChecked, runLore } from '../loreCli'
-import type { ShadowContext, ShadowCopies, ShadowTarget } from '../shadowCopy'
+import {
+  withLoreTargets,
+  type ShadowContext,
+  type ShadowCopies,
+  type ShadowTarget
+} from '../shadowCopy'
 import { TeamApiError, teamRequest } from './teamClient'
 import { TeamStream } from './teamEvents'
 import { needsRenewal, readTeamCredential, writeTeamCredential } from './teamCredentials'
@@ -611,7 +616,7 @@ export class TeamService {
     const controller = new AbortController()
     const current = new Set(team.unsynced ?? [])
     if (!synced) {
-      const status = await this.loreTry(
+      const status = await this.lore(
         record.serverId,
         localPath,
         ['status', '--scan', top],
@@ -626,9 +631,14 @@ export class TeamService {
       current.delete(top)
     }
     const next = [...current].sort()
-    await fs.writeFile(join(localPath, '.lore', 'view'), renderWorkingView(next), 'utf8')
-    await this.lore(record.serverId, localPath, ['sync'], controller.signal)
-    if (synced) await this.loreTry(record.serverId, localPath, ['reset', top], controller.signal)
+    // 让 Lore 比较前后两个视图，成功后再由它保存视图。手改 view 会让 sync 看不到变化。
+    const view = join(localPath, '.lore', `uebox-view-${randomUUID()}.txt`)
+    try {
+      await fs.writeFile(view, renderWorkingView(next), 'utf8')
+      await this.lore(record.serverId, localPath, ['sync', '--view', view], controller.signal)
+    } finally {
+      await fs.rm(view, { force: true })
+    }
     await this.host.updateTeamLink(key, { unsynced: next })
     return { ok: true, pending: 0 }
   }
@@ -655,13 +665,9 @@ export class TeamService {
       }
       const files = await listFiles(source, (rel) => shouldSkipOnPutIn(rel))
       progress({ phase: 'staging', done: 0, total: files.length })
-      const targets = join(source, '.lore', `put-in-${randomUUID().slice(0, 8)}.txt`)
-      await fs.writeFile(targets, `${files.join('\n')}\n`, 'utf8')
-      try {
-        await this.lore(record.serverId, source, ['stage', '--targets', targets], signal)
-      } finally {
-        await fs.rm(targets, { force: true })
-      }
+      await withLoreTargets(source, files, (targets) =>
+        this.lore(record.serverId, source, ['stage', '--targets', targets], signal)
+      )
       progress({ phase: 'committing', done: files.length, total: files.length })
       const committed = await this.lore(
         record.serverId,
