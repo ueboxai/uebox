@@ -533,7 +533,6 @@
             <AssetFileList
               ref="assetFileListRef"
               :can-discover="canFindByImage"
-              @similar="findSimilar"
               :current-path="currentPath"
               :files="currentFiles"
               :loading="fileListLoading"
@@ -546,6 +545,7 @@
               :ensure-files-loaded="ensureFilesLoaded"
               :selection-scope="selectionScope"
               :has-query="!!filterForm.keyword?.trim() || activeFilterCount > 0"
+              @similar="findSimilar"
               @import-files="handleUploadFiles"
               @import-folder="handleUploadFolder"
               @clear-filters="handleResetFilter"
