@@ -273,7 +273,13 @@
                   ref="searchInputRef"
                   v-model:value="filterForm.keyword"
                   :placeholder="
-                    t(smart ? 'assetDiscovery.placeholder' : 'assetLib.search.placeholder')
+                    t(
+                      !smart
+                        ? 'assetLib.search.placeholder'
+                        : canFindByImage
+                          ? 'assetDiscovery.placeholderImage'
+                          : 'assetDiscovery.placeholder'
+                    )
                   "
                   class="search-input"
                   allow-clear
@@ -526,7 +532,7 @@
           <div v-else class="file-list-section">
             <AssetFileList
               ref="assetFileListRef"
-              :can-discover="canDiscover"
+              :can-discover="canFindByImage"
               @similar="findSimilar"
               :current-path="currentPath"
               :files="currentFiles"
@@ -3491,6 +3497,19 @@ const canDiscover = computed(
     !teamPageActive.value &&
     !isShowingDeleted.value
 )
+/** 图像模型要另外安装，没装就不显示以图搜图的入口 */
+const visualInstalled = ref(false)
+const canFindByImage = computed(() => canDiscover.value && visualInstalled.value)
+async function checkVisualInstalled(): Promise<void> {
+  visualInstalled.value = await discoveryAPI.visualInstalled().catch(() => false)
+}
+watch(
+  canDiscover,
+  (local) => {
+    if (local) void checkVisualInstalled()
+  },
+  { immediate: true }
+)
 const smart = ref(false)
 const reference = ref<SearchReference>()
 const referenceLabel = ref('')
@@ -3516,6 +3535,7 @@ function refreshSmart(): void {
 }
 function toggleSmart(): void {
   smart.value = !smart.value
+  void checkVisualInstalled()
   resetReference()
   void expandSearch()
   void handleSearchImmediate()
@@ -3541,7 +3561,7 @@ function findSimilar(key: string, label: string): void {
   void handleSearchImmediate()
 }
 function pickImage(file: File): void {
-  if (!canDiscover.value) return
+  if (!canFindByImage.value) return
   if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 12 * 1024 * 1024) {
     message.warning(t('assetDiscovery.invalidImage'))
     return
@@ -3561,21 +3581,21 @@ function pickImage(file: File): void {
 }
 function pastePicture(event: ClipboardEvent): void {
   const file = event.clipboardData?.files[0]
-  if (canDiscover.value && file?.type.startsWith('image/')) {
+  if (canFindByImage.value && file?.type.startsWith('image/')) {
     event.preventDefault()
     event.stopPropagation()
     pickImage(file)
   }
 }
 function overPicture(event: DragEvent): void {
-  if (!canDiscover.value || !event.dataTransfer?.types.includes('Files')) return
+  if (!canFindByImage.value || !event.dataTransfer?.types.includes('Files')) return
   event.preventDefault()
   event.stopPropagation()
   event.dataTransfer.dropEffect = 'copy'
 }
 function dropPicture(event: DragEvent): void {
   const file = event.dataTransfer?.files[0]
-  if (!canDiscover.value || !file) return
+  if (!canFindByImage.value || !file) return
   event.preventDefault()
   event.stopPropagation()
   pickImage(file)

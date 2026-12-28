@@ -1072,7 +1072,8 @@ export default {
   },
   assetDiscovery: {
     title: '智能搜索',
-    placeholder: '试试「3米高的路灯」或粘贴参考图',
+    placeholder: '试试「3米高的路灯」',
+    placeholderImage: '试试「3米高的路灯」或粘贴参考图',
     remove: '移除此条件',
     byImage: '以图搜图',
     pending: '待索引 {n} 项',
@@ -1081,16 +1082,15 @@ export default {
     enable: '启用图文搜索',
     pause: '暂停索引',
     resume: '继续索引',
-    explain:
-      '尺寸取自 UE 静态网格未缩放的本地包围盒，按厘米取整。默认另列相差 5% 以内的结果，输入「正好」只看等值。图文搜索用本机 SigLIP 2 分析预览图，不上传图片。关闭会清除本库的图像向量。',
     coverage:
       '有尺寸或分辨率 {measured} 项，缺少尺寸 {missing} 项，已处理图片 {images} 张，待索引 {pending} 项。',
     modelMissing:
       '本机缺少 SigLIP 2 或运行环境。请按源码中的 scripts/install-asset-search.ps1 安装。',
-    disable: '关闭图文搜索',
+    disable: '关闭图文搜索并清除图像向量',
     rebuild: '重新索引',
     enableVisual: '请先在智能索引中启用图文搜索。',
     modelFailed: '图像模型运行失败，请检查本地安装。',
+    modelLoading: '图像模型正在加载，本次未按外观匹配，请稍后重试。',
     invalidImage: '请选择 12 MiB 以内的 PNG、JPEG 或 WebP 图片。',
     missingPreview: '此资产没有可用的预览图。',
     indexing: '参考图还在索引中。',

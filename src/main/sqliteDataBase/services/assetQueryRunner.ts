@@ -82,6 +82,8 @@ export class AssetQueryRunner {
   private failures = 0
   private disabled = false
   private queue: Job[] = []
+  /** 每组最近一次请求的序号，见 `claim` */
+  private latest = new Map<string, number>()
   private inFlight: Job | null = null
   /** 已经放手的主进程连接：再拿它来查一律拒绝，见文件头 */
   private retired = new WeakSet<Database.Database>()
@@ -102,6 +104,7 @@ export class AssetQueryRunner {
     publicDb: Database.Database | null,
     group?: string
   ): Promise<AssetData[]> {
+    if (group) this.claim(group)
     return this.query('search', db, criteria, publicDb, group)
   }
 
@@ -114,13 +117,32 @@ export class AssetQueryRunner {
     return this.query('engine-facet', db, criteria, publicDb)
   }
 
-  discover(
+  /**
+   * 请求一到就在组里占位。智能搜索排队之前还要算向量，等排队时才算先后的话，
+   * 先来的旧搜索会晚到，反把后来的新搜索作废。
+   */
+  claim(group: string): number {
+    const ticket = (this.latest.get(group) ?? 0) + 1
+    this.latest.set(group, ticket)
+    return ticket
+  }
+
+  /** 占位之后同组又来了新请求，就到此为止 */
+  assertLatest(group: string | undefined, ticket: number | undefined): void {
+    if (group && ticket !== undefined && this.latest.get(group) !== ticket) {
+      throw new QueryCancelledError('被同一列表的新查询取代')
+    }
+  }
+
+  async discover(
     db: Database.Database,
     criteria: AssetSearchCriteria,
     publicDb: Database.Database | null,
     input: DiscoveryInput,
-    group?: string
+    group?: string,
+    ticket?: number
   ): Promise<DiscoveryPage> {
+    this.assertLatest(group, ticket)
     return this.query('search', db, criteria, publicDb, group, input)
   }
 
@@ -385,6 +407,8 @@ export class AssetQueryRunner {
 
 const runner = new AssetQueryRunner(() => createAssetQueryWorker({}))
 export const discoverOffMainThread = runner.discover.bind(runner)
+export const claimQueryGroup = runner.claim.bind(runner)
+export const assertLatestQuery = runner.assertLatest.bind(runner)
 
 export function searchAssetsOffMainThread(
   db: Database.Database,

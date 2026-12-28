@@ -37,7 +37,13 @@ let idle: NodeJS.Timeout | undefined
 let pending:
   | { resolve: (value: (Buffer | null)[]) => void; reject: (error: Error) => void }
   | undefined
-let serial: Promise<unknown> = Promise.resolve()
+interface Waiting {
+  input: Batch
+  resolve: (value: (Buffer | null)[]) => void
+  reject: (error: unknown) => void
+}
+const waiting: Waiting[] = []
+let draining = false
 
 function stop(child: ChildProcessWithoutNullStreams, reason: string): void {
   if (processHandle !== child) return
@@ -100,23 +106,41 @@ async function encode(input: Batch): Promise<(Buffer | null)[]> {
   }
 }
 
-export function encodeVisual(input: Batch): Promise<(Buffer | null)[]> {
-  const run = serial.then(() => encode(input))
-  serial = run.catch(() => undefined)
-  return run
+async function drain(): Promise<void> {
+  if (draining) return
+  draining = true
+  for (let job = waiting.shift(); job; job = waiting.shift()) {
+    await encode(job.input).then(job.resolve, job.reject)
+  }
+  draining = false
+}
+
+/** 编码器一次只算一批。`urgent` 是用户在等的查询，排到后台索引前面 */
+export function encodeVisual(input: Batch, urgent = false): Promise<(Buffer | null)[]> {
+  return new Promise((resolve, reject) => {
+    const job = { input, resolve, reject }
+    if (urgent) waiting.unshift(job)
+    else waiting.push(job)
+    void drain()
+  })
 }
 
 // Keep neither image bytes nor filenames for repeated queries / paging.
-const recent = new Map<string, Buffer>()
-export async function queryVisual(input: Batch): Promise<Buffer> {
+const recent = new Map<string, Promise<Buffer>>()
+export function queryVisual(input: Batch): Promise<Buffer> {
   const key = createHash('sha256').update(JSON.stringify(input)).digest('hex')
   const prior = recent.get(key)
   if (prior) return prior
-  const [vector] = await encodeVisual(input)
-  if (!vector) throw new Error('invalidImage')
+  const run = encodeVisual(input, true).then(([vector]) => {
+    if (!vector) throw new Error('invalidImage')
+    return vector
+  })
   if (recent.size >= 32) recent.delete(recent.keys().next().value!)
-  recent.set(key, vector)
-  return vector
+  recent.set(key, run)
+  run.catch(() => {
+    if (recent.get(key) === run) recent.delete(key)
+  })
+  return run
 }
 
 export function stopVisualEncoder(): void {

@@ -17,7 +17,11 @@
 
 import { defineV2Tool, type V2Tool } from '../../adaptV2Tool'
 import { z } from 'zod'
-import { parseAssetQuery, type SearchReference } from '../../../../../shared/assetDiscovery'
+import {
+  namesField,
+  parseAssetQuery,
+  type SearchReference
+} from '../../../../../shared/assetDiscovery'
 import {
   attachTagNames,
   buildSearchCriteria,
@@ -228,6 +232,20 @@ interface Pass {
  * 创建资产搜索工具
  * @returns 资产搜索工具实例
  */
+/** 智能搜索抛的是错误码，换成模型能转述给用户的话。其他错误原样返回 */
+const DISCOVERY_REASONS: Record<string, string> = {
+  enableVisual: '这个库没有启用图文搜索',
+  modelMissing: '本机没有安装图像模型',
+  modelFailed: '图像模型运行失败',
+  modelTimeout: '图像模型运行超时',
+  missingPreview: '参考资产没有预览图',
+  indexing: '参考资产的图像还在索引',
+  invalidImage: '参考图无法读取',
+  vectorUnavailable: '向量模块不可用'
+}
+const discoveryReason = (error: string | undefined): string =>
+  DISCOVERY_REASONS[error ?? ''] ?? error ?? ''
+
 export function createSearchAssetsTool(): V2Tool {
   return defineV2Tool({
     description: `搜索或浏览**盒子素材库**里的资产（跨工程的素材仓库，不是某个 UE 工程）。
@@ -459,9 +477,9 @@ export function createSearchAssetsTool(): V2Tool {
         input.smart ||
           input.referenceAssetKey ||
           input.referenceImagePath ||
-          (input.smart !== false && parsed.constraints.length)
+          (input.smart !== false && parsed.constraints.some(namesField))
       )
-      let reference: SearchReference | undefined
+      let reference: (SearchReference & { vector?: Uint8Array }) | undefined
       if (input.referenceImagePath && input.referenceAssetKey)
         return { success: false, error: '只能指定一张参考图。' }
       if (input.referenceImagePath) {
@@ -479,7 +497,32 @@ export function createSearchAssetsTool(): V2Tool {
         } catch {
           return { success: false, error: '无法读取本机参考图，请使用 12 MiB 以内的图片。' }
         }
-      } else if (input.referenceAssetKey) reference = { assetKey: input.referenceAssetKey }
+      } else if (input.referenceAssetKey) {
+        // 只有拥有这个资产的库算得出它的向量，先取出来，再拿去搜每个库
+        const assetKey = input.referenceAssetKey
+        const { referenceVector } = await import(
+          '../../../../sqliteDataBase/services/assetDiscovery'
+        )
+        let vector: Uint8Array | undefined
+        const { runs, error } = await runAcrossVaults<void>(
+          input.vault,
+          async (db) => {
+            vector ??= await referenceVector(db, assetKey)
+          },
+          { localOnly: true }
+        )
+        if (error) return { success: false, error }
+        if (!vector) {
+          const reason = runs.find((run) => run.error)?.error
+          return {
+            success: false,
+            error: reason
+              ? `参考资产不能用来搜图：${discoveryReason(reason)}`
+              : '本地保管库里没有这个参考资产。'
+          }
+        }
+        reference = { assetKey, vector }
+      }
       const coverage: Record<string, unknown> = {}
       const nearby: Record<string, unknown>[] = []
       // 有能搜的字符才走相关度；全是标点之类的，当浏览处理（和原来一样）
@@ -718,7 +761,7 @@ export function createSearchAssetsTool(): V2Tool {
         return {
           success: false,
           error: `所有保管库都没能搜到：${failedOf(pass)
-            .map((r) => `${r.vault.name}：${r.error}`)
+            .map((r) => `${r.vault.name}：${discoveryReason(r.error)}`)
             .join('；')}`
         }
       }
@@ -751,7 +794,9 @@ export function createSearchAssetsTool(): V2Tool {
         ...(failed.length > 0
           ? {
               // 哪个库没搜成必须说出来。不说的话「没找到」和「没搜」长得一模一样
-              unsearched_vaults: failed.map((run) => `${run.vault.name}：${run.error}`)
+              unsearched_vaults: failed.map(
+                (run) => `${run.vault.name}：${discoveryReason(run.error)}`
+              )
             }
           : {}),
         ...(Object.keys(pass.indexPending).length > 0 ? { index_pending: pass.indexPending } : {}),

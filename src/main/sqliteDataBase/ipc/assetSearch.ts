@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { getDatabaseManager, getPublicDatabase, getVaultDatabase } from '../index'
 import { discoveryStatus } from '../services/assetDiscoveryJobs'
 import { discoverAssets } from '../services/assetDiscovery'
+import { visualInstalled } from '../services/visualEncoder'
 import { factsOf } from '../models/assetDiscoveryIndex'
 import type { IndexAction, SearchReference } from '../../../shared/assetDiscovery'
 import type { AssetSearchCriteria } from '../models/assetSearch'
@@ -58,6 +59,10 @@ export function registerAssetSearchIPC(): void {
       }
     }
   )
+  ipcMain.handle('db:assetSearch:visualInstalled', () => ({
+    success: true,
+    data: visualInstalled()
+  }))
   ipcMain.handle(
     'db:assetSearch:discover',
     async (_event, criteria: AssetSearchCriteria, reference?: SearchReference) => {

@@ -142,12 +142,16 @@ export async function measureFile(
     hash: image ? createHash('sha256').update(image).digest('hex') : undefined
   }
 }
+/** 参考图先缩到和索引预览图一样大。编码器不收 2000 万像素以上的图，手机照片常常超过 */
+export async function shrinkPicture(data: string): Promise<string> {
+  const small = await preview(Buffer.from(data, 'base64'))
+  if (!small) throw new Error('invalidImage')
+  return small.toString('base64')
+}
 export async function localPicture(path: string): Promise<string> {
   if (!isAbsolute(path) || /^[\\/]{2}/.test(path) || !raster.test(path))
     throw new Error('invalidImage')
   const info = await stat(path)
   if (!info.isFile() || info.size > 12 * 1024 * 1024) throw new Error('invalidImage')
-  const data = await preview(await readFile(path))
-  if (!data) throw new Error('invalidImage')
-  return data.toString('base64')
+  return shrinkPicture((await readFile(path)).toString('base64'))
 }

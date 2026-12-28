@@ -1091,7 +1091,8 @@ First work out why the install failed from the output above. If you can run comm
   },
   assetDiscovery: {
     title: 'Smart search',
-    placeholder: 'Try “street lamp 3m tall” or paste an image',
+    placeholder: 'Try “street lamp 3m tall”',
+    placeholderImage: 'Try “street lamp 3m tall” or paste an image',
     remove: 'Remove this condition',
     byImage: 'Search by image',
     pending: '{n} pending',
@@ -1100,16 +1101,16 @@ First work out why the install failed from the output above. If you can run comm
     enable: 'Enable visual search',
     pause: 'Pause indexing',
     resume: 'Resume indexing',
-    explain:
-      'Dimensions use the unscaled local bounding box in whole cm. Results within 5% appear separately. Use “exactly” for an exact value. SigLIP 2 processes previews locally, without uploading images. Turning it off clears image vectors for this vault.',
     coverage:
       '{measured} measured, {missing} without dimensions, {images} images, {pending} pending.',
     modelMissing:
       'Local SigLIP 2 or its runtime is missing. See scripts/install-asset-search.ps1 in the source distribution.',
-    disable: 'Disable visual search',
+    disable: 'Disable and clear image vectors',
     rebuild: 'Rebuild index',
     enableVisual: 'Enable visual search in Search index first.',
     modelFailed: 'Visual model failed. Check the local installation.',
+    modelLoading:
+      'Visual model is loading. Appearance was not matched this time. Try again shortly.',
     invalidImage: 'Choose a PNG, JPEG or WebP image up to 12 MiB.',
     missingPreview: 'No preview available for this asset.',
     indexing: 'Reference image is still being indexed.',

@@ -739,6 +739,7 @@ declare global {
           error?: string
         }>
       }
+      visualInstalled: () => Promise<{ success: boolean; data: boolean; error?: string }>
       discover: (
         criteria: unknown,
         reference?: import('../shared/assetDiscovery').SearchReference

@@ -155,6 +155,14 @@ function amount(raw: string, unit = ''): number {
   return Math.round(n * factor * 1e6) / 1e6
 }
 
+/** 条件里写明了「高」「面数」这类字段。资产名自带的数字（LOD1、10m、4k）不算。 */
+export function namesField({ field, raw }: AssetConstraint): boolean {
+  if (field === 'nanite') return false
+  if (field === 'pixels') return raw.includes('分辨率')
+  if (field === 'lods') return /lod数|lods/i.test(raw)
+  return field.endsWith('Cm') ? new RegExp(distance, 'i').test(raw) : true
+}
+
 /** Keep the original spans for editable filter chips. No LLM or network is needed. */
 export function parseAssetQuery(query: string): DiscoveryQuery {
   const constraints: AssetConstraint[] = []
@@ -174,6 +182,8 @@ export function parseAssetQuery(query: string): DiscoveryQuery {
       | undefined
     const end = amount(b, v || u)
     if (!Number.isFinite(value) || !Number.isFinite(end)) return raw
+    // 「一面墙」「地面2」里的「面」不是面数；「5000面」「低于一万面」才是
+    if (field === '面' && !op && end < 100) return raw
     const key = fields[field.toLowerCase()]
     constraints.push({
       field: key,

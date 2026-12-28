@@ -105,8 +105,14 @@ vi.mock('../../../../sqliteDataBase/services/assetSearchIndexService', () => ({
 }))
 
 import { createSearchAssetsTool } from './searchAssets'
-const discoverAssets = vi.hoisted(() => vi.fn())
-vi.mock('../../../../sqliteDataBase/services/assetDiscovery', () => ({ discoverAssets }))
+const { discoverAssets, referenceVector } = vi.hoisted(() => ({
+  discoverAssets: vi.fn(),
+  referenceVector: vi.fn()
+}))
+vi.mock('../../../../sqliteDataBase/services/assetDiscovery', () => ({
+  discoverAssets,
+  referenceVector
+}))
 
 const tool = createSearchAssetsTool()
 const run = (input: Record<string, unknown>): Promise<Record<string, unknown>> =>
@@ -221,10 +227,33 @@ describe('本地智能搜索', () => {
     expect(discoverAssets.mock.calls.at(-1)?.[2]).toMatchObject({ keyword: query })
   })
   it('以图搜图不混入普通浏览结果', async () => {
+    const vector = Buffer.from('v')
+    referenceVector.mockResolvedValueOnce(vector)
     discoverAssets.mockResolvedValueOnce({ total: 0, status: { pending: 0 }, rows: [] })
     expect(await run({ referenceAssetKey: 'lamp' })).toMatchObject({ count: 0, assets: [] })
-    expect(discoverAssets.mock.calls.at(-1)?.[3]).toEqual({ assetKey: 'lamp' })
+    expect(discoverAssets.mock.calls.at(-1)?.[3]).toEqual({ assetKey: 'lamp', vector })
     expect(searchAssets).not.toHaveBeenCalled()
+  })
+  it('参考资产只在一个库里：用它的向量搜所有库，不把别的库报成失败', async () => {
+    twoVaults()
+    discoverAssets.mockClear()
+    const vector = Buffer.from('v')
+    referenceVector.mockImplementation(async (db: unknown) => (db === AIGC_DB ? vector : undefined))
+    discoverAssets.mockResolvedValue({ total: 0, status: { pending: 0 }, rows: [] })
+    const result = await run({ referenceAssetKey: 'lamp', vault: 'all' })
+    expect(result.success).toBe(true)
+    expect(result.unsearched_vaults).toBeUndefined()
+    expect(discoverAssets.mock.calls.map((call) => call[3])).toEqual([
+      { assetKey: 'lamp', vector },
+      { assetKey: 'lamp', vector }
+    ])
+  })
+  it('参考资产用不了时说清原因', async () => {
+    referenceVector.mockReset().mockRejectedValueOnce(new Error('enableVisual'))
+    expect(await run({ referenceAssetKey: 'lamp' })).toMatchObject({
+      success: false,
+      error: '参考资产不能用来搜图：这个库没有启用图文搜索'
+    })
   })
 })
 

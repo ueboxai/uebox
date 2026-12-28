@@ -28,7 +28,6 @@ const conditions = computed(() => parseAssetQuery(props.keyword.normalize('NFKC'
 let timer: ReturnType<typeof setTimeout> | undefined
 let active = true
 let epoch = 0
-let refreshed = 0
 async function update(action: IndexAction = 'status'): Promise<void> {
   clearTimeout(timer)
   const token = ++epoch
@@ -39,16 +38,14 @@ async function update(action: IndexAction = 'status'): Promise<void> {
     const prev = status.value
     status.value = next
     error.value = next.error ? discoveryError(next.error) : ''
-    const firstImages = prev && prev.images === 0 && next.images > 0
-    const progressed = prev && next.pending < prev.pending && Date.now() - refreshed > 15000
+    // 索引途中不重查，免得列表回到第一页；只有等着出图的以图搜图例外
+    const firstImages = props.reference && prev && prev.images === 0 && next.images > 0
     if (
       firstImages ||
-      progressed ||
       (prev?.pending && next.pending === 0) ||
       action === 'disable' ||
       action === 'enable'
     ) {
-      refreshed = Date.now()
       emit('refresh')
     }
     if (next.running) timer = setTimeout(() => void update(), 2000)
@@ -84,7 +81,7 @@ defineExpose({ update })
       accept="image/png,image/jpeg,image/webp"
       @change="onPick"
     />
-    <AppButton size="small" variant="soft" @click="fileInput?.click()">
+    <AppButton v-if="status?.installed" size="small" variant="soft" @click="fileInput?.click()">
       <PhImage />{{ t('assetDiscovery.byImage') }}
     </AppButton>
     <AppButton v-if="reference" size="small" :title="reference" @click="emit('clear')">
@@ -110,12 +107,14 @@ defineExpose({ update })
             ? t('assetDiscovery.pending', { n: status.pending })
             : t('assetDiscovery.index')
         }}
-        ·
-        {{
-          status?.visual
-            ? t('assetDiscovery.imageCount', { n: status.images })
-            : t('assetDiscovery.enable')
-        }}
+        <template v-if="status?.visual || status?.installed">
+          ·
+          {{
+            status.visual
+              ? t('assetDiscovery.imageCount', { n: status.images })
+              : t('assetDiscovery.enable')
+          }}
+        </template>
       </AppButton>
       <AppButton
         v-if="status?.pending"
@@ -130,17 +129,16 @@ defineExpose({ update })
     </div>
     <AppModal v-model:open="setup" :title="t('assetDiscovery.index')" hide-footer>
       <div class="settings">
-        <p>{{ t('assetDiscovery.explain') }}</p>
         <p v-if="status">{{ t('assetDiscovery.coverage', { ...status }) }}</p>
-        <p v-if="status && !status.installed">{{ t('assetDiscovery.modelMissing') }}</p>
         <p v-if="error" role="alert">{{ t(error) }}</p>
         <div class="actions">
           <AppButton
-            :disabled="working || !status || (!status.installed && !status.visual)"
+            v-if="status?.visual || status?.installed"
+            :disabled="working"
             variant="primary"
-            @click="update(status?.visual ? 'disable' : 'enable')"
+            @click="update(status.visual ? 'disable' : 'enable')"
           >
-            {{ t(status?.visual ? 'assetDiscovery.disable' : 'assetDiscovery.enable') }}
+            {{ t(status.visual ? 'assetDiscovery.disable' : 'assetDiscovery.enable') }}
           </AppButton>
           <AppButton :disabled="working" @click="update('rebuild')"
             ><PhArrowClockwise />{{ t('assetDiscovery.rebuild') }}</AppButton

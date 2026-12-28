@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import Database from 'better-sqlite3'
 import { load as loadVectors } from 'sqlite-vec'
 import { applyVaultSchema } from '../vaultSchema'
-import { parseAssetQuery } from '../../../shared/assetDiscovery'
+import { namesField, parseAssetQuery } from '../../../shared/assetDiscovery'
 import { measurePackage } from '../services/assetMeasurements'
 import { initDiscoveryIndex, nextFiles, storeEvidence } from './assetDiscoveryIndex'
 import { rankDiscovery, type DiscoveryPage } from './assetDiscovery'
@@ -53,6 +53,28 @@ describe('local asset discovery', () => {
       text,
       constraints: [{ field, op, value }]
     })
+  })
+  it.each(['一面墙', '两面墙', '3面镜子', '地面2'])('「%s」里的「面」不当面数', (query) => {
+    expect(parseAssetQuery(query)).toMatchObject({ text: query, constraints: [] })
+  })
+  it.each([
+    ['5000面的椅子', '=', 5000],
+    ['1万面的椅子', '=', 10000],
+    ['低于50面的椅子', '<', 50]
+  ])('「%s」仍按面数找', (query, op, value) => {
+    expect(parseAssetQuery(query).constraints).toMatchObject([{ field: 'triangles', op, value }])
+  })
+  it.each([
+    ['SM_House_LOD1', false],
+    ['Wall_10m', false],
+    ['T_Wood_4k', false],
+    ['SM_NaniteRock', false],
+    ['3米高的路灯', true],
+    ['面数低于一万的椅子', true],
+    ['LOD数量3的房子', true],
+    ['分辨率4k的贴图', true]
+  ])('%s 是否写明字段：%s', (query, expected) => {
+    expect(parseAssetQuery(query).constraints.some(namesField)).toBe(expected)
   })
   it('keeps exact hits and suggestions separate, respecting hard constraints and pagination', () => {
     init()

@@ -20,6 +20,8 @@ interface Job {
   error?: string
   generation: number
 }
+/** 有资产没算图像向量就过了（模型缺失或出错）。模型能用时据此补算，已有的向量保留 */
+const incompleteRevision = visualRevision + ':incomplete'
 const jobs = new WeakMap<Database.Database, Job>()
 const getJob = (db: Database.Database): Job => {
   let job = jobs.get(db)
@@ -58,7 +60,15 @@ async function processBatch(db: Database.Database, job: Job): Promise<boolean> {
   const epoch = job.generation
   const cfg = indexConfig(db)
   if (cfg.paused || job.error === 'readFailed') return false
-  const rows = nextFiles(db, cfg.visual ? 8 : 24)
+  // 模型出错后本次运行只量尺寸，用户重新索引或下次打开库再试
+  const visual = Boolean(cfg.visual) && job.error !== 'modelFailed' && visualInstalled()
+  const skipImages = (): void => {
+    db.prepare('UPDATE assetDiscoveryConfig SET revision=? WHERE visual=1 AND revision=?').run(
+      incompleteRevision,
+      visualRevision
+    )
+  }
+  const rows = nextFiles(db, visual ? 8 : 24)
   if (!rows.length) {
     if (job.worker)
       db.exec(
@@ -66,7 +76,6 @@ async function processBatch(db: Database.Database, job: Job): Promise<boolean> {
       )
     return false
   }
-  const visual = Boolean(cfg.visual) && visualInstalled()
   const items = await measure(job, dirname(db.name), rows, visual)
   if (!db.open || epoch !== job.generation) return false
   const vectors = new Map<string, Buffer>()
@@ -105,8 +114,9 @@ async function processBatch(db: Database.Database, job: Job): Promise<boolean> {
       } catch {
         if (db.open && epoch === job.generation) {
           // Save the technical readings even when the optional encoder failed.
-          storeEvidence(db, rows, items, vectors, false)
-          db.prepare('UPDATE assetDiscoveryConfig SET visual=0').run()
+          for (const item of items) if (item.hash && missing.has(item.hash)) item.hash = undefined
+          storeEvidence(db, rows, items, vectors, true)
+          skipImages()
           job.error = 'modelFailed'
           return true
         }
@@ -116,6 +126,7 @@ async function processBatch(db: Database.Database, job: Job): Promise<boolean> {
   }
   if (!db.open || epoch !== job.generation) return false
   storeEvidence(db, rows, items, vectors, visual)
+  if (!visual) skipImages()
   return true
 }
 
@@ -156,14 +167,19 @@ export function discoveryStatus(
   const job = getJob(db)
   const cfg = indexConfig(db)
   const installed = visualInstalled()
-  if (action !== 'status' || (cfg.visual && cfg.revision !== visualRevision)) {
+  const stale =
+    Boolean(cfg.visual) &&
+    installed &&
+    cfg.revision !== visualRevision &&
+    (action !== 'status' || job.error !== 'modelFailed')
+  if (action !== 'status' || stale) {
     if (action === 'enable' && !installed) throw new Error('modelMissing')
     job.generation++
     job.error = undefined
     db.transaction(() => {
-      if (action === 'enable' || (cfg.visual && cfg.revision !== visualRevision)) {
+      if (action === 'enable' || stale) {
         db.prepare('UPDATE assetDiscoveryConfig SET visual=1,revision=?').run(visualRevision)
-        if (cfg.revision !== visualRevision) db.exec('DELETE FROM assetPictures')
+        if (!cfg.revision?.startsWith(visualRevision)) db.exec('DELETE FROM assetPictures')
         db.exec(
           'UPDATE assetFacts SET priority=max(1,priority),version=version+1 WHERE hash IS NULL OR NOT EXISTS (SELECT 1 FROM assetPictures p WHERE p.hash=assetFacts.hash)'
         )
@@ -176,7 +192,8 @@ export function discoveryStatus(
       if (action === 'rebuild') {
         db.exec('UPDATE assetFacts SET priority=max(1,priority),version=version+1')
       }
-      db.prepare('UPDATE assetDiscoveryConfig SET paused=?').run(Number(action === 'pause'))
+      if (action !== 'status')
+        db.prepare('UPDATE assetDiscoveryConfig SET paused=?').run(Number(action === 'pause'))
     })()
   }
   const current = indexConfig(db)

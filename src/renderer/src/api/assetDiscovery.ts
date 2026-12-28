@@ -20,6 +20,9 @@ export const discoveryAPI = {
       'indexFailed'
     )
   },
+  async visualInstalled(): Promise<boolean> {
+    return unwrapResult<boolean>(await search().visualInstalled(), 'indexFailed')
+  },
   async find(criteria: object, reference?: SearchReference): Promise<Results> {
     const result = await search().discover(criteria, reference ? { ...reference } : undefined)
     if (result.cancelled) throw Object.assign(new Error('cancelled'), { cancelled: true })
@@ -34,6 +37,7 @@ export function discoveryError(error: unknown): string {
     ([
       'enableVisual',
       'modelFailed',
+      'modelLoading',
       'invalidImage',
       'modelMissing',
       'missingPreview',
