@@ -220,6 +220,30 @@ beforeEach(() => {
 })
 
 describe('Agent V3 真实 IPC 生命周期', () => {
+  it.each(['execute', 'continue'])(
+    '%s 子任务用量归属父回复，释放后不串到下一轮',
+    async (channel) => {
+      const sessionId = 'usage-' + channel
+      const usage = { input: 12, output: 3, cacheRead: 30, cacheWrite: 1, total: 46, cost: 0 }
+      let report: SessionContext['onSubAgentUsage']
+      const run = channel === 'execute' ? agent.prompt : agent.continue
+      run.mockImplementationOnce(async () => {
+        const ctx = mock.create.mock.calls[0][0] as SessionContext
+        report = ctx.onSubAgentUsage
+        report?.(usage)
+      })
+      expect(await invoke(channel, { sessionId, prompt: 'work', mode: 'agent' })).toMatchObject({
+        success: true
+      })
+      expect(event.sender.send).toHaveBeenCalledWith('agent-v3:turn-usage', { sessionId, ...usage })
+      agent.prompt.mockImplementationOnce(async () => report?.(usage))
+      await invoke('execute', { sessionId, prompt: 'next' })
+      expect(
+        event.sender.send.mock.calls.filter(([name]) => name === 'agent-v3:turn-usage')
+      ).toHaveLength(1)
+    }
+  )
+
   it('压缩期间拒绝执行、继续、截断和分支，完成后才允许新任务', async () => {
     mock.load.mockResolvedValue([...messages, ...messages])
     const pending = deferred<{ ok: boolean; messages: AgentMessage[] }>()

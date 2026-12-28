@@ -151,6 +151,7 @@ import { loadTeamModels, type TeamModels } from './team/teamModels'
 import type { TeamSnapshots } from './team/snapshots'
 import type { TeamLive } from './team/teamLive'
 import { PRODUCER } from './team/teamStore'
+import { hasTurnUsage, type AgentTurnUsage } from '../../../shared/agentUsage'
 import {
   EMPTY_TEAM_USAGE,
   addTeamUsage,
@@ -335,6 +336,8 @@ export interface SessionContext {
   onVoiceReport?: VoiceReportToolDeps['report']
   /** 上下文用量 / 压缩状态回调，转成 IPC 事件给界面 */
   onUsage?: (info: { tokens: number; contextWindow: number; compactAt: number }) => void
+  /** 子任务、队员和验收员每次模型回包都计入发起它的那条回复。 */
+  onSubAgentUsage?: (usage: AgentTurnUsage) => void
   onCompacting?: (info: { tokensBefore: number }) => void
   /** 每次请求前量的上下文构成，转成 IPC 事件给活动面板。只有主会话给，同 `onUsage` */
   onComposition?: (composition: ContextComposition) => void
@@ -1688,7 +1691,7 @@ export async function runSubAgent(
      * 那是接口改动。在那之前 `task` 的描述里写清楚：要开工程，先让上层开完再派活。
      */
     refreshEngine: undefined,
-    // 用量 / 压缩事件不往上冒：子 agent 的上下文是独立的，
+    // 上下文 / 压缩事件不往上冒：子 agent 的上下文是独立的，
     // 冒上去会让界面的用量条在主对话和子任务之间来回跳。
     onUsage: undefined,
     onCompacting: undefined,
@@ -1770,7 +1773,10 @@ export async function runSubAgent(
         usage?: Parameters<typeof teamUsageOf>[0]
       }
       if (message.role === 'assistant') {
-        spent = addTeamUsage(spent, teamUsageOf(message.usage))
+        // 只报本次增量。不能等 task 返回总数：子任务可能被取消，也可能根本没有结论。
+        const usage = teamUsageOf(message.usage)
+        spent = addTeamUsage(spent, usage)
+        if (hasTurnUsage(usage)) parent.onSubAgentUsage?.(usage)
         if (message.model) answeredBy.add(message.model)
       }
       const narration = readNarration(event.message)

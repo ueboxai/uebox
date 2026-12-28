@@ -657,6 +657,17 @@ export interface AgentV3ContinueArgs {
   sessionModel?: SessionModel
 }
 
+/** 同一条对话可以连续执行多轮，上一轮迟到的子任务不能记到下一轮。 */
+function subAgentUsageReporter(
+  sessionId: string,
+  run: ActiveAgentRun,
+  emit: (channel: string, payload: unknown) => void
+): SessionContext['onSubAgentUsage'] {
+  return (usage) => {
+    if (activeAgents.get(sessionId) === run) emit('agent-v3:turn-usage', { sessionId, ...usage })
+  }
+}
+
 /**
  * 把这一轮的缓存表现打进日志。
  *
@@ -1104,6 +1115,7 @@ export function registerAgentV3IPC(): void {
 
       const ctx: SessionContext = {
         sessionId,
+        onSubAgentUsage: subAgentUsageReporter(sessionId, run, emit),
         // **取信封那一份，不要再算一次。** `isUeConnected()` 读的是此刻的连接数，
         // 两次调用之间插件断开的话，信封会说 available 而工具清单里一个 ue.* 都没有 ——
         // 那正好是这次改动要消灭的那类矛盾（模型手上没有工具，却被告知有）。
@@ -1768,6 +1780,7 @@ export function registerAgentV3IPC(): void {
     // 可言（默认是最严的一档）—— 渲染层带下来的那份才是用户设的。
     const ctx: SessionContext = {
       mode: options.mode,
+      onSubAgentUsage: subAgentUsageReporter(sessionId, run, emit),
       isReadOnly: () => readOnlyBySession.get(sessionId) === true,
       thinkingLevel: options.thinkingLevel,
       fastMode: options.fastMode,

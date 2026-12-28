@@ -11,8 +11,9 @@
  */
 
 import type { WebContents } from 'electron'
-import type { AgentEvent } from '@earendil-works/pi-agent-core'
+import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core'
 import {
+  EMPTY_TURN_USAGE,
   hasTurnUsage,
   mergeTurnUsage,
   toTurnUsage,
@@ -189,17 +190,22 @@ function extractResultText(result: unknown): string {
 }
 
 /**
- * 这次往返一共花了多少 token。
- *
- * 除了助手消息自己的用量，还要把工具结果上挂的用量加进来 —— `task` 工具是
- * 一个子 agent，它烧掉的 token 记在工具结果上而不是主循环的助手消息里。
- * 只看助手消息的话，「派个子任务去改十个材质」这样的一轮会显示成几百 token，
- * 而账单上是几万。
+ * pi 把同一条消息先交给 message_end，再交给 turn_end。第一次就报，避免用户
+ * 在工具执行中停止时丢掉这笔。自动重试可能暂扣 message_end，此时由 turn_end 补报。
  */
-function turnUsageOf(event: Extract<AgentEvent, { type: 'turn_end' }>): AgentTurnUsage {
-  const message = event.message as { usage?: PiUsageLike } | undefined
-  let usage = toTurnUsage(message?.usage)
+function assistantUsageOnce(message: AgentMessage, state: ProjectionState): AgentTurnUsage {
+  if (message?.role !== 'assistant' || state.reportedUsage.has(message)) return EMPTY_TURN_USAGE
+  const usage = toTurnUsage(message.usage)
+  if (hasTurnUsage(usage)) state.reportedUsage.add(message)
+  return usage
+}
 
+function turnUsageOf(
+  event: Extract<AgentEvent, { type: 'turn_end' }>,
+  state: ProjectionState
+): AgentTurnUsage {
+  let usage = assistantUsageOnce(event.message, state)
+  // 只加 pi 工具自己声明的用量。task 的 details.usage 是已逐次上报的子任务汇总。
   for (const result of event.toolResults ?? []) {
     const toolUsage = (result as { usage?: PiUsageLike } | undefined)?.usage
     if (toolUsage) usage = mergeTurnUsage(usage, toTurnUsage(toolUsage))
@@ -215,6 +221,7 @@ function turnUsageOf(event: Extract<AgentEvent, { type: 'turn_end' }>): AgentTur
  * 不记账的话两边都发一遍，界面上每句话会出现两次。
  */
 export interface ProjectionState {
+  reportedUsage: WeakSet<AgentMessage>
   /** 这条助手消息已经通过增量发出去的正文 */
   streamedText: string
   /** 同上，推理内容。终稿里没有推理，它只用于跨消息复位 */
@@ -224,7 +231,7 @@ export interface ProjectionState {
 }
 
 export function createProjectionState(): ProjectionState {
-  return { streamedText: '', streamedThinking: '' }
+  return { streamedText: '', streamedThinking: '', reportedUsage: new WeakSet() }
 }
 
 /**
@@ -329,6 +336,12 @@ export function projectEvent(
           : []
       }
 
+      // 必须先发用量，stopped / error 会让界面立即清掉这一轮的流式状态。
+      const usage = assistantUsageOnce(event.message, state)
+      const events: AgentV3Event[] = hasTurnUsage(usage)
+        ? [{ channel: 'agent-v3:turn-usage', payload: { sessionId, ...usage } }]
+        : []
+
       // **provider 的失败在这里，不在异常里。**
       //
       // pi 的 StreamFn 契约明确要求「不得抛异常，失败编码进返回的事件流」——
@@ -344,7 +357,7 @@ export function projectEvent(
       if (message.stopReason === 'aborted') {
         state.streamedText = ''
         state.streamedThinking = ''
-        return [{ channel: 'agent-v3:stopped', payload: { sessionId } }]
+        return [...events, { channel: 'agent-v3:stopped', payload: { sessionId } }]
       }
 
       if (message.stopReason === 'error') {
@@ -364,6 +377,7 @@ export function projectEvent(
           isPlanUpstreamUnavailable(facts.statusCode, facts.code) &&
           state.freeOnFailure?.({ provider, id: message.model ?? '' }) === true
         return [
+          ...events,
           {
             channel: 'agent-v3:error',
             payload: {
@@ -381,7 +395,8 @@ export function projectEvent(
       const tail = pendingTail(extractText(event.message), state.streamedText)
       state.streamedText = ''
       state.streamedThinking = ''
-      return tail ? [{ channel: 'agent-v3:text', payload: { sessionId, text: tail } }] : []
+      if (tail) events.push({ channel: 'agent-v3:text', payload: { sessionId, text: tail } })
+      return events
     }
 
     case 'tool_execution_start':
@@ -430,7 +445,7 @@ export function projectEvent(
 
     case 'turn_end': {
       const events: AgentV3Event[] = [{ channel: 'agent-v3:step', payload: { sessionId } }]
-      const usage = turnUsageOf(event)
+      const usage = turnUsageOf(event, state)
       if (hasTurnUsage(usage)) {
         events.push({ channel: 'agent-v3:turn-usage', payload: { sessionId, ...usage } })
       }

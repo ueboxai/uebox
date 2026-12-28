@@ -604,17 +604,35 @@ export function initAgentEventDispatcher(): void {
   )
 
   // 和 context-usage 分开存：那个是「上下文现在多大」（压缩会让它变小），
-  // 这个是「这一轮实际花了多少」（只增不减）。存进流式状态而不是对话，
-  // 因为它属于**这一条回复**，最后会随 responseMetadata 落进消息里。
+  // 这个是「这一轮实际花了多少」（只增不减）。每次拿到用量就更新对应的
+  // 回复，沿用对话的落盘检查点。中止、报错、刷新页面都可能没有正常收尾。
   on('agent-v3:turn-usage', (data: { sessionId: string } & AgentTurnUsage) => {
     if (!data?.sessionId) return
-    getStreamStore().addTurnUsage(data.sessionId, {
+    const store = getStreamStore()
+    const state = store.getStreamByAgentSession(data.sessionId)
+    if (!state?.isStreaming || state.agentSessionId !== data.sessionId) return
+    store.addTurnUsage(data.sessionId, {
       input: data.input,
       output: data.output,
       cacheRead: data.cacheRead,
       cacheWrite: data.cacheWrite,
       total: data.total,
       cost: data.cost
+    })
+    const usage = store.getTurnUsage(data.sessionId)
+    if (!usage || !state.currentTypingId) return
+    const messages = getChatMessagesStore()
+    const reply = messages
+      .getMessages(state.chatSid)
+      .find((item) => item.id === state.currentTypingId)
+    if (
+      reply?.role !== 'assistant' ||
+      reply.status !== 'typing' ||
+      typeof reply.content !== 'string'
+    )
+      return
+    messages.replaceTyping(state.chatSid, reply.id, reply.content, false, {
+      responseMetadata: { ...reply.responseMetadata, usage }
     })
   })
 

@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia'
 import { reactive } from 'vue'
 import type { AgentProcessItem } from '@renderer/views/Assistant/components/AgentProcessLog.types'
-import type { ExcelFileInfo, ExecutionContext } from '@renderer/store/modules/chatMessages'
+import type {
+  ExcelFileInfo,
+  ExecutionContext,
+  ResponseMetadata
+} from '@renderer/store/modules/chatMessages'
 import {
   EMPTY_TURN_USAGE,
   hasTurnUsage,
@@ -204,7 +208,12 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
     chatSid: string,
     agentSessionId: string,
     typingId: string,
-    seed?: { text?: string; thinking?: string; agentProcess?: AgentProcessItem[] }
+    seed?: {
+      text?: string
+      thinking?: string
+      agentProcess?: AgentProcessItem[]
+      usage?: AgentTurnUsage
+    }
   ): void {
     console.log('[AgentStreamStore] 初始化流式状态:', { chatSid, agentSessionId, typingId })
 
@@ -213,6 +222,7 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
     state.currentTypingId = typingId
     if (seed?.text) state.currentText = seed.text
     if (seed?.thinking) state.currentThinking = seed.thinking
+    if (seed?.usage) state.turnUsage = { ...seed.usage }
     if (seed?.agentProcess?.length) state.agentProcess = snapshotAgentProcess(seed.agentProcess)
 
     streams.set(chatSid, state)
@@ -730,9 +740,9 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
   }
 
   /** 本轮累计用量。全 0 时返回 undefined —— 调用方据此决定要不要显示 */
-  function getTurnUsage(agentSessionId: string): AgentTurnUsage | undefined {
+  function getTurnUsage(agentSessionId: string): ResponseMetadata['usage'] {
     const usage = getStreamByAgentSession(agentSessionId)?.turnUsage
-    return hasTurnUsage(usage) ? { ...(usage as AgentTurnUsage) } : undefined
+    return usage && hasTurnUsage(usage) ? { ...usage, includesSubagents: true } : undefined
   }
 
   return {
