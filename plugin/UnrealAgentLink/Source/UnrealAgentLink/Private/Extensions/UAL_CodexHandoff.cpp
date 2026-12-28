@@ -17,6 +17,7 @@
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "GraphEditor.h"
 #include "IMaterialEditor.h"
+#include "Internationalization/Culture.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "Materials/Material.h"
