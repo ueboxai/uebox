@@ -542,8 +542,8 @@ describe('招人的候选名单', () => {
     }).filter((t) => t.name === 'team_hire')
     expect(hire!.description).not.toContain('b/m2')
     expect(hire!.description).toContain('team_open')
-    expect(hybridHireCatalog(models)).toContain('b/m2')
-    expect(hybridHireCatalog(undefined)).toBe('')
+    expect(await hybridHireCatalog(models)).toContain('b/m2')
+    expect(await hybridHireCatalog(undefined)).toBe('')
   })
 })
 

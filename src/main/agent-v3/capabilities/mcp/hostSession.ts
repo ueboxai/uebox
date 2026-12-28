@@ -87,6 +87,7 @@ import { createTeamStore } from '../../core/team/teamStore'
 import {
   canChooseModels,
   describeCandidates,
+  describeTrackRecords,
   loadTeamModels,
   pickModel
 } from '../../core/team/teamModels'
@@ -248,7 +249,9 @@ export async function setupMcpSession(request: McpSessionRequest): Promise<McpSe
     ...(canChooseModels(models)
       ? {
           models: {
-            catalog: describeCandidates(models),
+            catalog: [describeCandidates(models), await describeTrackRecords(models)]
+              .filter(Boolean)
+              .join('\n'),
             resolve: (key: string) => pickModel(models, key)
           }
         }
@@ -496,7 +499,7 @@ async function setupProducerSession(): Promise<McpSessionSetup> {
             objective: record.objective,
             workspaceDir: registry.dirsFor(record.id).workspaceDir,
             hybrid: { teamId: record.id }
-          }).trimStart() + hybridHireCatalog(models)
+          }).trimStart() + (await hybridHireCatalog(models))
         )
       }
     }
