@@ -247,9 +247,11 @@
       :empty="messages.length === 0"
       :messages="messages"
       :floating="activityFloating"
+      :embedded-width="embeddedWidth"
       :style="activityFloating ? { right: `${embeddedWidth + 10}px` } : undefined"
       @side-question="handleSideQuestion"
       @fresh-context="handleFreshContext"
+      @resizing="activityResizing = $event"
     />
 
     <AgentBrowserPane
@@ -274,7 +276,7 @@
       :navigation="browserNavigation"
       :group="browserGroup"
       :find="browserFind"
-      :visible="paneActive"
+      :visible="paneActive && !activityResizing"
       @select-review="selectReviewTab"
       @close-review="closeFileReview"
       @select-team="teamTab.show"
@@ -931,6 +933,8 @@ const conversationMode = computed(() => isChatMode.value || voice.active.value)
 const shellRef = ref<HTMLElement | null>(null)
 const { open: activityOpen } = useActivityPanel()
 const { floating: activityFloating, embeddedWidth } = useActivityLayout(shellRef)
+/** 正在拖活动面板的边线：内嵌网页是原生视图，鼠标移上去会丢事件，先收起来 */
+const activityResizing = ref(false)
 const voiceStatusText = computed(() =>
   voice.muted.value && voice.active.value
     ? t('assistantInputComposer.voice.muted')

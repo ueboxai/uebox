@@ -7033,6 +7033,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
   // The chat page's activity panel: project, plan, context, changes, outputs, connections
   activityPanel: {
     toggle: 'Activity panel',
+    resize: 'Resize activity panel',
     showAll: 'Show all {count}',
     collapse: 'Show less',
     project: {

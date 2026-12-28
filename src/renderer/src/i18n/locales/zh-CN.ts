@@ -6855,6 +6855,7 @@ export default {
   // 对话页的活动面板：这条对话的项目、计划、上下文、改动、产出、连接
   activityPanel: {
     toggle: '活动面板',
+    resize: '调整活动面板宽度',
     showAll: '展开全部 {count} 项',
     collapse: '收起',
     project: {

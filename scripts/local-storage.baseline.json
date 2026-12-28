@@ -71,6 +71,10 @@
     "category": "ui",
     "why": "资产列表排序方式。"
   },
+  "assistant-pane-widths": {
+    "category": "ui",
+    "why": "助手页活动面板和右侧面板拖拽后的宽度。"
+  },
   "blueprint-create-modal-settings": {
     "category": "ui",
     "why": "新建蓝图对话框上次填的类型等，只是表单记忆。"
