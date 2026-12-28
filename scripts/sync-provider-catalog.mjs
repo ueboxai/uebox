@@ -13,6 +13,7 @@
  * 用法：
  *   node scripts/sync-provider-catalog.mjs          生成
  *   node scripts/sync-provider-catalog.mjs --check  只校验快照是否还能生成（CI 用）
+ *   node scripts/sync-provider-catalog.mjs --only=<id> --skip-logos  只刷新一家，其余原样保留
  *   node scripts/sync-provider-catalog.mjs --data=<api.json> --skip-logos  从保存的上游快照复现
  */
 
@@ -2295,13 +2296,11 @@ async function downloadLogo(id, aliasOf) {
 }
 
 async function main() {
-  // Update a manual adapter without refreshing unrelated provider snapshots.
+  // Update one provider without refreshing unrelated provider snapshots.
   const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice(7)
-  if (only && CURATED.some((item) => item.id === only) && !MANUAL_ENTRIES[only]) {
-    throw new Error('--only requires a curated manual provider ID')
-  }
+  const needsUpstream = !only || (CURATED.some((item) => item.id === only) && !MANUAL_ENTRIES[only])
   const dataFile = process.argv.find((arg) => arg.startsWith('--data='))?.slice(7)
-  const upstream = only
+  const upstream = !needsUpstream
     ? {}
     : dataFile
       ? JSON.parse(readFileSync(dataFile, 'utf-8'))

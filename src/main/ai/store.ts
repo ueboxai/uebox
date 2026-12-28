@@ -478,6 +478,9 @@ function normalizeProvider(raw: unknown, legacy: boolean): ProviderConfig | null
   const providerKind = origin?.kind ?? stored
 
   const rawIds = new Set(rawModels.map((model) => str((model as Record<string, unknown>)?.id)))
+  const migratedIds = new Set(
+    [...rawIds].map((stored) => migrateRetiredModel(stored, baseUrl)).filter((m) => !rawIds.has(m))
+  )
   const models = rawModels
     // 下线型号要换成的那条清单里本来就有：留用户原有的那条（显示名、接口形状都是他配的），
     // 旧的丢掉，免得换完重名
@@ -488,6 +491,11 @@ function normalizeProvider(raw: unknown, legacy: boolean): ProviderConfig | null
     })
     .map((model) => normalizeModel(model, id, providerKind, legacy, baseUrl))
     .filter((item): item is ModelConfig => item !== null)
+    // 两个下线型号可能换成同一个，只留第一条
+    .filter(
+      (model, index, all) =>
+        !migratedIds.has(model.id) || all.findIndex((m) => m.id === model.id) === index
+    )
 
   return {
     id,

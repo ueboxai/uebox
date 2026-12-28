@@ -541,6 +541,29 @@ describe('models.json 解析', () => {
     expect(result.providers[0].models[0].displayName).toBe('我的 Pro')
   })
 
+  it('OpenCode Go 两个下线型号换成同一个时只留一条，默认模型跟着换', () => {
+    const result = normalizeSettings({
+      version: 3,
+      providers: [
+        {
+          id: 'opencode-go',
+          kind: 'chat',
+          protocol: 'openai-completions',
+          baseUrl: 'https://opencode.ai/zen/go/v1',
+          models: [
+            { id: 'hungerg-free', displayName: 'HungerG Free' },
+            { id: 'hy4' },
+            { id: 'step-5-preview', displayName: 'Step 5 Preview' }
+          ]
+        }
+      ],
+      roles: { chat: { providerId: 'opencode-go', modelId: 'hungerg-free' } }
+    })
+
+    expect(result.providers[0].models.map((model) => model.id)).toEqual(['step-5', 'hy4'])
+    expect(result.roles.chat?.modelId).toBe('step-5')
+  })
+
   it('中转站路径里带 volces.com 也不算方舟官方地址', () => {
     const result = normalizeSettings({
       version: 2,
