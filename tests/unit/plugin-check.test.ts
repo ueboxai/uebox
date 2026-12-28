@@ -39,13 +39,16 @@ describe('分发包排除规则', () => {
   it.each([
     'Binaries/Win64/UnrealEditor-UnrealAgentLink.pdb',
     'Binaries/Win64/UnrealEditor-UnrealAgentLink.exp',
-    'Binaries/Win64/UnrealEditor-UnrealAgentLink.lib'
+    'Binaries/Win64/UnrealEditor-UnrealAgentLink.lib',
+    'Binaries/Win64/UnrealEditor-UnrealAgentLink-0001.dll',
+    'Binaries/Mac/UnrealEditor-UnrealAgentLink-0001.dylib'
   ])('挡掉 %s', (name) => {
     expect(shouldExcludeFromZip(name)).toBe(true)
   })
 
   it.each([
     'Binaries/Win64/UnrealEditor-UnrealAgentLink.dll',
+    'Binaries/Win64/UnrealEditor-UnrealAgentLink-Win64-DebugGame.dll',
     'Binaries/Win64/UnrealEditor.modules',
     'Source/UnrealAgentLink/Private/Commands/UAL_EditorCommands.cpp',
     'Content/Materials/M_UAMaster.uasset',
