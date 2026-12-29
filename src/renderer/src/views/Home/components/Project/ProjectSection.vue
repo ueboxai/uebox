@@ -115,10 +115,13 @@
           :key="item.projectKey || item.id"
           class="project-card mixed-card draggable"
           :class="{ opening: openingProjects.has(item.projectKey) }"
+          tabindex="0"
+          aria-haspopup="menu"
           draggable="true"
           @dragstart="(e) => handleDragStartProject(e, item)"
           @dragend="handleDragEndProject"
           @dblclick="() => handleOpenProject(item)"
+          @keydown.enter.prevent="handleOpenProject(item)"
           @contextmenu.prevent="(e) => handleProjectContextMenu(e, item)"
         >
           <template #cover>
@@ -150,28 +153,6 @@
               <span class="project-version" :title="item.EngineAssociation || ''">{{
                 engineLabel(item.EngineAssociation)
               }}</span>
-              <!-- 悬停或键盘聚焦时出现；双击卡片照样能打开 -->
-              <div class="open-area">
-                <button
-                  type="button"
-                  class="open-trigger"
-                  :aria-label="`${t('page.home.project.openAction')} ${item.projectName || t('page.home.project.unnamedProject')}`"
-                  @click.stop="handleOpenProject(item)"
-                  @dblclick.stop
-                >
-                  {{ t('page.home.project.openAction') }}
-                </button>
-                <AppButton
-                  variant="primary"
-                  class="codex-trigger"
-                  :disabled="!!codexOpening"
-                  :aria-label="`${t('page.home.project.openCodex')} ${item.projectName || ''}`"
-                  @click.stop="openCodex(item)"
-                  @dblclick.stop
-                >
-                  {{ t('page.home.project.openCodex') }}
-                </AppButton>
-              </div>
               <!-- 加载遮罩层 -->
               <div
                 v-if="openingProjects.has(item.projectKey) || codexOpening === item.projectKey"
@@ -345,6 +326,7 @@ import {
   PhSortAscending,
   PhPushPin,
   PhStorefront,
+  PhTerminalWindow,
   PhTrash
 } from '@phosphor-icons/vue'
 import ProjectCoverModal from './ProjectCoverModal.vue'
@@ -1246,7 +1228,15 @@ const buildMenuItems = (
 ): MenuItem[] => {
   const items: MenuItem[] = [
     // === 第一区：高频启动与访问 ===
-    { key: 'open-project', label: t('page.home.project.menu.open'), icon: PhPlayCircle }
+    { key: 'open-project', label: t('page.home.project.menu.open'), icon: PhPlayCircle },
+    {
+      key: 'open-codex',
+      label: t('page.home.project.openCodex'),
+      icon: PhTerminalWindow,
+      get disabled() {
+        return !!codexOpening.value
+      }
+    }
   ]
 
   // 如果是 C++ 工程（存在 sln 文件），添加"打开 sln"菜单项
@@ -1583,6 +1573,8 @@ const handleMenuClick = async (key: string) => {
     renameVisible.value = true
   } else if (key === 'open-project') {
     await handleOpenProject(activeProject.value)
+  } else if (key === 'open-codex') {
+    await openCodex(activeProject.value)
   } else if (key === 'open-sln') {
     // 打开 sln 工程（C++ 项目）
     if (!activeSlnPath.value) {
@@ -1996,56 +1988,6 @@ const doOpenProject = async (projectKey: string, target: string) => {
       }
       :deep(.app-card__body) {
         padding: 0;
-      }
-
-      /* 与引擎卡片的「启动」同一外观 */
-      .open-area {
-        flex-direction: column;
-        gap: var(--space-2);
-        position: absolute;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        z-index: 2;
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity var(--motion-fast) var(--easing-standard);
-      }
-
-      &:hover .open-area,
-      &:focus-within .open-area {
-        opacity: 1;
-      }
-
-      &:hover .open-trigger,
-      &:hover .codex-trigger {
-        pointer-events: auto;
-      }
-
-      .open-trigger {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        padding: 5px 24px;
-        border-radius: 999px;
-        font: inherit;
-        font-size: 13px;
-        font-weight: 500;
-        color: var(--color-text-primary);
-        background: var(--color-bg-surface-hover);
-        border: 1px solid var(--color-border);
-        cursor: pointer;
-      }
-
-      .open-trigger:hover {
-        filter: brightness(1.08);
-        border-color: var(--color-border-strong);
-      }
-
-      .open-trigger:focus-visible {
-        outline: 2px solid var(--color-border-focus);
-        outline-offset: 2px;
       }
 
       // 打开动效遮罩层

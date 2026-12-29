@@ -2059,7 +2059,6 @@ export default {
         importExisting: '导入已有项目',
         refresh: '刷新',
         open: '打开项目',
-        openAction: '打开',
         openCodex: '用 Codex 开发',
         preparingCodex: '正在连接 Codex 和 UE…',
         codexRestart: '已配置插件。如果 Codex 已在运行，请重启一次以加载新配置。',

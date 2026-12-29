@@ -60,7 +60,7 @@ Docs (Chinese): [First run](https://uebox.ai/guide/first-run) · [Model setup](h
 
 ## External agents
 
-**Quick start with Codex**　Select **Develop with Codex** on a project card. Unreal Box checks the local plugin, launches or reuses the matching UE editor and opens a Codex desktop chat once the editor responds. Alternatively, use **Settings → MCP → Set up Codex**. Requires a Codex version with `codex plugin add`. Restart Codex once if it was running during setup. No token copying or second model configuration is needed.
+**Quick start with Codex**　Right-click a project card and select **Develop with Codex**. Unreal Box checks the local plugin, launches or reuses the matching UE editor and opens a Codex desktop chat once the editor responds. Alternatively, use **Settings → MCP → Set up Codex**. Requires a Codex version with `codex plugin add`. Restart Codex once if it was running during setup. No token copying or second model configuration is needed.
 
 **Start from Codex**　Open a folder containing a single `.uproject` and ask “Which actors are in this level?” The plugin wakes Unreal Box. Codex can call `ue_prepare_project` to open UE for live queries. Unregistered projects and plugin installation with automatic installation turned off require local confirmation. Read-only servers omit the launch tool. Use the project card to start UE in that case. The launcher respects disabled services and project plugin opt-outs and never substitutes another project.
 

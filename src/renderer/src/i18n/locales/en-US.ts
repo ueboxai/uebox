@@ -2098,7 +2098,6 @@ First work out why the install failed from the output above. If you can run comm
         importExisting: 'Import existing project',
         refresh: 'Refresh',
         open: 'Open Project',
-        openAction: 'Open',
         openCodex: 'Develop with Codex',
         preparingCodex: 'Connecting Codex and UE…',
         codexRestart:
