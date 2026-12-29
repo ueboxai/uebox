@@ -808,6 +808,7 @@ First work out why the install failed from the output above. If you can run comm
         'The ChatGPT subscription endpoint does not expose a model list. See the built-in catalog, or enter one from the official announcements.',
       listHttpError: 'Could not fetch the model list.',
       listEmpty: 'The provider returned an empty list.',
+      listNoneForKind: 'No models in the list match this purpose. Add the model ID manually.',
       // Produced in the renderer: there is no draft to test (unreachable in normal use)
       noDraft: 'There is no configuration to test yet.',
       // For the cases where translating still does not explain it, append the provider's own words
