@@ -157,6 +157,27 @@ describe('voiceAssistant', () => {
     expect(message.error).toHaveBeenCalledWith('浮条没打开')
   })
 
+  it('欢迎页直接打开再关闭 Sky，保留已有对话的草稿、图片和只读档位', async () => {
+    const onDesktopAction = vi.fn().mockReturnValue(vi.fn())
+    Object.assign(window.api.realtimeVoice, {
+      openDesktop: vi.fn().mockResolvedValue({ success: true, data: null }),
+      onDesktopAction
+    })
+    const store = useChatSessionsStore()
+    store.ensureSession('origin', '我的对话')
+    store.setDraft('origin', '还没发出去')
+    store.trySetImageDraft('origin', [
+      { id: 'img', file: new File(['a'], 'a.png'), preview: 'a', uploading: false }
+    ])
+    store.setPermissionMode('origin', 'read-only')
+    await launchSky('origin')
+    await onDesktopAction.mock.calls[0][0]('close')
+    expect(store.sessionById('origin')?.title).toBe('我的对话')
+    expect(store.getDraft('origin')).toBe('还没发出去')
+    expect(store.getImageDraft('origin')).toHaveLength(1)
+    expect(store.getPermissionMode('origin')).toBe('read-only')
+  })
+
   it('浮条折叠后释放桌面空间，在副屏边缘展开时所有按钮仍在工作区', () => {
     const area = { x: -1920, y: 80, width: 1920, height: 1040 }
     const dragged = { x: -730, y: 300 }
@@ -273,6 +294,25 @@ describe('voiceAssistant', () => {
       vi
         .mocked(window.api.realtimeVoice.onDesktopAction)
         .mock.calls[0][0](name as never) as unknown as Promise<void>
+
+    it.each(['已有空会话', '草稿', '图片', '权限', '更换模型'])(
+      '无消息但有%s 时保留对话',
+      async (kind) => {
+        const store = useChatSessionsStore()
+        if (kind === '已有空会话') store.ensureSession('sky')
+        if (kind === '权限') store.setPermissionMode('sky', 'read-only')
+        if (kind === '图片') {
+          store.trySetImageDraft('sky', [
+            { id: 'photo', file: new File(['x'], 'x.png'), preview: 'x', uploading: false }
+          ])
+        }
+        await mounted()
+        if (kind === '草稿') store.setDraft('sky', '打开期间写下的文字')
+        if (kind === '更换模型') store.setModel('sky', { providerId: 'local', modelId: 'test' })
+        dispose()
+        expect(store.sessionById('sky')).toBeTruthy()
+      }
+    )
 
     it('一直开麦：打开就能说；按住说话：松手静音，不挂断', async () => {
       micMode = 'open'

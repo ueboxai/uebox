@@ -276,6 +276,31 @@ function voiceTaskTitle(workerKey: string): string {
 /** 标题取用户的第一句话。太长的截断 —— 侧边栏一行也就这么宽 */
 const VOICE_TITLE_MAX_CHARS = 20
 
+/** 只有创建占位对话的一方能清理它。欢迎页在第一条消息之前就可能有草稿和权限。 */
+function prepareVoiceSession(sid: string, project?: ChatSessionProject): (() => void) | undefined {
+  const sessions = useChatSessionsStore()
+  const existed = sessions.sessionById(sid)
+  sessions.ensureSession(sid, t('assistant.chatFlow.unnamedChat'))
+  if (project && !sessions.getProject(sid)) sessions.setProject(sid, project)
+  if (existed) return
+
+  const placeholder = sessions.sessionById(sid)
+  if (!placeholder) return
+  const initial: Record<string, unknown> = { ...placeholder }
+  return () => {
+    if (
+      sessions.sessionById(sid) !== placeholder ||
+      sessions.getDraft(sid) ||
+      sessions.getImageDraft(sid).length ||
+      sessions.getPermissionMode(sid) !== undefined ||
+      useChatMessagesStore().getMessages(sid).length ||
+      Object.entries(placeholder).some(([key, value]) => value !== initial[key])
+    )
+      return
+    sessions.removeSession(sid)
+  }
+}
+
 /**
  * 开一路语音，对白写进 `sid` 这条对话。
  *
@@ -300,22 +325,10 @@ export async function startVoiceIn(
    */
   if (sid !== boundSid) workerOrder = []
   boundSid = sid
-  // 和打字那条路用同一个占位标题，用户说第一句时照 `nameVoiceSession` 换掉
-  const sessions = useChatSessionsStore()
-  const existed = Boolean(sessions.sessionById(sid))
-  sessions.ensureSession(sid, t('assistant.chatFlow.unnamedChat'))
-  if (sky?.project && !sessions.getProject(sid)) sessions.setProject(sid, sky.project)
+  const removeUnused = prepareVoiceSession(sid, sky?.project)
   await voice.start()
   // 没连上（例如没配实时语音模型）：为这次通话新建的空对话不留在侧边栏里
-  if (
-    !existed &&
-    Boolean(voice.error.value) &&
-    !voice.active.value &&
-    !voice.connecting.value &&
-    useChatMessagesStore().getMessages(sid).length === 0
-  ) {
-    sessions.removeSession(sid)
-  }
+  if (voice.error.value && !voice.active.value && !voice.connecting.value) removeUnused?.()
 }
 
 /**
@@ -678,9 +691,7 @@ export function mountDesktopVoice(sessionId?: string, project?: ChatSessionProje
   }
   desktopCaption = say
   boundSid = sid
-  const sessions = useChatSessionsStore()
-  sessions.ensureSession(sid, t('assistant.chatFlow.unnamedChat'))
-  if (project && !sessions.getProject(sid)) sessions.setProject(sid, project)
+  const removeUnused = prepareVoiceSession(sid, project)
   const countdown = ref('')
   const stopTasks = async (): Promise<void> => {
     const workers = boundSid === sid ? voiceWorkers() : []
@@ -816,9 +827,7 @@ export function mountDesktopVoice(sessionId?: string, project?: ChatSessionProje
     unlisten()
     unlistenRun()
     // 一件活都没交出去过的，不在侧边栏留一条空对话
-    if (!useChatMessagesStore().getMessages(sid).length && !voiceWorkers().length) {
-      sessions.removeSession(sid)
-    }
+    if (!voiceWorkers().length) removeUnused?.()
     unwatch()
   }
   void appSettingsAPI
