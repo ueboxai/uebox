@@ -6956,6 +6956,15 @@ export default {
       remaining: '距自动压缩',
       nearLimit: '距自动压缩仅剩',
       atLimit: '已达自动压缩阈值',
+      threshold: '自动压缩阈值',
+      thresholdOption: {
+        0: '自动',
+        300000: '30万',
+        400000: '40万',
+        500000: '50万',
+        1000000: '100万'
+      },
+      thresholdFailed: '自动压缩阈值保存失败',
       showDetails: '查看详细构成',
       hideDetails: '收起详细构成',
       deferredTitle: '按需加载，未计入当前用量',

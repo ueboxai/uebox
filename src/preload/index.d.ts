@@ -3072,6 +3072,8 @@ declare global {
         agentPersistentAutoResume: boolean
         /** 目标模式最多迭代几轮，范围见 `shared/goalRounds.ts` */
         agentGoalMaxRounds: number
+        /** 上下文到多少 token 自动压缩，0 是「自动」，选项见 `shared/autoCompact.ts` */
+        agentAutoCompactTokens: number
         /** 全量模式下关掉的工具名 */
         agentDisabledTools: string[]
         /** 审批卡片上点过「以后都允许」的工具名 */
@@ -3109,6 +3111,7 @@ declare global {
         agentToolSearchEnabled?: boolean
         agentPersistentAutoResume?: boolean
         agentGoalMaxRounds?: number
+        agentAutoCompactTokens?: number
         agentDisabledTools?: string[]
         agentAlwaysAllowedTools?: string[]
         agentResidentTools?: Record<string, boolean>

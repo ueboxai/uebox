@@ -3335,6 +3335,7 @@ const api = {
       agentToolSearchEnabled: boolean
       agentPersistentAutoResume: boolean
       agentGoalMaxRounds: number
+      agentAutoCompactTokens: number
       agentDisabledTools: string[]
       agentAlwaysAllowedTools: string[]
       agentResidentTools: Record<string, boolean>
@@ -3364,6 +3365,7 @@ const api = {
       agentToolSearchEnabled?: boolean
       agentPersistentAutoResume?: boolean
       agentGoalMaxRounds?: number
+      agentAutoCompactTokens?: number
       agentDisabledTools?: string[]
       agentAlwaysAllowedTools?: string[]
       agentResidentTools?: Record<string, boolean>

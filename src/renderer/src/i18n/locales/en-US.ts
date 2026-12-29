@@ -7137,6 +7137,15 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       remaining: 'Until auto-compact',
       nearLimit: 'Auto-compact in',
       atLimit: 'Auto-compact threshold reached',
+      threshold: 'Auto-compact threshold',
+      thresholdOption: {
+        0: 'Auto',
+        300000: '300k',
+        400000: '400k',
+        500000: '500k',
+        1000000: '1M'
+      },
+      thresholdFailed: 'Could not save the auto-compact threshold',
       showDetails: 'Show breakdown',
       hideDetails: 'Hide breakdown',
       deferredTitle: 'On demand · excluded from current usage',

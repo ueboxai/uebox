@@ -46,6 +46,7 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
         agentToolSearchEnabled?: boolean
         agentPersistentAutoResume?: boolean
         agentGoalMaxRounds?: number
+        agentAutoCompactTokens?: number
         agentDisabledTools?: string[]
         agentAlwaysAllowedTools?: string[]
         agentResidentTools?: Record<string, boolean>
@@ -96,6 +97,9 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
       }
       if (typeof settings.agentGoalMaxRounds === 'number') {
         appSettingsManager.setAgentGoalMaxRounds(settings.agentGoalMaxRounds)
+      }
+      if (typeof settings.agentAutoCompactTokens === 'number') {
+        appSettingsManager.setAgentAutoCompactTokens(settings.agentAutoCompactTokens)
       }
       // 整份名单替换，不做增量：设置页那边本来就是拿着完整清单在点，
       // 增量协议只会在两处各存一份状态，然后慢慢对不上

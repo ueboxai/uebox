@@ -6,6 +6,8 @@ import { START_HIDDEN_ARG } from './startupVisibility'
 import { projectComparisonKey } from './utils/projectPath'
 import { setMainLanguage } from './i18n'
 import { DEFAULT_GOAL_MAX_ROUNDS, normalizeGoalMaxRounds } from '../shared/goalRounds'
+import { normalizeAutoCompactTokens, type AutoCompactTokens } from '../shared/autoCompact'
+import { setAutoCompactSetting } from './agent-v3/core/autoCompactSetting'
 import { normalizeSpeechTerms, type SpeechTerm } from '../shared/speechTerms'
 import { DEFAULT_SKY_SETTINGS, normalizeSkySettings, type SkySettings } from '../shared/sky'
 import { setSpeechTerms } from './ai/stt/speechCorrection'
@@ -118,6 +120,8 @@ interface AppSettings {
    * 目标模式（`/goal`）最多迭代几轮。每次开跑时读取，范围见 `shared/goalRounds.ts`。
    */
   agentGoalMaxRounds: number
+  /** 上下文到多少 token 自动压缩，0 是「自动」。选项见 `shared/autoCompact.ts` */
+  agentAutoCompactTokens: AutoCompactTokens
   /**
    * 全量模式下用户关掉的工具名。默认一个都没关。
    *
@@ -225,6 +229,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   // 默认开：它只在「这次失败重来可能就好」时才动手，关着的代价是任务半路停下等人点
   agentPersistentAutoResume: true,
   agentGoalMaxRounds: DEFAULT_GOAL_MAX_ROUNDS,
+  agentAutoCompactTokens: 0,
   // 默认全部打开。设置页里那一长串开关，起手状态就该等于「什么都没设置过」
   agentDisabledTools: [],
   agentAlwaysAllowedTools: [],
@@ -282,6 +287,7 @@ class AppSettingsManager {
     // 方向是这边推过去的：`i18n.ts` 一个 import 都不能有，理由见那个文件的头。
     setMainLanguage(this.settings.language)
     this.applySpeechTerms()
+    setAutoCompactSetting(this.settings.agentAutoCompactTokens)
   }
 
   /** 词表也是推过去的，识别那边不读设置 */
@@ -326,6 +332,7 @@ class AppSettingsManager {
           agentPersistentAutoResume: mergedSettings.agentPersistentAutoResume !== false,
           // 手改坏的配置（字符串、负数、9999）夹回范围，不让它变成零轮或者跑一整夜
           agentGoalMaxRounds: normalizeGoalMaxRounds(mergedSettings.agentGoalMaxRounds),
+          agentAutoCompactTokens: normalizeAutoCompactTokens(mergedSettings.agentAutoCompactTokens),
           // 配置文件被手改坏（写成对象、混进数字）时退回「什么都没关」。
           // 这两份名单只会让模型少拿到工具，读坏了宁可全给，不能让人对着一个
           // 空空如也的助手查半天
@@ -480,6 +487,14 @@ class AppSettingsManager {
     const next = { ...this.settings, agentGoalMaxRounds: normalizeGoalMaxRounds(rounds) }
     writeFileSync(this.configPath, JSON.stringify(next, null, 2))
     this.settings = next
+  }
+
+  /** 同上：先落盘再更新内存。正在跑的对话下一次请求就按新阈值算 */
+  setAgentAutoCompactTokens(tokens: number): void {
+    const next = { ...this.settings, agentAutoCompactTokens: normalizeAutoCompactTokens(tokens) }
+    writeFileSync(this.configPath, JSON.stringify(next, null, 2))
+    this.settings = next
+    setAutoCompactSetting(next.agentAutoCompactTokens)
   }
 
   /**

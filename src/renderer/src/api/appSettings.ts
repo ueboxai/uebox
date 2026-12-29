@@ -1,6 +1,7 @@
 import { unwrapResult } from '@renderer/common/utils'
 import type { SpeechTerm } from '@core/shared/speechTerms'
 import type { SkySettings } from '@core/shared/sky'
+import { normalizeAutoCompactTokens, type AutoCompactTokens } from '@core/shared/autoCompact'
 
 export type AppIconTheme = 'light' | 'dark'
 
@@ -73,6 +74,14 @@ export const appSettingsAPI = {
   },
   async setSpeechUnrealTerms(enabled: boolean): Promise<void> {
     const result = await window.api.appSettings.set({ speechUnrealTerms: enabled })
+    unwrapResult({ ...result, data: undefined })
+  },
+  /** 上下文到多少 token 自动压缩，0 是「自动」 */
+  async getAutoCompactTokens(): Promise<AutoCompactTokens> {
+    return normalizeAutoCompactTokens((await window.api.appSettings.get()).agentAutoCompactTokens)
+  },
+  async setAutoCompactTokens(tokens: AutoCompactTokens): Promise<void> {
+    const result = await window.api.appSettings.set({ agentAutoCompactTokens: tokens })
     unwrapResult({ ...result, data: undefined })
   },
   async getSky(): Promise<SkySettings> {
