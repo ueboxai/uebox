@@ -288,12 +288,16 @@ export class SkySession {
   }
 
   private async undo(signal: AbortSignal): Promise<SkyActResult> {
-    signal.throwIfAborted()
-    const operation = this.marks.at(-1)
-    if (!operation) return { ok: false, detail: '没有 Sky 自己改过的数据可退' }
-    const result = await this.parts.tools.undo(operation)
-    if (result.ok && this.marks.at(-1) === operation) this.marks.pop()
-    return result
+    for (;;) {
+      signal.throwIfAborted()
+      const operation = this.marks.at(-1)
+      if (!operation) return { ok: false, detail: '没有 Sky 自己改过的数据可退' }
+      const result = await this.parts.tools.undo(operation)
+      if (this.marks.at(-1) !== operation || (!result.ok && !result.noSteps)) return result
+      this.marks.pop()
+      if (result.ok) return result
+      // 视口定位、执行失败等可能没留下事务。仍然只按 Sky 自己的操作编号撤销。
+    }
   }
 
   private async countdown(text: string, signal: AbortSignal): Promise<boolean> {

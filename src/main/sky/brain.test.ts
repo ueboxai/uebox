@@ -175,6 +175,32 @@ describe('边听边做', () => {
     expect(JSON.stringify(t.seen[1])).not.toContain('wipe')
   })
 
+  it.each(['-1.5', '1.5', '-15', '+15'])('终稿把 15 改成 %s 时只执行新参数', async (value) => {
+    const t = setup(['ue set {"z":15}\ndone', `ue set {"z":${Number(value)}}\ndone`])
+    t.brain.hearPartial('把高度改成15')
+    await tick(400)
+    expect(t.deps.think).toHaveBeenCalledOnce()
+    await t.brain.hear(`把高度改成${value}`)
+    expect(t.seen[1][0].text).toContain(`把高度改成${value}`)
+    expect(t.deps.tools.run).toHaveBeenCalledOnce()
+    expect(t.deps.tools.run).toHaveBeenCalledWith(
+      'set',
+      { z: Number(value) },
+      expect.anything(),
+      expect.any(String)
+    )
+  })
+
+  it('稳定前就判定为杂音，不再启动预备任务', async () => {
+    const t = setup(['ue set {}'])
+    t.brain.hearPartial('咳咳')
+    await tick(40)
+    t.brain.speechIgnored()
+    await tick(400)
+    expect(t.deps.think).not.toHaveBeenCalled()
+    expect(t.brain.busy).toBe(false)
+  })
+
   it('被判成杂音的预备直接丢掉', async () => {
     const t = setup(['ue set {}'])
     t.brain.hearPartial('咳咳')
@@ -424,6 +450,26 @@ describe('打断和接手', () => {
     ] as never)
     await t.brain.hear('圈出投射阴影')
     expect(t.seen[1].at(-1)?.text).toContain('「我的工程」最小化了')
+  })
+
+  it.each(['语音叫停', '按键叫停', '改口'])('上一条还在收尾时%s，排队的保存也作废', async (how) => {
+    const t = setup(['ue set {}\ndone'])
+    const pending = Promise.withResolvers<{ ok: boolean; detail: string }>()
+    t.deps.tools.run.mockReturnValueOnce(pending.promise)
+    const first = t.brain.hear('调暗主灯')
+    await tick()
+    expect(t.deps.tools.run).toHaveBeenCalledOnce()
+    const save = t.brain.hear('保存')
+    await tick(20)
+    const next =
+      how === '按键叫停' ? t.brain.stop() : t.brain.hear(how === '改口' ? '向下滚' : '停')
+    pending.resolve({ ok: true, detail: '已调暗' })
+    await Promise.all([first, save, next])
+    expect(t.deps.hands.press).not.toHaveBeenCalled()
+    expect(t.deps.hands.scroll).toHaveBeenCalledTimes(how === '改口' ? 1 : 0)
+    expect(t.brain.busy).toBe(false)
+    await t.brain.hear('保存')
+    expect(t.log.at(-1)).toBe('press ctrl+s')
   })
 
   it('说停：想的做的都停，后台的活也停', async () => {

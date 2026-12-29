@@ -56,7 +56,7 @@ const USAGE: Readonly<Record<string, string>> = {
 }
 
 /** 真收不回来的才倒数。删 Actor、改属性都在撤销栈里，不拦 */
-const IRREVERSIBLE = new Set(['ue_content_delete'])
+const IRREVERSIBLE = new Set(['ue_content_delete', 'ue_open_level'])
 const MAX_RESULT = 6_000
 const RECONNECT_MS = 10_000
 
@@ -182,8 +182,7 @@ export class SkyTools {
     return [`工程 ${target.name}`, ...(focus ? describeFocus(focus) : [])].join('；')
   }
 
-  /** agent 那条撤销栈现在有几步 */
-  async undo(operation: string): Promise<SkyActResult> {
+  async undo(operation: string): Promise<SkyActResult & { noSteps?: true }> {
     const done = await this.call<{
       ok: boolean
       steps_requested: number
@@ -194,6 +193,15 @@ export class SkyTools {
     }>('editor.undo_owned', { operation }, 120_000)
     if (!done || !Number.isInteger(done.steps_requested))
       return { ok: false, detail: '未收到安全撤销回执，请检查工程连接和插件版本' }
+    // UAL_UndoCommands 的「其他任务插入」也回 0/0，只有明确的空事务可以略过。
+    if (
+      done.ok === false &&
+      done.steps_requested === 0 &&
+      done.steps_applied === 0 &&
+      done.error === 'No steps for this operation.'
+    ) {
+      return { ok: false, noSteps: true, detail: done.error }
+    }
     if (
       done.ok !== true ||
       done.steps_requested <= 0 ||

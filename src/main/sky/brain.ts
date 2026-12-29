@@ -118,13 +118,16 @@ interface StepNote {
 }
 
 const same = (a: string, b: string): boolean => {
-  const clean = (s: string): string => s.toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '')
+  // 只忽略语音识别补的句末标点。负号、小数点、路径、大小写和词间空格都可能是参数。
+  const clean = (s: string): string => s.trim().replace(/[。！？!?]+$/u, '')
   return clean(a) === clean(b)
 }
 
 export class SkyBrain {
   private history: BrainMessage[] = []
   private run: Run | undefined
+  /** 等上个动作收尾的指令还没有 Run，停下或改口时也要作废。 */
+  private requestVersion = 0
   private partial = ''
   private partialTimer: ReturnType<typeof setTimeout> | undefined
   /** 开口那一刻鼠标在哪。说完再看，手可能已经挪开了 */
@@ -161,6 +164,8 @@ export class SkyBrain {
 
   /** 刚才那是杂音，接着做 */
   speechIgnored(): void {
+    clearTimeout(this.partialTimer)
+    this.partial = ''
     this.dropPrepared()
     this.endSpeech()
   }
@@ -173,6 +178,7 @@ export class SkyBrain {
     clearTimeout(this.partialTimer)
     // 「停」不等整句：手上的事先停，后面说的是别的也会另起一份
     if (this.run?.confirmed && instant(text)?.kind === 'stop') {
+      this.requestVersion++
       this.run.controller.abort(new Stopped())
       return
     }
@@ -192,6 +198,7 @@ export class SkyBrain {
       this.deps.stopTasks()
       return
     }
+    const version = ++this.requestVersion
     const prepared = this.run
     if (prepared && !prepared.confirmed && !quick && same(prepared.request, text)) {
       this.confirm(prepared)
@@ -202,7 +209,7 @@ export class SkyBrain {
     if (!this.pointedAt) this.pointed = undefined
     const pointer = this.pointedAt ?? this.deps.pointer()
     await this.interrupt()
-    if (this.closed) return
+    if (this.closed || version !== this.requestVersion) return
     this.endSpeech()
     const run = this.start(text, pointer, quick?.kind === 'lines' ? quick.lines : undefined)
     this.confirm(run)
@@ -235,6 +242,7 @@ export class SkyBrain {
 
   /** 全部停下：想的、做的、画在路上的。交出去的后台活由调用方决定 */
   stop(): void {
+    this.requestVersion++
     clearTimeout(this.partialTimer)
     this.partial = ''
     if (this.run) this.run.cancelled = true
@@ -744,9 +752,10 @@ export class SkyBrain {
   }
 
   private async count(run: Run, what: string, signal: AbortSignal): Promise<boolean> {
-    // 模型自己已经倒数过这一步，不重复数
-    if (run.counted) return true
-    const allowed = await this.deps.countdown(what, signal)
+    // 强制切图会丢弃未保存的改动，模型自写的通用倒数不能代替这条警告。
+    const forceOpen = what === 'ue_open_level'
+    if (run.counted && !forceOpen) return true
+    const allowed = await this.deps.countdown(forceOpen ? mt('sky.forceOpenLevel') : what, signal)
     signal.throwIfAborted()
     if (!allowed) {
       this.cancelled(run)

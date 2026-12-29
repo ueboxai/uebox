@@ -32,6 +32,33 @@ export const isBox = (
   window.pid === self.pid ||
   (exeName(self.exe) !== 'electron' && exeName(window.app) === exeName(self.exe))
 
+/** 仅编辑器模式下，其他窗口只用于本地遮挡判断。驱动的文本副本也不能带出去。 */
+export function editorWindowList(
+  result: DriverResult,
+  pid: number | undefined,
+  self: { pid: number; exe: string }
+): DriverResult {
+  const rows = result.structuredContent?.windows
+  if (result.isError || !Array.isArray(rows)) return { content: [], isError: true }
+  const windows = rows.flatMap((row) => {
+    if (typeof row?.pid !== 'number') return []
+    const app = String(row.app_name ?? '')
+    if (pid === row.pid && UE_EDITOR.test(app)) return [row]
+    if (OVERLAY.test(app) || row.minimized) return []
+    return [
+      {
+        pid: row.pid,
+        window_id: row.window_id,
+        bounds: row.bounds,
+        is_on_screen: row.is_on_screen,
+        z_index: row.z_index,
+        app_name: isBox(self, { pid: row.pid, app }) ? app : ''
+      }
+    ]
+  })
+  return { content: [], structuredContent: { windows } }
+}
+
 export function readWindows(result: DriverResult): SkyWindow[] {
   const rows = result.structuredContent?.windows
   if (result.isError || !Array.isArray(rows)) throw new Error('读不到桌面上的窗口')
@@ -63,10 +90,10 @@ export const front = (list: SkyWindow[]): SkyWindow[] =>
     .sort((a, b) => (b.z ?? -1) - (a.z ?? -1))
 
 /** 说给模型听的窗口：露着的在前，最小化的在后 */
-export const listed = (list: SkyWindow[]): SkyWindow[] => [
-  ...front(list),
-  ...list.filter((window) => window.minimized && isApp(window))
-]
+export const listed = (list: SkyWindow[]): SkyWindow[] =>
+  [...front(list), ...list.filter((window) => window.minimized && isApp(window))].filter(
+    (window) => window.title || window.app
+  )
 
 /** 这个点上露在最前面的窗口 */
 export const topAt = (list: SkyWindow[], point: Point): SkyWindow | undefined =>

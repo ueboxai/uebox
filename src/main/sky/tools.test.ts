@@ -11,6 +11,13 @@ vi.mock('../agent-v3/tools/registry', () => ({
       name: 'ue_locate',
       unrealBox: {},
       execute: async () => ({ content: [{ type: 'text', text: '选中了' }] })
+    },
+    {
+      name: 'ue_open_level',
+      unrealBox: {
+        risk: 'destructive',
+        riskFor: (args: { force?: boolean }) => (args.force === true ? 'destructive' : 'mutating')
+      }
     }
   ]
 }))
@@ -23,6 +30,15 @@ const { finished, SkyTools } = await import('./tools')
 
 const a = { connectionId: 'a', projectPath: 'H:/A', projectName: 'A', connectedAt: 1 }
 const b = { connectionId: 'b', projectPath: 'H:/B', projectName: 'B', connectedAt: 2 }
+
+it('普通切图仍由插件检查脏包，强制切图保留注册表的破坏性风险', async () => {
+  const tools = new SkyTools()
+  await tools.load([])
+  expect(tools.risk('ue_open_level', {})).toBe('mutating')
+  expect(tools.risk('ue_open_level', { force: false })).toBe('mutating')
+  expect(tools.risk('ue_open_level', { force: true })).toBe('destructive')
+  expect(tools.risk('ue_open_level', { force: 'true' })).toBe('destructive')
+})
 
 it('聊天绑定 A 后，B 后连接也不能接管，断开只能重连 A', async () => {
   projects = [b, a]
@@ -58,12 +74,27 @@ it('仅发送带操作标识的撤销，其他任务插入、部分成功和缺�
   for (const reply of [
     { ...done, steps_applied: 1 },
     { ...done, ok: false },
-    { ok: false, steps_requested: 0, steps_applied: 0, error: 'another task' },
+    {
+      ok: false,
+      steps_requested: 0,
+      steps_applied: 0,
+      error: 'Another task has made changes. Undo refused.'
+    },
+    { ok: false, steps_requested: 0, steps_applied: 1, error: 'No steps for this operation.' },
     { code: 404 }
   ]) {
     callRequest.mockResolvedValueOnce(reply)
-    await expect(tools.undo('op')).resolves.toMatchObject({ ok: false })
+    const refused = await tools.undo('op')
+    expect(refused.ok).toBe(false)
+    expect(refused.noSteps).toBeUndefined()
   }
+  callRequest.mockResolvedValueOnce({
+    ok: false,
+    steps_requested: 0,
+    steps_applied: 0,
+    error: 'No steps for this operation.'
+  })
+  await expect(tools.undo('op')).resolves.toMatchObject({ ok: false, noSteps: true })
   callRequest.mockResolvedValueOnce(done)
   await expect(tools.undo('op')).resolves.toMatchObject({ ok: true })
   projects = []

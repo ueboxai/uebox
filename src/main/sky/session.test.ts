@@ -24,7 +24,12 @@ function setup(replies: string[]) {
     load: vi.fn(),
     usage: () => [{ name: 'fps', usage: '{}' }],
     target: () => ({ connectionId: 'c', projectPath: 'H:/A', name: 'A' }),
-    risk: (name: string) => (name === 'fps' ? 'safe' : name === 'set' ? 'mutating' : undefined),
+    risk: (name: string, args: { force?: boolean }) => {
+      if (name === 'ue_open_level' && args.force) return 'destructive'
+      if (name === 'set' || name === 'ue_focus_viewport' || name === 'ue_open_level')
+        return 'mutating'
+      return name === 'fps' ? 'safe' : undefined
+    },
     run: vi.fn<SkyParts['tools']['run']>(async () => ({
       ok: true,
       detail: '帧率 60'
@@ -142,6 +147,48 @@ describe('SkySession', () => {
     const operation = s.tools.run.mock.calls[0][3]
     expect(operation).toBeTruthy()
     expect(s.tools.undo).toHaveBeenCalledWith(operation)
+  })
+
+  it('跳过没有事务的视口操作，一次撤回只退最近一组真实改动', async () => {
+    const s = setup(['ue set {}\ndone', 'ue set {}\ndone', 'ue ue_focus_viewport {}\ndone'])
+    for (const text of ['调灯光', '移动物体', '对准物体']) await s.sky.brain.hear(text)
+    const [light, move, focus] = s.tools.run.mock.calls.map((call) => call[3])
+    s.tools.undo.mockResolvedValueOnce({ ok: false, noSteps: true, detail: '空事务' })
+    await s.sky.brain.hear('撤回')
+    expect(s.tools.undo.mock.calls).toEqual([[focus], [move]])
+    await s.sky.brain.hear('撤回')
+    expect(s.tools.undo).toHaveBeenLastCalledWith(light)
+  })
+
+  it('撤销受阻时保留原操作，不越过其他任务或部分失败', async () => {
+    const s = setup(['ue set {}\ndone', 'ue set {}\ndone'])
+    await s.sky.brain.hear('调灯光')
+    await s.sky.brain.hear('移动物体')
+    const last = s.tools.run.mock.calls[1][3]
+    s.tools.undo.mockResolvedValueOnce({ ok: false, detail: '其他任务已修改工程' })
+    await s.sky.brain.hear('撤回')
+    await s.sky.brain.hear('撤回')
+    expect(s.tools.undo.mock.calls).toEqual([[last], [last]])
+  })
+
+  it('强制切图必须单独警告丢失改动，倒数中叫停不执行，普通切图不倒数', async () => {
+    const s = setup([
+      'countdown "打开地图"\nue ue_open_level {"path":"/Game/B","force":true}\ndone',
+      'ue ue_open_level {"path":"/Game/B"}\ndone'
+    ])
+    const forced = s.sky.brain.hear('强制切换关卡')
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(s.sent).toContainEqual({
+      type: 'countdown',
+      text: '丢弃未保存的改动并切换关卡',
+      left: 2
+    })
+    s.sky.stop()
+    await forced
+    expect(s.tools.run).not.toHaveBeenCalled()
+    await s.sky.brain.hear('正常打开关卡')
+    expect(s.tools.run).toHaveBeenCalledOnce()
+    expect(s.tools.run.mock.calls[0][1]).toEqual({ path: '/Game/B' })
   })
 
   it('学过的流程告诉模型叫什么，它才知道该照着做', async () => {

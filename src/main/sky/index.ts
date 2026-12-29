@@ -14,7 +14,7 @@ import { SkySession } from './session'
 import { electronTakeover } from './takeover'
 import { SkyMind } from './think'
 import { SkyTools } from './tools'
-import { topAt, UE_EDITOR } from './windows'
+import { editorWindowList, topAt, UE_EDITOR } from './windows'
 
 /**
  * 建一个 Sky：把眼、手、笔、模型接到真的屏幕和 UE 上。牵扯的东西多，打开时才加载；
@@ -39,16 +39,18 @@ export async function openSky(
   const editorOnly = settings.scope === 'editor'
   let editor: SkyWindow | undefined
   let editorProcess: { connection: string; pid: number } | undefined
+  const boundPid = (): number | undefined =>
+    editorProcess && tools.target()?.connectionId === editorProcess.connection
+      ? editorProcess.pid
+      : undefined
   const driver: SkyFinderDeps['driver'] = async (command, args, signal) => {
     requireAccess()
     signal?.throwIfAborted()
-    if (
-      editorOnly &&
-      args.pid !== undefined &&
-      (!editorProcess ||
-        args.pid !== editorProcess.pid ||
-        tools.target()?.connectionId !== editorProcess.connection)
-    ) {
+    if (editorOnly && command === 'list_windows') {
+      const result = await callDriver(command, args, signal)
+      return editorWindowList(result, boundPid(), selfIdentity())
+    }
+    if (editorOnly && args.pid !== undefined && args.pid !== boundPid()) {
       throw new Error('当前仅允许访问绑定的虚幻编辑器')
     }
     if (command === 'get_window_state' && args.include_screenshot !== false) {
