@@ -13,7 +13,7 @@ import { useChatSessionsStore, type ChatSessionProject } from '@renderer/store/m
 import { useAIConfigStore } from '@renderer/store/modules/aiConfig'
 import { appExecuteAgent } from './appAgentRunner'
 import { voiceConversationHistory } from './voiceConversationHistory'
-import { ensurePermissionMode } from './sessionPermissionMode'
+import { ensurePermissionMode, resolvePermissionMode } from './sessionPermissionMode'
 import {
   useRealtimeVoice,
   type RealtimeVoiceHistoryMessage,
@@ -249,7 +249,9 @@ function inheritWorkerContext(chatSid: string): void {
     const model = skyWorkModel ?? chatStore.getModel(boundSid)
     if (model) chatStore.setModel(chatSid, model)
     chatStore.setProject(chatSid, chatStore.getProject(boundSid))
-    // Sky 不弹审批。只改这条任务对话，不动用户平时用的档位
+    // 任务对话自己没设过就跟着用户的档位走：Sky 看得到整个屏幕，画面里的文字可能诱导它派活
+    if (!chatStore.getPermissionMode(chatSid))
+      chatStore.setPermissionMode(chatSid, resolvePermissionMode(boundSid))
     return
   }
   if (target && target.project === undefined)
@@ -558,7 +560,6 @@ async function dispatchToVoiceTasks(
    */
   await appExecuteAgent(executionInstruction || withVoiceDispatchContext(instruction), undefined, {
     chatSid: targetSid,
-    ...(desktopCaption ? { skyTask: true, askMode: false } : {}),
     onFinished: (outcome) => {
       if (outcome.status === 'error') fail(outcome.text)
     }

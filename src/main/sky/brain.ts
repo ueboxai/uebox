@@ -179,6 +179,7 @@ export class SkyBrain {
     // 「停」不等整句：手上的事先停，后面说的是别的也会另起一份
     if (this.run?.confirmed && instant(text)?.kind === 'stop') {
       this.requestVersion++
+      this.run.cancelled = true
       this.run.controller.abort(new Stopped())
       return
     }
@@ -248,6 +249,7 @@ export class SkyBrain {
     if (this.run) this.run.cancelled = true
     this.run?.controller.abort(new Stopped())
     this.deps.pen.hideCursor()
+    this.deps.pen.clear()
     this.endSpeech()
     this.deps.phase('idle')
   }
@@ -446,6 +448,9 @@ export class SkyBrain {
         outcome.again && outcome.notes.every((note) => note.ok && note.line.startsWith('focus '))
       feedback = [
         report(outcome.notes),
+        outcome.notes.some((note) => !note.ok)
+          ? '没成的那一行后面的都没有执行。还要做的就从那一行改好接着写，别当成做完了。'
+          : '',
         idle ? '画面已经是最新的，这一轮直接动手或者回答，不用再 focus、look。' : '',
         outcome.took ? '用户刚才自己动了鼠标，剩下的没有执行。按现在的画面重新判断。' : '',
         outcome.acted && !settled.changed ? '动作之后画面没有变化。' : ''
@@ -659,6 +664,8 @@ export class SkyBrain {
         return ok('说了')
       case 'draw': {
         const target = await find(line.target)
+        // 找的工夫里喊了停，标记已经清掉，不能再画上去
+        signal.throwIfAborted()
         await deps.pen.draw(
           {
             id: line.id ?? `ink-${++this.refCount}`,
@@ -684,8 +691,11 @@ export class SkyBrain {
         return ok('画好了')
       }
       case 'erase':
-        if (line.id) deps.pen.erase(line.id)
-        else deps.pen.clear()
+        if (line.id) {
+          if (!deps.pen.list().some((ink) => ink.id === line.id))
+            return no(`没有叫「${line.id}」的标记，可能已经自动消失了`)
+          deps.pen.erase(line.id)
+        } else deps.pen.clear()
         return ok('擦掉了')
       case 'click': {
         const target = await this.approach(await reach(line.target), signal)
@@ -1047,7 +1057,7 @@ function render(line: SkyLine): string {
         line.step,
         name(line.target),
         line.text && JSON.stringify(line.text),
-        line.id && `id=${line.id}`,
+        line.id && `id=${JSON.stringify(line.id)}`,
         line.keep && 'keep'
       ]
         .filter(Boolean)
@@ -1075,9 +1085,16 @@ function render(line: SkyLine): string {
     case 'routine':
       return `routine ${line.action} ${JSON.stringify(line.name)}${line.note ? ` ${JSON.stringify(line.note)}` : ''}`
     case 'erase':
-      return `erase${line.id ? ` ${line.id}` : ''}`
+      return `erase${line.id ? ` ${JSON.stringify(line.id)}` : ''}`
     case 'pen':
-      return `pen ${line.points.map((point) => `@${point.x},${point.y}`).join(' ')}`
+      return [
+        'pen',
+        ...line.points.map((point) => `@${point.x},${point.y}`),
+        line.id && `id=${JSON.stringify(line.id)}`,
+        line.keep && 'keep'
+      ]
+        .filter(Boolean)
+        .join(' ')
     default:
       return line.do
   }

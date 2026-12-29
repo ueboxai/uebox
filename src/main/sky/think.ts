@@ -207,7 +207,7 @@ export class SkyMind {
     if (!this.mind) await this.racing
     signal.throwIfAborted()
     const mind = this.mind ?? this.minds[0]
-    if (!mind) throw new Error('Sky 还没有准备好')
+    if (!mind) throw new Error(mt('sky.notReady'))
     return mind
   }
 

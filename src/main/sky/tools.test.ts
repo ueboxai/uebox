@@ -56,6 +56,14 @@ it('聊天绑定 A 后，B 后连接也不能接管，断开只能重连 A', asy
   projects = []
 })
 
+it('同时开着两个工程又没指定：说清楚开着哪几个，不说没连着', async () => {
+  projects = [a, b]
+  const tools = new SkyTools()
+  await expect(tools.focus()).resolves.toContain('同时开着 2 个工程（A、B）')
+  projects = []
+  await expect(tools.focus()).resolves.toBe('没有连着的 UE 工程')
+})
+
 it('仅发送带操作标识的撤销，其他任务插入、部分成功和缺失回执都不能报成功', async () => {
   projects = [a]
   const tools = new SkyTools()

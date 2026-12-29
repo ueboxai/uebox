@@ -106,7 +106,7 @@ export class SkyTools {
     return [...this.tools.keys()].map((name) => ({ name, usage: USAGE[name] }))
   }
 
-  /** 连着的那个工程。开了几个就用最近连上的 */
+  /** 连着的那个工程。同时开着几个又没指定时不猜，免得改错工程 */
   target(): Target | undefined {
     const projects = projectManager.getInteractiveProjects()
     const matches = this.projectPath
@@ -121,6 +121,14 @@ export class SkyTools {
       projectPath: project.projectPath,
       name: project.projectName
     }
+  }
+
+  /** 为什么现在没有能操作的工程 */
+  private missing(): string {
+    const names = projectManager.getInteractiveProjects().map((item) => item.projectName)
+    return !this.projectPath && names.length > 1
+      ? `同时开着 ${names.length} 个工程（${names.join('、')}），不知道要操作哪个。请用户只留一个，或者从那个工程的对话里重新打开 Sky`
+      : '没有连着的 UE 工程'
   }
 
   /** 编辑器打开大资产时会卡住几秒，连接断开又马上连回来。等一等，不要直接说没连着 */
@@ -150,7 +158,7 @@ export class SkyTools {
     const tool = this.tools.get(name)
     const target = await this.reconnected(signal)
     if (!tool) return { ok: false, detail: `没有 ${name} 这个工具` }
-    if (!target) return { ok: false, detail: '没有连着的 UE 工程' }
+    if (!target) return { ok: false, detail: this.missing() }
     signal.throwIfAborted()
     const execute = (): ReturnType<UnrealAgentTool<never>['execute']> =>
       runWithTargetConnectionId(target, () => tool.execute(randomUUID(), args as never, signal))
@@ -177,7 +185,7 @@ export class SkyTools {
   /** 现场信息里 UE 那一行：开着什么、选中了什么。带路径，好让「这个」直接能用 */
   async focus(): Promise<string> {
     const target = this.target()
-    if (!target) return ''
+    if (!target) return this.missing()
     const focus = await this.call<FocusContext>('editor.get_focus_context', {}, 1_500)
     return [`工程 ${target.name}`, ...(focus ? describeFocus(focus) : [])].join('；')
   }

@@ -272,6 +272,17 @@ describe('边想边动手', () => {
     expect(t.seen[1].at(-1)?.text).toContain('画面已经是最新的')
   })
 
+  it('分很多笔的画：每一笔都画，写坏一笔就告诉模型后面的没画', async () => {
+    const t = setup([
+      'pen @1,2 @3,4 id=猪脸 keep\npen @5,6 id=左耳\npen @7,8 @9,9 id=右耳 keep\ndone',
+      'pen @5,6 @6,7 id=左耳 keep\npen @7,8 @9,9 id=右耳 keep\ndone'
+    ])
+    await t.brain.hear('画只小猪')
+    expect(t.log).toEqual(['draw pen', 'draw pen', 'draw pen'])
+    expect(t.seen[1].at(-1)!.text).toContain('后面的都没有执行')
+    expect(t.seen[1].at(-2)!.text).toContain('id="猪脸" keep')
+  })
+
   it('写错的行告诉模型哪里错，不猜着执行', async () => {
     const t = setup(['我来点一下\nclick "保存"', 'done'])
     await t.brain.hear('保存一下这个蓝图')
@@ -485,8 +496,48 @@ describe('打断和接手', () => {
     await tick()
     await t.brain.hear('停一下')
     await run
-    expect(t.log).toEqual(['press f7', 'stopTasks'])
+    expect(t.log).toEqual(['press f7', 'clear', 'stopTasks'])
     expect(t.brain.busy).toBe(false)
+  })
+
+  it('半句「停」就停下的，也记成用户叫停', async () => {
+    const t = setup([
+      async function* (signal) {
+        yield 'press f7\n'
+        await new Promise((_, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason))
+        )
+      },
+      'done'
+    ])
+    const run = t.brain.hear('一直编译到通过')
+    await tick()
+    t.brain.hearPartial('停')
+    await run
+    await t.brain.hear('停')
+    await t.brain.hear('现在几点')
+    expect(t.seen[1].map((message) => message.text).join('\n')).toContain('用户叫停了')
+  })
+
+  it('擦不存在的标记要说没成', async () => {
+    const t = setup(['erase "猪脸"\ndone', 'done'])
+    await t.brain.hear('把猪脸擦了')
+    expect(t.deps.pen.erase).not.toHaveBeenCalled()
+    expect(t.seen[1].at(-1)!.text).toContain('没有叫「猪脸」的标记')
+  })
+
+  it('正在找要圈的东西时喊停：标记清掉，之后也不再画上去', async () => {
+    const t = setup(['circle "编译" keep\ndone'])
+    let found = (): void => undefined
+    t.deps.finder.find.mockImplementationOnce(
+      () => new Promise((resolve) => (found = () => resolve([target('编译')])))
+    )
+    const run = t.brain.hear('圈一下编译')
+    await tick()
+    t.brain.stop()
+    found()
+    await run
+    expect(t.log).toEqual(['clear'])
   })
 })
 

@@ -359,11 +359,15 @@ describe('voiceAssistant', () => {
 
     it('交过来的活不开麦也起跑；起不来如实回给快脑，并从任务表里标掉', async () => {
       await mounted()
+      useAIConfigStore().setAgentPermissionMode('read-only')
       sendSky({ type: 'dispatch', id: 1, name: '灯光', text: '把主灯调暗' })
       await vi.waitFor(() => expect(skyDispatched).toHaveBeenCalled(), 2_000)
       expect(skyDispatched).toHaveBeenLastCalledWith(1, true, expect.any(String))
       expect(appRunner).toHaveBeenCalledOnce()
-      expect(appRunner.mock.calls[0][2]).toMatchObject({ skyTask: true, askMode: false })
+      // 按用户的档位跑，不放宽
+      const options = appRunner.mock.calls[0][2] as { chatSid: string }
+      expect(options).not.toHaveProperty('askMode')
+      expect(useChatSessionsStore().getPermissionMode(options.chatSid)).toBe('read-only')
       appRunner.mockRejectedValueOnce(new Error('没有配置模型'))
       sendSky({ type: 'dispatch', id: 2, name: '楼梯', text: '搭楼梯' })
       await vi.waitFor(() =>

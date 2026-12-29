@@ -80,8 +80,6 @@ export interface UseAgentModeParams {
 }
 
 type ExecuteAgentOptions = {
-  /** Only this dispatch uses Sky permissions. Never persist them on the worker chat. */
-  skyTask?: boolean
   isRetry?: boolean
   askMode?: boolean
   /** 供实时语音等入口在本轮收尾后取结果；不参与常规对话 UI。 */
@@ -852,7 +850,7 @@ export function useAgentMode(params: UseAgentModeParams) {
        * 顶掉 —— 而语音那一路更糟：它跑在「语音任务」那条对话上，凭什么用
        * 用户此刻正看着的那条对话的档位。
        */
-      const permissionMode = effectiveOptions.skyTask ? 'yolo' : resolvePermissionMode(chatSid)
+      const permissionMode = resolvePermissionMode(chatSid)
       // askModeRef 是调用方强制锁只读用的（小窗口就这么干），保留它的一票否决
       const askMode =
         effectiveOptions.askMode ??

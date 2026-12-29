@@ -216,8 +216,8 @@ function parseBody(verb: string, read: Reader): SkyLine {
       return { do: 'pen', points, ...drawOptions(read) }
     }
     case 'erase': {
-      const id = read.word()
-      return { do: 'erase', ...(id && id !== 'all' ? { id: id.replace(/^id=/, '') } : {}) }
+      const id = read.word()?.replace(/^id=/, '') || read.text()?.trim()
+      return { do: 'erase', ...(id && id !== 'all' ? { id } : {}) }
     }
     case 'click':
     case 'dclick':
@@ -305,8 +305,11 @@ function drawOptions(read: Reader): { id?: string; keep: boolean } {
   let keep = false
   for (let word = read.word(); word; word = read.word()) {
     if (word === 'keep') keep = true
-    else if (/^id=[\w-]{1,32}$/.test(word)) id = word.slice(3)
-    else throw new Error(`不认识的画图选项：${word.slice(0, 30)}`)
+    else if (word.startsWith('id=')) {
+      // 模型常给笔画起中文名，也会加引号：id=猪脸、id="猪脸"
+      id = (word.slice(3) || read.text())?.trim()
+      if (!id) throw new Error('id= 后面要写名字')
+    } else throw new Error(`不认识的画图选项：${word.slice(0, 30)}`)
   }
   return { ...(id ? { id } : {}), keep }
 }

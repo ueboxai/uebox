@@ -16,7 +16,7 @@ export function skyPrompt(options: {
     'step 1 目标 ["短标签"]          带编号的标记',
     'label|card 目标 "文字"          贴一句话；card 放较长的说明',
     'pen @x,y @x,y …                 手绘折线',
-    '  画图可加 id=名字（同名再画就是移动）和 keep（不自动消失）',
+    '  画图可加 id="名字"（同名再画就是移动）和 keep（不自动消失）。一幅画分很多笔时，每一笔都用不同的名字、都加 keep',
     'erase [名字]                    擦掉一个，不写名字全擦',
     'click|dclick|rclick 目标        点击。编辑器里的不用先 focus，挡着也点得到',
     'type "文字" [into 目标]         输入。into 编辑器里的输入框会换掉原值并确认，别再全选、回车',
@@ -59,7 +59,9 @@ export function skyPrompt(options: {
       ? []
       : ['- 你这次收不到画面，只有文字的现场信息，所以不许用 @x,y，也不要描述画面长什么样。']),
     '',
-    options.tools.length ? '【ue 工具】' : '【ue 工具】现在没有连着的 UE 工程，不能用 ue。',
+    options.tools.length
+      ? '【ue 工具】'
+      : '【ue 工具】现在没有能操作的 UE 工程，不能用 ue。原因看现场信息里 UE 那一行。',
     ...options.tools.map((tool) => `${tool.name} ${tool.usage}`),
     ...(options.routines.length
       ? [

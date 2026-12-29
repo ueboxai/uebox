@@ -140,7 +140,10 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'sky.modelGone': '这个模型的服务商已经删除，请重新打开 Sky。',
     'sky.sttDown': '语音识别服务没有启动。请启动它，或在「设置 → 模型」里下载盒子自带的语音识别。',
     'sky.sttFallback': '语音识别服务没有启动，已改用盒子自带的识别。',
-    'sky.noReply': '模型一直没有回应，请再说一次。'
+    'sky.noReply': '模型一直没有回应，请再说一次。',
+    'sky.notReady': 'Sky 还没有准备好。',
+    'sky.noStt':
+      '还没有语音识别。请在「设置 → 模型」里下载盒子自带的识别模型，或选择一个语音识别服务。'
   },
   'en-US': {
     'tray.tooltip': 'Unreal Box',
@@ -199,6 +202,9 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'sky.sttFallback':
       'The speech recognition service is not running. Using the built-in recognition instead.',
     'sky.noReply': 'The model did not respond. Please say it again.',
+    'sky.notReady': 'Sky is not ready yet.',
+    'sky.noStt':
+      'No speech recognition is available. Download the built-in model or choose a speech recognition service in Settings → Models.',
 
     'browser.openLinkInNewTab': 'Open link in new tab',
     'browser.openLinkInSystemBrowser': 'Open link in default browser',

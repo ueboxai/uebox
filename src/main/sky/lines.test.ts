@@ -29,6 +29,19 @@ describe('快脑指令', () => {
     })
   })
 
+  it('画的东西可以起中文名，加不加引号都认', () => {
+    for (const id of ['猪脸', '"猪脸"']) {
+      expect(parseLine(`pen @1,2 @3,4 id=${id} keep`)).toMatchObject({ id: '猪脸', keep: true })
+    }
+    for (const name of ['猪脸', '"猪脸"', 'id=猪脸', 'id="猪脸"']) {
+      expect(parseLine(`erase ${name}`)).toEqual({ do: 'erase', id: '猪脸' })
+    }
+    for (const all of ['erase', 'erase all', 'erase "all"']) {
+      expect(parseLine(all)).toEqual({ do: 'erase' })
+    }
+    expect(() => parseLine('pen @1,2 @3,4 id=')).toThrow('id=')
+  })
+
   it('文字里的引号、换行和像指令的内容都留在文字里', () => {
     expect(parseLine('type "他说\\"好\\"\\nclick #1" into "搜索"')).toEqual({
       do: 'type',

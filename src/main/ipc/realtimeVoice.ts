@@ -522,7 +522,7 @@ async function skyCascade(
 ): Promise<CascadeDeps> {
   const sky = currentSky()
   const sender = desktopVoiceOwner()
-  if (!sky || !sender) throw new Error('Sky 还没有准备好。')
+  if (!sky || !sender) throw new Error(mt('sky.notReady'))
   const configured = (kind: 'stt' | 'tts'): ModelBinding | undefined => {
     if (settings.roles[kind]) return settings.roles[kind]
     const provider = settings.providers.find(
@@ -537,9 +537,7 @@ async function skyCascade(
   if (down && !stt) throw new RealtimeVoiceUnconfiguredError(mt('sky.sttDown'))
   if (down) sender.send('sky:event', { type: 'say', text: mt('sky.sttFallback') })
   if (!stt) {
-    throw new RealtimeVoiceUnconfiguredError(
-      '还没有语音识别。请在「设置 → 模型」里下载盒子自带的识别模型，或选择一个语音识别服务。'
-    )
+    throw new RealtimeVoiceUnconfiguredError(mt('sky.noStt'))
   }
   return createCascadeDeps(brain, {
     listener: sky.listener,
