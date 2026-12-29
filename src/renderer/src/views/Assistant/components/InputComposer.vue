@@ -263,7 +263,7 @@
         />
       </Transition>
 
-      <div class="placeholder-row">
+      <div class="placeholder-row" :class="{ 'has-suggestion': inlineSuggestion }">
         <button
           v-if="isImageGenerationMode"
           type="button"
@@ -313,8 +313,10 @@
               : placeholderText
           "
           :bordered="false"
-          :auto-size="{ minRows: 1, maxRows: 10 }"
-          aria-autocomplete="list"
+          :rows="1"
+          :auto-size="inlineSuggestion ? false : { minRows: 1, maxRows: 10 }"
+          :aria-autocomplete="inlineSuggestion ? 'inline' : 'list'"
+          :aria-keyshortcuts="inlineSuggestion ? 'Tab' : undefined"
           aria-controls="assistant-skill-command-menu"
           :aria-expanded="skillMenuVisible"
           spellcheck="false"
@@ -324,6 +326,16 @@
           @click="handleTextareaClick"
           @contextmenu.prevent="handleContextMenu"
         />
+        <!-- 原生占位符保留给读屏。预览与键帽一起排版，连接符让键帽跟着句尾换行。 -->
+        <span
+          v-if="inlineSuggestion"
+          ref="suggestionPreview"
+          class="inline-suggestion"
+          aria-hidden="true"
+          >{{ inlineSuggestion }}&#8288;<kbd>{{
+            t('assistantInputComposer.followUpKey')
+          }}</kbd></span
+        >
       </div>
 
       <div class="tools-row">
@@ -978,6 +990,8 @@ const props = defineProps<{
   boundNotebook?: BoundNotebook | null
   /** 当前对话 ID。用于查内核推来的真实上下文用量 */
   chatSid?: string
+  /** 上一条答复的建议。按 Tab 前只作为占位符，不写入草稿。 */
+  followUpSuggestion?: string
   /** 页面级的语音通话状态。不能由这个会随欢迎态切换而销毁的组件持有。 */
   voice: RealtimeVoiceState
   /**
@@ -2209,7 +2223,49 @@ const isSendDisabled = computed(() => {
   return !hasContent && !hasImages && !hasExcel && !hasDocs
 })
 
+const queuedFollowUps = computed(() => props.queuedFollowUps ?? [])
+const suggestionPreview = ref<HTMLElement | null>(null)
+
+// 显示和按键共用同一个判断。检查原始草稿，避免覆盖折成标签后看起来为空的 /goal 等指令。
+const inlineSuggestion = computed(() => {
+  if (
+    !props.followUpSuggestion ||
+    !aiConfigStore.followUpSuggestionsEnabled ||
+    props.disabled ||
+    props.isGenerating ||
+    isImageGenerationMode.value ||
+    content.value ||
+    queuedFollowUps.value.length ||
+    pendingImages.value.length ||
+    pendingExcelFiles.value.length ||
+    pendingDocFiles.value.length ||
+    mentionedSources.value.length ||
+    voiceVisible.value ||
+    dictation.active.value ||
+    skillMenuVisible.value ||
+    showMentionPopover.value ||
+    showWikiPopover.value ||
+    showAgentModelDropdown.value
+  ) {
+    return ''
+  }
+  return props.followUpSuggestion
+})
+
+watch(
+  inlineSuggestion,
+  (suggestion) => {
+    // 首次发送会销毁欢迎页输入框。仅在焦点空置时接回，避免打断其他控件。
+    if (suggestion && document.activeElement === document.body) {
+      const textarea = textareaElement()
+      if (textarea?.getClientRects().length) textarea.focus({ preventScroll: true })
+    }
+  },
+  { flush: 'post' }
+)
+
 const placeholderText = computed(() => {
+  if (inlineSuggestion.value) return inlineSuggestion.value
   // 生成中且能插话时换提示语：不换的话输入框看起来只是"还不能发"，
   // 用户不会想到这时候打的字会被送进正在跑的那一轮
   if (props.isGenerating && isAgentMode.value) {
@@ -3188,9 +3244,6 @@ function requireAgentModel(options: { keepsDraft?: boolean } = {}): boolean {
 
 defineExpose({ restoreText, submitText, requireAgentModel })
 
-/** 排着的消息。父组件没传就是空 —— 模板里不用到处判空 */
-const queuedFollowUps = computed(() => props.queuedFollowUps ?? [])
-
 /** 多条时默认只露队头（下一条就发它），其余收起来 */
 const queuedExpanded = ref(false)
 const visibleQueued = computed(() =>
@@ -3212,6 +3265,29 @@ function handleKeydown(e: KeyboardEvent): void {
   if (e.isComposing || e.keyCode === 229) return
 
   if (skillMenuVisible.value && skillCommandMenuRef.value?.onKeydown(e)) return
+
+  if (
+    e.key === 'Tab' &&
+    !e.defaultPrevented &&
+    !e.shiftKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !e.metaKey &&
+    inlineSuggestion.value &&
+    !textareaElement()?.value
+  ) {
+    // 窄窗口或大字号下，即便是短句也可能显示不全。
+    const preview = suggestionPreview.value
+    if (
+      !preview ||
+      preview.scrollHeight > preview.clientHeight ||
+      preview.scrollWidth > preview.clientWidth
+    )
+      return
+    e.preventDefault()
+    composerContent.value = inlineSuggestion.value
+    return
+  }
 
   // Esc：在听写先停听写，有菜单先关菜单，都没有而在跑就停下这一轮
   if (e.key === 'Escape') {
@@ -3439,6 +3515,57 @@ onMounted(() => {
   display: flex;
   align-items: flex-start; /* Align to top for multi-line input */
   gap: 8px;
+}
+
+/* 预览决定行数，输入框覆盖同一格，光标与点击仍由原生 textarea 处理。 */
+.placeholder-row.has-suggestion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+
+  :deep(textarea.ant-input) {
+    grid-area: 1 / 1;
+    resize: none;
+    overflow: hidden;
+  }
+
+  :deep(textarea::placeholder) {
+    opacity: 0;
+  }
+
+  /* 中文输入法选字时，原生输入可能早于草稿更新。 */
+  &:has(textarea:not(:placeholder-shown)) .inline-suggestion {
+    visibility: hidden;
+  }
+}
+
+.inline-suggestion {
+  grid-area: 1 / 1;
+  max-block-size: calc(6 * var(--space-6) + 2 * var(--space-1));
+  overflow: hidden;
+  padding-block: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-base);
+  line-height: var(--space-6);
+  white-space: pre-wrap;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  user-select: none;
+}
+
+.inline-suggestion kbd {
+  margin-inline-start: var(--space-2);
+  padding-inline: var(--space-1);
+  border: 1px solid color-mix(in srgb, currentColor 60%, transparent);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: inherit;
+  font-family: var(--font-family-base);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+  white-space: nowrap;
 }
 
 .tool-indicator {

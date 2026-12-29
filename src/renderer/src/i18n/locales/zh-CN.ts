@@ -170,9 +170,9 @@ export default {
   },
   ai: {
     followUpSystemPrompt:
-      '你是资深虚幻引擎技术助手。仅输出JSON且必须符合schema，字段为followUps（数组），包含2-3个站在用户立场的对assistant十个字以内的{lang}追加提问或指令建议，每个为可直接提问的完整句子，不要输出其它内容或解释。',
+      '预测用户此刻最可能发出的下一句话。结合用户的实际目标和助手刚给出的结果，优先推进尚未完成的具体步骤。沿用用户的语气和原文中的名称，用{lang}写一句可以直接发送的简短指令或问题。不要重复已完成的事、引入无关领域、编造用户的选择或代替用户授权。只输出 JSON，followUps 数组仅放这一句，没有明确的下一步就返回空数组。',
     followUpUserPrompt:
-      '基于上面的对话，站在用户当前的立场生成对assistant的{lang}追加和虚幻开发相关的提问建议或是对用户可能会回复的操作指令',
+      '根据上面的进展，用户接下来最可能说什么？只选最合适的一句{lang}，尽量在 30 字内，不要解释。',
     sessionTitleSystemPrompt:
       '你是对话标题生成器。根据用户发来的第一条消息，用{lang}起一个概括这段对话主题的标题，不超过15个字。只写主题本身，不要引号、不要句末标点、不要“关于”“如何”这类前缀，也不要复述整句话。仅输出JSON且必须符合schema，字段为title（字符串），不要输出其它内容或解释。',
     sessionRenameSystemPrompt:
@@ -3745,7 +3745,7 @@ export default {
       openArchivedChats: '打开归档对话',
       // 智能追加提问设置
       followUpSuggestions: '追问建议',
-      followUpSuggestionsDesc: '回复后生成相关追问。',
+      followUpSuggestionsDesc: '回复后，在空输入框里预览一条建议。按 Tab 填入，再编辑或发送。',
       // 哪个键算发送（两档）
       sendShortcut: '发送快捷键',
 
@@ -6173,6 +6173,7 @@ export default {
     }
   },
   assistantInputComposer: {
+    followUpKey: 'Tab',
     dictation: {
       start: '语音输入',
       starting: '正在打开麦克风…',

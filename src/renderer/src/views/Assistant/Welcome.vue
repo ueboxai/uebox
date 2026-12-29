@@ -200,6 +200,7 @@
         />
         <InputComposer
           ref="composerRef"
+          :follow-up-suggestion="followUpSuggestion"
           :is-generating="isGenerating"
           :is-image-generation-mode="isImageGenerationMode"
           :is-agent-mode="true"
@@ -405,6 +406,7 @@ import {
 } from '../../store/modules/chatMessages'
 import { useVaultStore } from '../../store/modules/vaultStore'
 import { message } from '@renderer/utils/messageManager'
+import { firstFollowUp } from '@renderer/api/ai'
 import { PhCaretCircleDown, PhTarget, PhX } from '@phosphor-icons/vue'
 import { useGreeting } from './composables/useGreeting'
 import { useContextChips } from './composables/useContextChips'
@@ -525,6 +527,21 @@ const suggestions = computed<SuggestionItem[]>(() => {
 })
 
 const messages = computed<ChatMessage[]>(() => chatMsgStore.getMessages(sid.value))
+const followUpSuggestion = computed(() => {
+  // 只认当前对话最后一条消息，不能在新一轮开始后回头找上一条建议。
+  const last = messages.value.at(-1)
+  if (
+    last?.role !== 'assistant' ||
+    last.status === 'typing' ||
+    last.outcome ||
+    !last.suggestions?.length ||
+    isImageGenerationMessage(extractTextFromContent(last.content))
+  ) {
+    return ''
+  }
+  // 旧版本存下的回复可能带有多条建议。
+  return firstFollowUp(last.suggestions)[0] ?? ''
+})
 const onCodex = computed(() => isCodexHarness(chatStore.getModel(sid.value)))
 const boundNotebook = computed<BoundNotebook | null>(() => {
   if (props.notebookMode) {
@@ -1853,8 +1870,7 @@ async function handleBubbleRetry(payload: { id: string; content: string }): Prom
 }
 
 /**
- * 处理每条回复下的"继续提问推荐"点击。
- * @param payload 建议文本
+ * 处理 Agent 收尾提问的选项点击。
  */
 function handleBubbleSuggest(payload: { id: string; text: string }): void {
   const q = String(payload.text || '').trim()
@@ -2373,7 +2389,7 @@ async function handleOpenLocation(folderKey: string, assetKey?: string): Promise
 }
 
 /**
- * 跟进建议区加载完成后，若在底部则滚动到底部。
+ * 收尾提问出现后，若在底部则滚动到底部。
  */
 function handleFollowupsReady(): void {
   stickToBottomFor(800)

@@ -447,39 +447,33 @@ export function createAgentCompletionHandlers(
       break
     }
 
-    // agent 自己用 wrap_up 给了下一步的问题和按钮，就不再另外猜一排 ——
-    // 两套按钮挤在一条回复下面，用户分不清该点哪套
+    // 预览和追问都看最终答复，避免拿开工时的解说来猜下一步。
+    const reply = finalText ? finalReplyText(finalText, finalAgentProcess) || finalText : ''
     if (
       userContent &&
-      displayText &&
+      reply &&
+      targetMessagesAfterReplace.at(-1)?.id === lastAssistant.id &&
       aiConfigStore.followUpSuggestionsEnabled &&
       !readWrapUp(finalAgentProcess)
     ) {
-      ;(async () => {
-        try {
-          chatMsgStore.setSuggestionsLoading(targetChatSid, lastAssistant.id, true)
-          const suggestions = await aiAPI.getFollowUpSuggestions({
-            userMessage: userContent,
-            assistantMessage: displayText.slice(0, 500)
-          })
-          chatMsgStore.setSuggestionsLoading(targetChatSid, lastAssistant.id, false)
-          if (suggestions && suggestions.length > 0) {
+      void aiAPI
+        .getFollowUpSuggestions({
+          userMessage: userContent,
+          assistantMessage: reply.slice(-500)
+        })
+        .then((suggestions) => {
+          // 建议可能比下一条消息还晚。只写回仍在末尾的原回复。
+          if (
+            suggestions.length &&
+            aiConfigStore.followUpSuggestionsEnabled &&
+            chatMsgStore.getMessages(targetChatSid).at(-1)?.id === lastAssistant.id
+          ) {
             chatMsgStore.setSuggestions(targetChatSid, lastAssistant.id, suggestions)
           }
-        } catch (error) {
-          console.error('[AgentMode] Failed to load follow-up suggestions:', error)
-          chatMsgStore.setSuggestionsLoading(targetChatSid, lastAssistant.id, false)
-        }
-      })()
+        })
     }
 
-    if (finalText) {
-      // 列表里的预览给结果，不给开头那句「我先看看…」
-      chatStore.appendMessage(
-        targetChatSid,
-        finalReplyText(finalText, finalAgentProcess) || finalText
-      )
-    }
+    if (reply) chatStore.appendMessage(targetChatSid, reply)
 
     // 任务跑完时用户没在看这条对话：侧边栏点个蓝点，他回头才知道哪条出结果了
     if (shouldMarkTaskDone(route?.path || '', route?.query?.sid, targetChatSid)) {

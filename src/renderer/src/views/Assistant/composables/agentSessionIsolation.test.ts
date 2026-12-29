@@ -254,6 +254,47 @@ describe('agent session isolation handlers', () => {
     expect(ctx.clearWikiRagState).toHaveBeenCalledWith(ctx.sessionA)
   })
 
+  it('追问根据最终答复生成，只写回原对话', async () => {
+    const ctx = createAgentDeps()
+    ctx.deps.aiConfigStore.followUpSuggestionsEnabled = true
+    ctx.startBackgroundSession('把诗存成文件')
+    const result = '已保存为 poem.txt'
+    ctx.agentStreamStore.appendText(ctx.sessionA, '我先查看目录。'.repeat(100) + result)
+    ctx.agentStreamStore.flushBuffer(ctx.sessionA)
+    vi.mocked(aiAPI.getFollowUpSuggestions).mockResolvedValueOnce(['打开 poem.txt'])
+    const handlers = createAgentCompletionHandlers(ctx.deps as unknown as AgentModeHandlersDeps, {
+      flushDeltaBuffer: vi.fn()
+    })
+    await handlers.handleAgentDone(null, { sessionId: ctx.sessionA })
+
+    expect(aiAPI.getFollowUpSuggestions).toHaveBeenCalledWith({
+      userMessage: '把诗存成文件',
+      assistantMessage: expect.stringContaining(result)
+    })
+    expect(ctx.chatMsgStore.getMessages(ctx.chatA).at(-1)?.suggestions).toEqual(['打开 poem.txt'])
+    expect(ctx.chatMsgStore.getMessages(ctx.chatB)).toEqual([])
+  })
+
+  it('下一轮已开始时丢弃迟到的建议', async () => {
+    const ctx = createAgentDeps()
+    ctx.deps.aiConfigStore.followUpSuggestionsEnabled = true
+    ctx.startBackgroundSession('把诗存成文件')
+    ctx.agentStreamStore.appendText(ctx.sessionA, '已保存')
+    ctx.agentStreamStore.flushBuffer(ctx.sessionA)
+    const pending = Promise.withResolvers<string[]>()
+    vi.mocked(aiAPI.getFollowUpSuggestions).mockReturnValueOnce(pending.promise)
+    const handlers = createAgentCompletionHandlers(ctx.deps as unknown as AgentModeHandlersDeps, {
+      flushDeltaBuffer: vi.fn()
+    })
+    await handlers.handleAgentDone(null, { sessionId: ctx.sessionA })
+    expect(aiAPI.getFollowUpSuggestions).toHaveBeenCalledOnce()
+    ctx.chatMsgStore.pushUser(ctx.chatA, '换个标题')
+    pending.resolve(['打开文件'])
+    await pending.promise
+
+    expect(ctx.chatMsgStore.getMessages(ctx.chatA).some((m) => m.suggestions)).toBe(false)
+  })
+
   it('keeps prior user history when done only returns assistant response messages', async () => {
     const ctx = createAgentDeps()
     vi.mocked(unregisterAgentHandler).mockImplementation((sessionId: string) => {

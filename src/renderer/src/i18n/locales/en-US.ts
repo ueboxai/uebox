@@ -169,9 +169,9 @@ export default {
   },
   ai: {
     followUpSystemPrompt:
-      "You are a senior Unreal Engine technical assistant. Output only JSON and must strictly follow the schema. The field is followUps (array), containing 2-3 follow-up questions for the assistant from the user's perspective, within 15 words each in {lang}. Each must be a complete sentence that can be asked directly. Do not output any other content or explanations.",
+      "Predict the single message the user is most likely to send next. Use their goal and the assistant's latest result to identify a concrete unfinished step. Write a short, ready-to-send request or question in {lang}, keeping the user's tone and terminology. Avoid repeating completed work, introducing unrelated topics, inventing decisions or granting permission on the user's behalf. Return only JSON with this one message in the followUps array. Use an empty array if there is no clear next step.",
     followUpUserPrompt:
-      "Based on the chat above, generate follow-up questions for the assistant from the user's perspective in {lang}.",
+      'Given this progress, what would the user say next? Pick the best single message in {lang}, ideally within 15 words. Omit explanations.',
     sessionTitleSystemPrompt:
       'You are a chat title generator. From the user\'s first message, write a title in {lang} that captures what the chat is about, at most 6 words. Write the topic only: no quotes, no trailing punctuation, no prefixes like "About" or "How to", and do not repeat the whole sentence. Output only JSON and must strictly follow the schema. The field is title (string). Do not output any other content or explanations.',
     sessionRenameSystemPrompt:
@@ -3850,7 +3850,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       openArchivedChats: 'Open archived chats',
       // Smart follow-up suggestions settings
       followUpSuggestions: 'Follow-up suggestions',
-      followUpSuggestionsDesc: 'Generate related questions after each reply.',
+      followUpSuggestionsDesc:
+        'Preview one suggestion in the empty input after a reply. Press Tab to fill it in, then edit or send.',
       // Which key sends (two options)
       sendShortcut: 'Send shortcut',
 
@@ -6343,6 +6344,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     }
   },
   assistantInputComposer: {
+    followUpKey: 'Tab',
     dictation: {
       start: 'Voice input',
       starting: 'Opening the microphone…',
