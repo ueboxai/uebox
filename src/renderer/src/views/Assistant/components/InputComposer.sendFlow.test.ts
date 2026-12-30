@@ -117,6 +117,36 @@ describe('对话显示生成中，但没有正在跑的一轮（在出图、在�
   })
 })
 
+describe('默认插话时，运行中输入命令', () => {
+  it.each(['Enter', 'click'])('命令照命令走，不当成话插给模型（%s）', async (how) => {
+    mocks.settings.mockResolvedValue(ready)
+    useAIConfigStore().setFollowUpBehavior('steer')
+    useAgentStreamStore().initStream('chat', 'agent-1', 'typing-1')
+    const wrapper = await composer('chat')
+    await wrapper.setProps({ isAgentMode: true, isGenerating: true })
+    const submit = async (text: string): Promise<void> => {
+      ;(wrapper.vm as unknown as { restoreText: (value: string) => void }).restoreText(text)
+      await flushPromises()
+      if (how === 'Enter') await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
+      else await wrapper.get('.send-btn').trigger('click')
+      await flushPromises()
+    }
+
+    for (const text of ['/goal 搭一个关卡', '/team 做个小游戏', '/pm 做个小游戏'])
+      await submit(text)
+    expect(
+      wrapper.emitted('send')?.map(([payload]) => (payload as { content: string }).content)
+    ).toEqual(['/goal 搭一个关卡', '/team 做个小游戏', '/pm 做个小游戏'])
+    await submit('/compact')
+    expect(wrapper.emitted('run-command')).toEqual([['compact']])
+    expect(wrapper.emitted('steer')).toBeUndefined()
+
+    await submit('/goals 是什么')
+    expect(wrapper.emitted('steer')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
+
 describe('Codex 运行模式', () => {
   const modelId = 'gpt-6.3-astra'
   const binding = { providerId: 'codex-cli', modelId }

@@ -447,7 +447,11 @@ import {
   removeFollowUp,
   type FollowUpQueues
 } from './composables/followUpQueue'
-import { bubbleAttachments, type SteerAttachments } from './composables/turnAttachments'
+import {
+  bubbleAttachments,
+  MODE_COMMAND,
+  type SteerAttachments
+} from './composables/turnAttachments'
 import {
   attachVoiceHost,
   launchSky,
@@ -1078,9 +1082,12 @@ function isPlainTextOnly(payload: ComposerSendPayload): boolean {
  * 东西会**静悄悄少一半**，所以只能排队等下一轮。
  *
  * 只有附件没有字的也算：那句说明由 `steerAgent` 补。
+ *
+ * `/goal` 这类命令只在开新一轮时认，插进去就成了普通的字。
  */
 function isSteerable(payload: ComposerSendPayload): boolean {
   return (
+    !MODE_COMMAND.test(payload.content) &&
     (payload.content.trim().length > 0 ||
       (payload.images?.length || 0) > 0 ||
       Boolean(payload.excelContext) ||

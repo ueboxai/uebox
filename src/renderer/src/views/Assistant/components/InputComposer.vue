@@ -790,6 +790,7 @@ import {
   CHAT_AUDIO_EXTENSIONS,
   CHAT_DOC_EXTENSIONS,
   CHAT_VIDEO_EXTENSIONS,
+  MODE_COMMAND,
   type AttachmentKind,
   type ChatMediaFile,
   type SteerAttachments
@@ -3020,6 +3021,17 @@ const canSteer = computed(
  */
 const followUpBehavior = computed(() => aiConfigStore.followUpBehavior)
 
+/**
+ * 输入框里是一条命令。命令不能插话：插进去的字原样给模型看，`/goal`、`/compact`
+ * 谁也不认。走普通发送 —— 开新一轮的排队等这一轮跑完，当场执行的当场执行。
+ */
+const isCommandDraft = computed(
+  () =>
+    MODE_COMMAND.test(content.value) ||
+    matchRunCommand(content.value) !== null ||
+    isWikiCommand(content.value)
+)
+
 /** 哪个键算发送。同样直接读 store —— 用户级偏好，和「这条对话」无关 */
 const sendShortcut = computed(() => aiConfigStore.sendShortcut)
 
@@ -3030,7 +3042,7 @@ const sendShortcut = computed(() => aiConfigStore.sendShortcut)
  * 但点下去实际发生的是排队还是插话，读屏的人有权先知道。
  */
 const followUpActionLabel = computed(() =>
-  followUpBehavior.value === 'queue'
+  followUpBehavior.value === 'queue' || isCommandDraft.value
     ? t('assistantInputComposer.queueAction')
     : t('assistantInputComposer.steerAction')
 )
@@ -3131,7 +3143,7 @@ function handleSteer(): void {
  * 草稿清空这些事在两条路上都得做一遍。
  */
 function handleFollowUpAction(): void {
-  if (followUpBehavior.value === 'steer') {
+  if (followUpBehavior.value === 'steer' && !isCommandDraft.value) {
     handleSteer()
     return
   }
@@ -3368,7 +3380,7 @@ function submitByKey(keyAction: 'submit' | 'submit-opposite'): void {
     keyAction === 'submit-opposite',
     canSteerNow.value
   )
-  if (action === 'steer') {
+  if (action === 'steer' && !isCommandDraft.value) {
     if (canSteer.value) handleSteer()
     return
   }
