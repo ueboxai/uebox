@@ -123,13 +123,14 @@ function only<T>(items: T[]): T | undefined {
 }
 
 /**
- * 录制期间新增的改动。撤销记录有上限，旧的会从头上掉出去，
- * 所以按「旧记录的末尾接在新记录的哪儿」来对，不按长度截。
+ * 录制期间新增的改动：最后一条录之前就有的，它后面的全是。
+ *
+ * 只比「|」前面的事务编号。后面的数值是编辑器现读的，同一个东西演示时又改了一次，
+ * 旧记录里的数值也跟着变，整条拿来比就对不上。撤销记录有上限，旧的会从头上掉出去，
+ * 所以也不按长度截。
  */
 export function added(before: string[], after: string[]): string[] {
-  for (let keep = Math.min(before.length, after.length); keep > 0; keep--) {
-    const tail = before.slice(-keep)
-    if (tail.every((item, index) => item === after[index])) return after.slice(keep)
-  }
-  return after
+  const id = (edit: string): string => edit.split('|', 1)[0]
+  const known = new Set(before.map(id))
+  return after.slice(after.findLastIndex((edit) => known.has(id(edit))) + 1)
 }
