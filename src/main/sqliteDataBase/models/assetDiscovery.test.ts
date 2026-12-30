@@ -79,6 +79,38 @@ describe('local asset discovery', () => {
     expect(parseAssetQuery(query).constraints).toMatchObject([{ field: 'triangles', op, value }])
   })
   it.each([
+    ['高度不小于3米的柱子', '柱子', 'zCm', '>=', 300],
+    ['不多于5000面的椅子', '椅子', 'triangles', '<=', 5000],
+    ['不能超过5米的路灯', '路灯', 'zCm', '<=', 500],
+    ['路灯，高度不要超过5米', '路灯', 'zCm', '<=', 500],
+    ['不要高度超过5米的路灯', '路灯', 'zCm', '<=', 500],
+    ['不要3米以上的路灯', '路灯', 'zCm', '<', 300],
+    ['没有超过3米的路灯', '路灯', 'zCm', '<=', 300],
+    ['不到3米的路灯', '路灯', 'zCm', '<', 300],
+    ['lamp not over 3m', 'lamp', 'zCm', '<=', 300],
+    ['volcano over 3m', 'volcano', 'zCm', '>', 300],
+    ['别高于3米的路灯', '路灯', 'zCm', '<=', 300],
+    ['特别高超过5米的塔', '特别 塔', 'zCm', '>', 500],
+    ['非Nanite的石头', '石头', 'nanite', '=', 0],
+    ['没开Nanite的石头', '石头', 'nanite', '=', 0],
+    ['Nanite未开启的石头', '石头', 'nanite', '=', 0],
+    ['rock without nanite', 'rock', 'nanite', '=', 0],
+    ['non-nanite rock', 'rock', 'nanite', '=', 0],
+    ['piano nanite', 'piano', 'nanite', '=', 1]
+  ])('「%s」里的否定词把条件反过来', (query, text, field, op, value) => {
+    expect(parseAssetQuery(query)).toMatchObject({
+      text,
+      constraints: [{ field, op, value }],
+      exclude: []
+    })
+  })
+  it.each(['不等于3米的柱子', '不要4K贴图', '不要3米高的路灯'])(
+    '「%s」说不成一个条件，不反着筛',
+    (query) => {
+      expect(parseAssetQuery(query).constraints).toEqual([])
+    }
+  )
+  it.each([
     ['SM_House_LOD1', false],
     ['Wall_10m', false],
     ['T_Wood_4k', false],

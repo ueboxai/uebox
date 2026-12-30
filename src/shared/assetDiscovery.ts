@@ -113,6 +113,14 @@ const compareWords = operators
   .flatMap(([, words]) => [...words])
   .sort((a, b) => b.length - a.length)
   .join('|')
+/** 「不、不能、不要」这类否定词，紧跟着比较词时把比较反过来：「不小于」就是「大于等于」 */
+const negation = String.raw`不(?:能|要|得|可以?|应该?|会|是|许|准)?|没有?|未|(?<![特级类区分])别|勿|非|排除|去掉|(?<![a-z])(?:not?|without)(?![a-z])`
+const negated: Partial<Record<AssetConstraint['op'], AssetConstraint['op']>> = {
+  '<': '>=',
+  '<=': '>',
+  '>': '<=',
+  '>=': '<'
+}
 const units = '毫米|厘米|公分|米|mm|cm|meters?|metres?|m'
 const decimal = String.raw`(?:\d+(?:\.\d+)?|[零一二两三四五六七八九十百千]+)`
 const distance = '(?:高度|宽度|长度|深度|高|宽|长|height|width|length|depth|tall|wide|long|high)'
@@ -121,11 +129,16 @@ const counts = Object.keys(fields)
   .join('|')
 const range = String.raw`\s*(?:到|至|~|～|–|—|-|to)\s*`
 const lengthPattern = new RegExp(
-  String.raw`(${distance})?\s*(?:为|在|是|of)?\s*(${compareWords})?\s*(?:(${decimal})\s*(${units})?${range})?(${decimal})\s*(${units})(?![a-z])\s*(${compareWords})?\s*(${distance})?(?:之间)?`,
+  String.raw`(${negation})?\s*(${distance})?\s*(?:为|在|是|of)?\s*(${negation})?\s*(${compareWords})?\s*(?:(${decimal})\s*(${units})?${range})?(${decimal})\s*(${units})(?![a-z])\s*(${compareWords})?\s*(${distance})?(?:之间)?`,
   'gi'
 )
 const numberPattern = new RegExp(
-  String.raw`(${counts})?\s*(?:为|在|是)?\s*(${compareWords})?\s*(?:(${decimal})\s*(万|k)?${range})?(${decimal})\s*(万|k)?\s*(?:个|级)?\s*(${counts})?\s*(以内|以上|以下|左右)?`,
+  String.raw`(${negation})?\s*(${counts})?\s*(?:为|在|是)?\s*(${negation})?\s*(${compareWords})?\s*(?:(${decimal})\s*(万|k)?${range})?(${decimal})\s*(万|k)?\s*(?:个|级)?\s*(${counts})?\s*(以内|以上|以下|左右)?`,
+  'gi'
+)
+
+const pixelPattern = new RegExp(
+  String.raw`(${negation})?\s*(?:分辨率\s*)?(\d{1,2})\s*k(?=贴图|纹理|的|[\s,，]|$)`,
   'gi'
 )
 
@@ -170,6 +183,7 @@ export function parseAssetQuery(query: string): DiscoveryQuery {
   const capture = (
     raw: string,
     field: string,
+    not: string | undefined,
     word: string,
     a: string,
     u: string,
@@ -177,9 +191,12 @@ export function parseAssetQuery(query: string): DiscoveryQuery {
     v: string
   ): string => {
     const value = amount(a || b, a ? u || v : v)
-    const op = operators.find(([, words]) => words.some((w) => w === word?.toLowerCase()))?.[0] as
-      | AssetConstraint['op']
-      | undefined
+    const said = operators.find(([, words]) =>
+      words.some((w) => w === word?.toLowerCase())
+    )?.[0] as AssetConstraint['op'] | undefined
+    const op = not && said ? negated[said] : said
+    // 「不等于3米」「不要3米高的」说不成一个条件，留在文字里，别反着筛
+    if (not && !op) return raw
     const end = amount(b, v || u)
     if (!Number.isFinite(value) || !Number.isFinite(end)) return raw
     // 「一面墙」「地面2」里的「面」不是面数；「5000面」「低于一万面」才是
@@ -197,32 +214,35 @@ export function parseAssetQuery(query: string): DiscoveryQuery {
   let text = query
     .slice(0, 1000)
     .normalize('NFKC')
-    .replace(lengthPattern, (raw, field, pre, a, u, b, v, post, tail) =>
-      capture(raw, field || tail || '高', pre || post, a, u, b, v)
+    .replace(lengthPattern, (raw, notField, field, not, pre, a, u, b, v, post, tail) =>
+      capture(raw, field || tail || '高', notField || not, pre || post, a, u, b, v)
     )
-    .replace(numberPattern, (raw, field, pre, a, u, b, v, tail, post) => {
+    .replace(numberPattern, (raw, notField, field, not, pre, a, u, b, v, tail, post) => {
       if (!pre && !post && !a && field) {
         // 「墙面4K贴图」「地面2048」：前面的「面」是墙面、地面的面，数字说的是贴图大小
         if (field === '面') return raw
         // 「brick materials 4k」同理。材质个数不会写成几 K
         if (/^(?:材质|materials?)/i.test(field) && /^k$/i.test(v ?? '')) return raw
       }
-      return field || tail ? capture(raw, field || tail, pre || post, a, u, b, v) : raw
+      return field || tail
+        ? capture(raw, field || tail, notField || not, pre || post, a, u, b, v)
+        : raw
     })
   text = text
     .replace(
-      /(?:开启了?|启用了?|支持|未开启|未启用|关闭了?|禁用|无|non-)?\s*nanite(?:已开启|已关闭)?/gi,
+      /(?:(?:未|没有?|不(?:要|是|能|带|用)?|非|无|排除|去掉|(?<![a-z])(?:non-?|(?:not?|without)(?![a-z])))\s*(?:开启|启用|支持|使用|开|带|用)?了?|关闭了?|禁用了?|开启了?|启用了?|支持)?\s*nanite(?:(?:已|未|没有?)?(?:开启|启用|关闭|禁用))?/gi,
       (raw) => {
         constraints.push({
           field: 'nanite',
           raw: raw.trim(),
           op: '=',
-          value: /未|关闭|禁用|无|non-/i.test(raw) ? 0 : 1
+          value: /未|没|不|非|无|关闭|禁用|排除|去掉|no|without/i.test(raw) ? 0 : 1
         })
         return ' '
       }
     )
-    .replace(/(?:分辨率\s*)?(\d{1,2})\s*k(?=贴图|纹理|的|[\s,，]|$)/gi, (raw, k) => {
+    .replace(pixelPattern, (raw, not, k) => {
+      if (not) return raw
       constraints.push({ field: 'pixels', raw: raw.trim(), op: '=', value: Number(k) * 1024 })
       return ' '
     })
