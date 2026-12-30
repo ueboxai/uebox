@@ -121,6 +121,7 @@ import {
   withRuntimeEnvelope,
   type RuntimeEnvelope
 } from './runtimeEnvelope'
+import { dedupeToolCallIds } from './toolCallIds'
 import { EDITOR_SNAPSHOT_RULES } from './editorSnapshot'
 import {
   resolveAgentModel,
@@ -1463,10 +1464,11 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
     steeringMode: 'all',
     followUpMode: 'one-at-a-time',
     // UI-only 消息（进度、通知）不该进模型上下文。目前还没有这类消息，
-    // 这里唯一做的事是给本次改动**之前**留下的会话体检结果补一个「这是历史观测」
+    // 这里先给本次改动**之前**留下的会话体检结果补一个「这是历史观测」
     // 的标记 —— 确定性改写，盘上的 JSONL 一个字节都不动，缓存前缀也不受影响。
+    // 再把重复的工具调用 ID 换掉，否则供应商会拒收整段历史。
     convertToLlm: (messages: AgentMessage[]) =>
-      markLegacyHealthResults(messages) as unknown as Message[]
+      dedupeToolCallIds(markLegacyHealthResults(messages)) as unknown as Message[]
   })
 
   if (search) restoreSearchBeforeFirstRun(agent, search)
