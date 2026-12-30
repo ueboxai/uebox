@@ -5407,7 +5407,9 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       taskBatchSubmitted: 'Submitted {count} tasks, 1.7 seconds apart',
       taskBatchPartial: 'Submitted {success}; {failed} failed',
       promptOptimizedWithReferences: 'Prompt optimized using references',
-      promptOptimized: 'Prompt optimized'
+      promptOptimized: 'Prompt optimized',
+      promptRefused:
+        'The model declined this request. Choose another model in Preferences → Models.'
     }
   },
   assetDetailsPanel: {

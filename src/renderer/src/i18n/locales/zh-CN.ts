@@ -5253,7 +5253,8 @@ export default {
       taskBatchSubmitted: '已提交 {count} 个任务，间隔 1.7 秒',
       taskBatchPartial: '已提交 {success} 个，{failed} 个失败',
       promptOptimizedWithReferences: '已根据参考图优化提示词',
-      promptOptimized: '提示词已优化'
+      promptOptimized: '提示词已优化',
+      promptRefused: '模型拒绝了这次请求，请在「偏好设置 → 模型」中更换模型'
     }
   },
   assetDetailsPanel: {

@@ -2130,9 +2130,10 @@ declare global {
       resetConfig: () => Promise<boolean>
     }
     ai: {
+      /** `refused`：模型拒绝了这次请求，换用户绑过的其他模型也没成 */
       chatCompletion: (
         args: unknown
-      ) => Promise<{ success: boolean; data?: unknown; error?: string }>
+      ) => Promise<{ success: boolean; data?: unknown; error?: string; refused?: boolean }>
       /** 这个角色实际会用哪个模型、窗口多大。没配模型时返回保守缺省值 */
       modelLimits: (args?: { role?: string; level?: string }) => Promise<{
         success: boolean
