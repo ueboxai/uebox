@@ -35,6 +35,7 @@ import { createWebTools } from './builtin/web'
 import { createFabTools } from './builtin/fab'
 import { createLocalFileTools } from './builtin/localFiles'
 import { createInspectUassetTool } from './builtin/inspectUasset'
+import { createAngelScriptQueryTool } from './builtin/angelScript'
 import { createLocalSearchTools } from './builtin/localSearch'
 import { createAddNotebookSourceTool } from './builtin/addNotebookSource'
 import { createSearchNotebookSourcesTool, type NotebookScope } from './builtin/notebookSources'
@@ -215,6 +216,7 @@ function getLocalFileTools(): UnrealAgentTool<never>[] {
       ...createLocalFileTools(),
       ...createLocalSearchTools(),
       createInspectUassetTool(),
+      createAngelScriptQueryTool(),
       ...createLocalWriteTools({ afterWrite: lintWrittenSkill }),
       // shell 工具照常造出来，由 `resolveTools` 按 `local.shell` 命名空间
       // 决定这台机器上给不给 —— 注册表本身是同步的，探测 shell 是异步的

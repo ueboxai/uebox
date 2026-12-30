@@ -12,6 +12,26 @@ import { PUBLIC_RESULT_TOOLS, toStructuredContent } from './publicResult'
  * 然后照着前者继续往下做。
  */
 describe('toStructuredContent', () => {
+  it('只公开 AngelScript TypeDB 的查询结果字段', () => {
+    const hit = { name: 'Blink', kind: 'function', signature: 'void AProbe::Blink()' }
+    const response = {
+      source: 'angelscript/typedb',
+      action: 'members',
+      query: 'AProbe',
+      filter: 'Blink',
+      total: 1,
+      truncated: false,
+      hits: [hit]
+    }
+    expect(
+      toStructuredContent('angelscript_query', {
+        ...response,
+        root: 'private',
+        hits: [{ ...hit, extra: 'private' }]
+      })
+    ).toEqual(response)
+  })
+
   it('没有 serializer 的工具不返回结构化结果', () => {
     expect(toStructuredContent('ue_run_python_script', { anything: 1 })).toBeUndefined()
   })
@@ -31,6 +51,7 @@ describe('toStructuredContent', () => {
    */
   it('对外有结构化结果的就这几个', () => {
     expect(PUBLIC_RESULT_TOOLS.sort()).toEqual([
+      'angelscript_query',
       'blueprint_apply_graph',
       'blueprint_changes',
       'blueprint_compile',

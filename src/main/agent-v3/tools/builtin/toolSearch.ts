@@ -173,6 +173,8 @@ const DOMAIN_TERMS: Record<string, string> = {
     '操作电脑 桌面程序 其他软件 打包版 试玩 启动器 安装器 窗口 computer desktop app launcher installer',
   'computer.input': '双击 右键 按键 快捷键 拖拽 单步 hotkey drag',
   local: '本机 文件 目录 搜索 读写 local file directory search read write',
+  'local.angelscript':
+    'AngelScript Hazelight AS 脚本 API 绑定 签名 语法 TypeDB 继承 DefaultComponent BlueprintOverride',
   'local.shell': '命令行 终端 脚本 执行 shell terminal command run',
   mcp: 'mcp 接入 连接 服务 第三方 集成 插件 server connect integration',
   host: '宿主 提问 播报 会话 host ask report session',
@@ -464,6 +466,8 @@ function directoryListing(
  * 以及落盘的 `details.toolSearch` 恢复路径。
  */
 export function toolSearchGroup(tool: GroupedTool): string {
+  // AS 通过独立的编辑器调试端口查询，不需要加载本地文件工具。
+  if (tool.name === 'angelscript_query') return 'local.angelscript'
   // 查存档的大结果。命名空间留在 core（设置页分类不变），但不能跟着 core 组一起加载：
   // 它由第一次存档自动带上（见 `core/resultArchive.ts`），不是搜出来的
   if (tool.name === 'result_query') return 'core.result'

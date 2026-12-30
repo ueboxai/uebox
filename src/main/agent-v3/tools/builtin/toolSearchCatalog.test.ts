@@ -294,6 +294,30 @@ describe('真实工具库检索回归', () => {
     )
   })
 
+  it('未连接 UnrealAgentLink 时只读对话也能发现独立的 AngelScript 查询工具', async () => {
+    const tools = resolveAgentTools(
+      { ...ctx, ueConnected: false, mode: 'ask', shellAvailable: false },
+      []
+    )
+    const query = tools.find((tool) => tool.name === 'angelscript_query')
+    expect(tools.some((tool) => tool.name === 'angelscript_compile')).toBe(false)
+    expect(query?.unrealBox).toMatchObject({ namespace: 'local', risk: 'safe' })
+    const search = createToolSearch(tools, () => tools)
+    const result = await search.tool.execute('probe', { query: 'AngelScript 函数签名' })
+    expect(loadedNames(result)).toContain('angelscript_query')
+  })
+
+  it('加载内置 AngelScript 技能后能调用查询工具', async () => {
+    const search = createToolSearch(catalog, () => catalog)
+    const loader = createSkillTools(skills, 'off', search.loadFromSkill).find(
+      (tool) => tool.name === 'load_skill'
+    )!
+    const names = (): string[] => search.getTools().map((tool) => tool.name)
+    expect(names()).not.toContain('angelscript_query')
+    await loader.execute('skill', { name: 'ue-angelscript' })
+    expect(names()).toContain('angelscript_query')
+  })
+
   it.each([
     ['创建材质实例', 'material_create_instance'],
     ['查看材质节点连线', 'material_get_graph'],

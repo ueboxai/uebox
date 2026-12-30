@@ -15,7 +15,13 @@ import { findProjectUpwards } from './project.js'
 import type { ToolMeta } from './tools.js'
 import { buildBlueprint, buildName, exposeBlueprintBuild } from './blueprintBuild.js'
 
-const helpers = new Set(['ue_session_health', 'box_status', 'load_skill', 'read_skill_resource'])
+const helpers = new Set([
+  'ue_session_health',
+  'box_status',
+  'load_skill',
+  'read_skill_resource',
+  'angelscript_query'
+])
 
 // Codex supplies the same turn id on all tool calls for one user request,
 // including calls made through code mode. Never forward the rest of its metadata.
