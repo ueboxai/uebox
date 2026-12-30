@@ -1140,11 +1140,24 @@ namespace UALUi
 		Ref.Scope = Ctx.Scope;
 		Ref.Chain = CurrentChain;
 
+		// 排版结果里除了节点还有叠在节点上的小图标（断点、行为树的序号、动画图的标记），
+		// 那些不是 SNode，按节点去转会直接崩。只有面板自己的子控件才是节点
+		TSet<const SWidget*> NodeWidgets;
+		FChildren* const PanelNodes = Panel->GetChildren();
+		for (int32 i = 0; PanelNodes && i < PanelNodes->Num(); ++i)
+		{
+			NodeWidgets.Add(&PanelNodes->GetChildAt(i).Get());
+		}
+
 		FArrangedChildren Arranged(EVisibility::Visible);
 		Panel->ArrangeChildren(Geometry, Arranged);
 		for (int32 i = 0; i < Arranged.Num(); ++i)
 		{
 			const TSharedRef<SWidget> Child = Arranged[i].Widget;
+			if (!NodeWidgets.Contains(&Child.Get()))
+			{
+				continue;
+			}
 			UEdGraphNode* const Node = Cast<UEdGraphNode>(StaticCastSharedRef<SNodePanel::SNode>(Child)->GetObjectBeingDisplayed());
 			if (!Node)
 			{
