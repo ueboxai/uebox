@@ -196,7 +196,7 @@
         <TeamBoardPanel
           v-if="teamBoard.team.value"
           :team="teamBoard.team.value"
-          @open="teamTab.show"
+          @open="showTeamTab"
         />
         <InputComposer
           ref="composerRef"
@@ -251,23 +251,36 @@
     />
 
     <AgentBrowserPane
-      v-if="browserSessionId || fileReview || teamTab.open.value || teamTab.reports.value.length"
+      v-if="
+        browserSessionId ||
+        fileReview ||
+        teamTab.open.value ||
+        teamTab.reports.value.length ||
+        subtaskTabs.tabs.value.length
+      "
       :key="`${sid}:${browserSessionId}`"
       :session-id="browserSessionId || ''"
       :open="
-        browserPaneOpen || !!fileReview || teamTab.open.value || !!teamTab.reports.value.length
+        browserPaneOpen ||
+        !!fileReview ||
+        teamTab.open.value ||
+        !!teamTab.reports.value.length ||
+        !!subtaskTabs.tabs.value.length
       "
       :review-open="!!fileReview"
       :review-active="
         !!fileReview &&
         !teamTab.active.value &&
         !teamTab.activeReport.value &&
+        !subtaskTabs.activeId.value &&
         (fileReview.active || !browserPaneOpen)
       "
       :team-open="teamTab.open.value"
       :team-active="teamTab.active.value"
       :reports="teamTab.reports.value"
       :active-report="teamTab.activeReport.value"
+      :subtasks="subtaskTabs.tabs.value"
+      :active-subtask="subtaskTabs.activeId.value"
       :url="browserUrl"
       :navigation="browserNavigation"
       :group="browserGroup"
@@ -275,10 +288,12 @@
       :visible="paneActive && !activityResizing"
       @select-review="selectReviewTab"
       @close-review="closeFileReview"
-      @select-team="teamTab.show"
+      @select-team="showTeamTab"
       @close-team="teamTab.close"
-      @select-report="teamTab.openReport"
+      @select-report="openTeamReport"
       @close-report="teamTab.closeReport"
+      @select-subtask="openSubtask"
+      @close-subtask="subtaskTabs.close"
       @select-browser="selectBrowserPage"
     >
       <template #review>
@@ -306,7 +321,7 @@
           @set-model="teamBoard.setMemberModel"
           @set-thinking="teamBoard.setMemberThinking"
           @dismiss="teamBoard.dismissMember"
-          @open-report="teamTab.openReport"
+          @open-report="openTeamReport"
         />
       </template>
       <template #report>
@@ -319,6 +334,13 @@
           :title="
             teamTab.reports.value.find((r) => r.id === teamTab.activeReport.value)?.title ?? ''
           "
+        />
+      </template>
+      <template #subtask>
+        <SubtaskPane
+          v-if="subtaskTabs.lane.value"
+          :key="subtaskTabs.lane.value.id"
+          :lane="subtaskTabs.lane.value"
         />
       </template>
     </AgentBrowserPane>
@@ -395,8 +417,10 @@ import TeamBoardPanel from './components/TeamBoardPanel.vue'
 import PmClientDesk from './components/PmClientDesk.vue'
 import { pmBriefFocus } from './components/pmBriefDraft'
 import TeamReportPane from './components/TeamReportPane.vue'
+import SubtaskPane from './components/SubtaskPane.vue'
 import { useTeamBoard } from './composables/useTeamBoard'
-import { useTeamTab } from './composables/useTeamTab'
+import { useTeamTab, type TeamReportTab } from './composables/useTeamTab'
+import { provideOpenSubtask, useSubtaskTabs } from './composables/useSubtaskTabs'
 import { useSessionGoal } from './composables/useSessionGoal'
 import { useTabsStore } from '../../store/modules/tabs'
 import {
@@ -1992,7 +2016,7 @@ async function handleComposerSteer(payload: {
  */
 /** 确认单卡片上点「验收标准 N 条」：打开团队任务页签，滚到整张确认单 */
 function openPmBrief(): void {
-  teamTab.show()
+  showTeamTab()
   pmBriefFocus.value++
 }
 
@@ -2739,20 +2763,49 @@ const {
 } = useSessionBrowser(browserSessionId, paneActive, () => {
   message.error(t('assistant.browserPane.restoreFailed'))
 })
+/** 右侧面板的子任务页签。点对话里的一路子任务打开 */
+const subtaskTabs = useSubtaskTabs(
+  sid,
+  messages,
+  fileReview,
+  () =>
+    browserPaneOpen.value ||
+    !!fileReview.value ||
+    teamTab.open.value ||
+    teamTab.reports.value.length > 0
+)
 /** 右侧面板的「团队任务」页签。点输入框上方的团队摘要打开 */
 const teamTab = useTeamTab(
   sid,
   computed(() => !!teamBoard.team.value),
   fileReview,
-  browserPaneOpen
+  computed(() => browserPaneOpen.value || subtaskTabs.picked.value)
 )
 
+function openSubtask(lane: { id: string; title: string }): void {
+  teamTab.blur()
+  subtaskTabs.open(lane)
+}
+provideOpenSubtask(openSubtask)
+
+function showTeamTab(): void {
+  subtaskTabs.blur()
+  teamTab.show()
+}
+
+function openTeamReport(report: TeamReportTab): void {
+  subtaskTabs.blur()
+  teamTab.openReport(report)
+}
+
 function selectReviewTab(): void {
+  subtaskTabs.blur()
   teamTab.blur()
   selectFileReview()
 }
 
 function selectBrowserPage(): void {
+  subtaskTabs.blur()
   teamTab.blur()
   selectBrowserTab()
 }

@@ -314,7 +314,13 @@ export function defineTool<TIn extends z.ZodTypeAny, TDetails = unknown>(
             // 在主进程里就是一次 unhandledRejection，而丢一条进度不该有这种代价。
             report: (partial) => {
               reportChain = reportChain
-                .then(() => toAgentResult(partial))
+                .then(() =>
+                  // 只带 details 的进度不补「(无文本输出)」：那句是给模型看的占位，
+                  // 进度不进模型，补了只会在进度条和语音播报里冒出来
+                  partial.text || partial.images?.length
+                    ? toAgentResult(partial)
+                    : { content: [], details: partial.details as TDetails }
+                )
                 .then((result) => onUpdate?.(result))
                 .catch((error: unknown) => {
                   console.warn(`[${spec.name}] 进度回调失败（不影响工具本身）:`, error)

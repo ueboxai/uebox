@@ -3254,10 +3254,12 @@ export default {
         success: '已完成',
         failed: '失败',
         steps: '{count} 步',
-        parallelRunning: '{count} 路子任务并行中',
+        parallelRunning: '{count} 路子任务进行中',
         untitled: '未写任务描述',
         brief: '任务书',
-        noSteps: '尚未开始'
+        noSteps: '尚未开始',
+        tokens: '{count} Token',
+        close: '关闭子任务'
       },
       tools: {
         team_board: '更新任务板',
@@ -3375,7 +3377,8 @@ export default {
         minutes: '{m} 分 {s} 秒',
         hours: '{h} 小时 {m} 分',
         runTook: '用时 {duration}',
-        runSteps: '{count} 步'
+        runSteps: '{count} 步',
+        runSubtasks: '{count} 路子任务'
       }
     },
     userBubble: {

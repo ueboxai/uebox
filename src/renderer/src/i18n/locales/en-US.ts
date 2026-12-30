@@ -3323,10 +3323,12 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         success: 'Done',
         failed: 'Failed',
         steps: '{count} steps',
-        parallelRunning: '{count} subtasks running in parallel',
+        parallelRunning: 'Subtasks running: {count}',
         untitled: 'No task description',
         brief: 'Task brief',
-        noSteps: 'Not started yet'
+        noSteps: 'Not started yet',
+        tokens: '{count} tokens',
+        close: 'Close subtask'
       },
       tools: {
         team_board: 'Update task board',
@@ -3444,7 +3446,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         minutes: '{m}m {s}s',
         hours: '{h}h {m}m',
         runTook: 'Took {duration}',
-        runSteps: '{count} steps'
+        runSteps: '{count} steps',
+        runSubtasks: 'Subtasks: {count}'
       }
     },
     userBubble: {
