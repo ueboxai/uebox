@@ -27,7 +27,7 @@ import { extname, isAbsolute } from 'path'
 import { z } from 'zod'
 
 import { assertPathAllowed } from '../builtin/pathBoundary'
-import { defineTool, type UnrealAgentTool } from '../defineTool'
+import { defineTool, failedBeforeSubmit, type UnrealAgentTool } from '../defineTool'
 import {
   decodeVideoDraft,
   encodeVideoJob,
@@ -580,6 +580,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
 用户可以直接在对话窗口里播放。你没看过这段视频之前**不要评价画面内容** ——
 要评价就先调 \`analyze_video\`。`,
     input: GenerateVideoInput,
+    tracksSubmission: true,
     execute: async (args, ctx) => {
       // 续跑：跳过提交，直接去取那个已经付过钱的任务
       const resumeToken = String(args.resume_job_id ?? '').trim()
@@ -596,7 +597,9 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
       }
 
       // 用户按停止时，外层的中止处理比生成那边的错误先返回：任务号只能靠中止说明带出去
+      let accepted = false
       const noteSubmitted = (token: string, api?: VideoApi): void => {
+        accepted = true
         ctx.setAbortNote?.(() =>
           api
             ? `视频任务 ${token} 已提交。停止等待不会取消任务，请用 resume_job_id=${token} 取回结果，不要重新提交。`
@@ -641,6 +644,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         const label = `${provider?.displayName ?? draft.providerId}:${draft.modelId}`
         const output = args.resolution ?? '1080p'
         ctx.report({ text: `正在用 ${label} 把样片转成 ${output} 正片，通常要几分钟…` })
+        ctx.markSubmission?.(true)
         const generated = await generateVideo({
           prompt: String(args.prompt ?? ''),
           draftId: draft.id,
@@ -655,6 +659,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
           ...(ctx.signal ? { signal: ctx.signal } : {}),
           onProgress: (note) => ctx.report({ text: `正片生成中：${note}` })
         }).catch((error: unknown) => {
+          if (!accepted && failedBeforeSubmit(error)) ctx.markSubmission?.(false)
           throw new Error(describeVideoFailure(error, label))
         })
         return await saveAndReport(generated, label, {
@@ -788,6 +793,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         url: urlFor(path),
         role: orderedImages[index].role
       }))
+      ctx.markSubmission?.(true)
       const generated = await generateVideo({
         ...options,
         // 上传期间切换默认绑定也不能把素材发给另一家服务商。
@@ -800,6 +806,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         onProgress: (note) => ctx.report({ text: `视频生成中：${note}` }),
         onSubmitted: noteSubmitted
       }).catch((error: unknown) => {
+        if (!accepted && failedBeforeSubmit(error)) ctx.markSubmission?.(false)
         throw new Error(describeVideoFailure(error, modelLabel))
       })
 

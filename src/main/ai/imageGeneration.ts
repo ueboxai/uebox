@@ -2260,7 +2260,13 @@ export async function generateImages(
   const failures = results.flatMap((result) =>
     result.status === 'rejected' ? [result.reason] : []
   )
-  if (images.length === 0) throw failures[0]
+  if (images.length === 0) {
+    // 取不到密钥的那张没有提交；别的可能已经提交并扣费，优先报它们的原因
+    throw (
+      failures.find((error) => (error as Error | undefined)?.name !== 'MissingApiKeyError') ??
+      failures[0]
+    )
+  }
   if (failures.length > 0) request.onPartialFailure?.(failures)
   return images
 }

@@ -31,6 +31,7 @@ vi.mock('../contextImage', async (importOriginal) => ({
   compressForContext: async () => ({ data: 'compressed', mimeType: 'image/jpeg' })
 }))
 
+import { isNotSubmitted } from '../defineTool'
 import { createGenerateImageTool } from './generateImage'
 
 const tool = createGenerateImageTool()
@@ -404,5 +405,23 @@ describe('进上下文的图', () => {
     expect(imagesOf(result)).toHaveLength(4)
     expect(detailsOf(result).image_paths).toHaveLength(8)
     expect(textOf(result)).toContain('前 4 张')
+  })
+})
+
+describe('失败后能不能用相同参数重试', () => {
+  const failWith = async (error: Error, taskId?: string): Promise<boolean> => {
+    generateImages.mockImplementation(async (request: { onSubmitted: (id: string) => void }) => {
+      if (taskId) request.onSubmitted(taskId)
+      throw error
+    })
+    const reason = await tool.execute('id', { prompt: '猫' }).catch((failure: unknown) => failure)
+    return isNotSubmitted(reason)
+  }
+  const missingKey = Object.assign(new Error('没有密钥'), { name: 'MissingApiKeyError' })
+
+  it('密钥未配置可以重试，超时或已有任务号的不行', async () => {
+    expect(await failWith(missingKey)).toBe(true)
+    expect(await failWith(new Error('请求超时'))).toBe(false)
+    expect(await failWith(missingKey, 'task-1')).toBe(false)
   })
 })

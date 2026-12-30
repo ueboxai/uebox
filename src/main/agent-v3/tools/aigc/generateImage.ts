@@ -24,7 +24,7 @@
 
 import { z } from 'zod'
 
-import { defineTool, type UnrealAgentTool } from '../defineTool'
+import { defineTool, failedBeforeSubmit, type UnrealAgentTool } from '../defineTool'
 import { compressForContext } from '../contextImage'
 import { generateImages } from '../../../ai/imageGeneration'
 import { readSettings } from '../../../ai/store'
@@ -210,6 +210,7 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
 交付时给出图片路径、实际模型和最终提示词；需要项目素材时按用户指定位置交付，保留原图。
 要放进虚幻工程就把那个路径交给 \`ue_content_import\`。`,
     input: GenerateImageInput,
+    tracksSubmission: true,
     execute: async (args, ctx) => {
       // 遮罩依赖原图尺寸，局部编辑依赖透明通道，不能提前缩小或转成 JPEG。
       const preserveOriginal = args.midjourney_action === 'edits' || !!args.mask_url
@@ -236,6 +237,7 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
 
       const failures: unknown[] = []
       const submitted: string[] = []
+      ctx.markSubmission?.(true)
       const generated = await generateImages({
         prompt: args.prompt,
         count,
@@ -261,6 +263,7 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
         ...(references.length > 0 ? { referenceImages: references } : {}),
         ...(ctx.signal ? { signal: ctx.signal } : {})
       }).catch((error: unknown) => {
+        if (!submitted.length && failedBeforeSubmit(error)) ctx.markSubmission?.(false)
         throw new Error(describeFailure(error, describeBoundModel(settings, chosen), references))
       })
 
