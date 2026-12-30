@@ -235,9 +235,19 @@ export function createGenerateImageTool(): UnrealAgentTool<GeneratedImageDetails
       })
 
       const failures: unknown[] = []
+      const submitted: string[] = []
       const generated = await generateImages({
         prompt: args.prompt,
         count,
+        // 用户按停止时，外层的中止处理比这里的错误先返回：任务号只能靠中止说明带出去
+        onSubmitted: (taskId) => {
+          submitted.push(taskId)
+          ctx.setAbortNote?.(
+            () =>
+              `生图任务已经提交（任务号 ${submitted.join('、')}），停止只是不再等结果，厂商可能照常扣费。` +
+              '图可以凭任务号在服务商处取回，不要自动重新提交。'
+          )
+        },
         onPartialFailure: (reasons) => failures.push(...reasons),
         ...(chosen ? { providerId: chosen.providerId, modelId: chosen.modelId } : {}),
         ...(args.size ? { size: args.size } : {}),

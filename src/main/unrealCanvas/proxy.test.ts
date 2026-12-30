@@ -65,6 +65,7 @@ describe('Canvas 代理：生图（同步）', () => {
     expect(generateImages).toHaveBeenCalledWith({
       prompt: 'a red cube',
       count: 1,
+      adaptOptions: true,
       size: '2K',
       aspectRatio: '16:9',
       seed: 42,
@@ -76,7 +77,11 @@ describe('Canvas 代理：生图（同步）', () => {
     const generateImages = vi.fn().mockResolvedValue([{ base64: 'B', mediaType: 'image/png' }])
     const base = await serve({ generateImages })
     await post(base, '/canvas/v1/images', { prompt: 'x', seed: -1 })
-    expect(generateImages.mock.calls[0][0]).toEqual({ prompt: 'x', count: 1 })
+    expect(generateImages.mock.calls[0][0]).toEqual({
+      prompt: 'x',
+      count: 1,
+      adaptOptions: true
+    })
   })
 
   it('盒子报错时回非 2xx，error.message 是盒子的原话', async () => {

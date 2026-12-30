@@ -517,8 +517,8 @@ ${tripo ? TRIPO_DESCRIPTION_NOTE : ''}${planOptions ? planDescriptionNote(planOp
         // 用户按停止时，外层的中止处理比这里的错误先返回：任务号只能靠中止说明带出去
         onSubmitted: (token, api) =>
           ctx.setAbortNote?.(() => {
-            if (api === 'meshy') {
-              return `Meshy 任务已提交，停止等待不会取消生成。用 resume_job_id=${token} 取回结果，不要重新提交。`
+            if (api) {
+              return `3D 任务已提交，停止等待不会取消生成。用 resume_job_id=${token} 取回结果，不要重新提交。`
             }
             return (
               `套餐任务 ${token} 已经提交：停止时会请服务端取消（退不退额度以服务端为准）；` +

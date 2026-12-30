@@ -41,6 +41,7 @@ import { readSettings, readSettingsSync } from '../../../ai/store'
 import { isPublicVideoUrl, relayOnlyOption, relayVideoProblem } from '../../../ai/relayVideo'
 import { RELAY_KLING, relayVideoSpec, SEEDANCE_DRAFT } from '../../../ai/relayVideoModels'
 import { getSharp } from '../../../utils/sharpLoader'
+import type { VideoApi } from '../../../../shared/aiProvider'
 import { isPlanProvider } from '../../../../shared/creatorPlan'
 import { downloadAndSaveAIGCAsset } from '../../../services/aigc/assetSaver'
 import { describeMissingVideoModel, listVideoModels, pickVideoModel } from './videoModels'
@@ -594,10 +595,13 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         return await saveAndReport(resumed, '续跑（本次未重新扣费）', args)
       }
 
-      const relayAbortNote = (token: string): void => {
-        ctx.setAbortNote?.(
-          () =>
-            `视频任务 ${token} 已提交。停止等待不会取消任务，请用 resume_job_id=${token} 取回结果，不要重新提交。`
+      // 用户按停止时，外层的中止处理比生成那边的错误先返回：任务号只能靠中止说明带出去
+      const noteSubmitted = (token: string, api?: VideoApi): void => {
+        ctx.setAbortNote?.(() =>
+          api
+            ? `视频任务 ${token} 已提交。停止等待不会取消任务，请用 resume_job_id=${token} 取回结果，不要重新提交。`
+            : `套餐任务 ${token} 已经提交：停止时会请服务端取消（退不退额度以服务端为准）；` +
+              `同样的请求别处还在等的话它会继续跑 —— 要结果用 resume_job_id=${token} 接着取，不要重新提交。`
         )
       }
 
@@ -642,7 +646,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
           draftId: draft.id,
           providerId: draft.providerId,
           modelId: draft.modelId,
-          ...(provider?.videoApi === 'relay-video' ? { onSubmitted: relayAbortNote } : {}),
+          onSubmitted: noteSubmitted,
           ...(args.duration !== undefined ? { duration: args.duration } : {}),
           ...(args.resolution ? { resolution: args.resolution } : {}),
           ...(args.ratio ? { ratio: args.ratio } : {}),
@@ -794,15 +798,7 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         ...(documents.length ? { documents: documents.map(urlFor) } : {}),
         ...(ctx.signal ? { signal: ctx.signal } : {}),
         onProgress: (note) => ctx.report({ text: `视频生成中：${note}` }),
-        // 用户按停止时，外层的中止处理比这里的错误先返回：任务号只能靠中止说明带出去
-        onSubmitted: relayModel
-          ? relayAbortNote
-          : (token) =>
-              ctx.setAbortNote?.(
-                () =>
-                  `套餐任务 ${token} 已经提交：停止时会请服务端取消（退不退额度以服务端为准）；` +
-                  `同样的请求别处还在等的话它会继续跑 —— 要结果用 resume_job_id=${token} 接着取，不要重新提交。`
-              )
+        onSubmitted: noteSubmitted
       }).catch((error: unknown) => {
         throw new Error(describeVideoFailure(error, modelLabel))
       })

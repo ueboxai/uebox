@@ -455,8 +455,8 @@ describe('ToAPIs Muse Video 2', () => {
     const active = createGenerateVideoTool()
     expect(active.description).toContain('按输出视频与所有参考视频的总秒数计费')
     generateVideo.mockImplementationOnce(
-      async (request: { onSubmitted: (token: string) => void }) => {
-        request.onSubmitted('relay-api-example-video:tsk_vid_1')
+      async (request: { onSubmitted: (token: string, api: string) => void }) => {
+        request.onSubmitted('relay-api-example-video:tsk_vid_1', 'relay-video')
         return new Promise(() => {})
       }
     )
@@ -599,7 +599,21 @@ describe('套餐任务提交之后按停止', () => {
     const pending = tool.execute('c1', { prompt: '猫' }, controller.signal)
     await vi.waitFor(() => expect(generateVideo).toHaveBeenCalled())
     controller.abort()
-    await expect(pending).rejects.toThrow(/resume_job_id=creator-plan-video:task_1/)
+    await expect(pending).rejects.toThrow(/套餐任务.*resume_job_id=creator-plan-video:task_1/)
+  })
+
+  it('直连厂商不说成套餐任务，也不承诺会取消', async () => {
+    generateVideo.mockImplementationOnce(
+      async (request: { onSubmitted: (token: string, api: string) => void }) => {
+        request.onSubmitted('kling:task_2', 'kling-video')
+        return new Promise(() => {})
+      }
+    )
+    const controller = new AbortController()
+    const pending = tool.execute('c1', { prompt: '猫' }, controller.signal)
+    await vi.waitFor(() => expect(generateVideo).toHaveBeenCalled())
+    controller.abort()
+    await expect(pending).rejects.toThrow(/^(?!.*套餐).*不会取消任务.*resume_job_id=kling:task_2/s)
   })
 })
 

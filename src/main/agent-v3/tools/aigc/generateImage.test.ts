@@ -201,6 +201,21 @@ describe('出图', () => {
     expect(second).toContain('429 限流')
   })
 
+  it('异步任务提交后按停止，带回全部任务号', async () => {
+    generateImages.mockImplementationOnce(
+      async (request: { onSubmitted: (taskId: string) => void }) => {
+        request.onSubmitted('tsk_1')
+        request.onSubmitted('tsk_2')
+        return new Promise(() => {})
+      }
+    )
+    const controller = new AbortController()
+    const pending = tool.execute('c1', { prompt: '一把椅子', count: 2 }, controller.signal)
+    await vi.waitFor(() => expect(generateImages).toHaveBeenCalled())
+    controller.abort()
+    await expect(pending).rejects.toThrow(/tsk_1、tsk_2.*不要自动重新提交/)
+  })
+
   it('张数对得上时不多那句话', async () => {
     const result = await tool.execute('c1', { prompt: '一把椅子' })
     expect(textOf(result)).not.toContain('厂商这次回了')
