@@ -982,6 +982,7 @@ export default {
       },
       used: '本月已用 {percent}%',
       resetsOn: '{date} 重置',
+      expiresOn: '{date} 到期',
       usageLabel: '本月额度已用',
       dailyDone: '今日额度已用完，{time} 恢复',
       time: {

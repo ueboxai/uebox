@@ -998,6 +998,7 @@ First work out why the install failed from the output above. If you can run comm
       },
       used: '{percent}% used this month',
       resetsOn: 'Resets {date}',
+      expiresOn: 'Expires {date}',
       usageLabel: 'Monthly usage',
       dailyDone: "Today's usage is maxed out. Back {time}",
       time: {
