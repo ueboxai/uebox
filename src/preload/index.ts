@@ -2900,6 +2900,12 @@ const api = {
       const listener = (): void => handler()
       ipcRenderer.on('composer-dictation:hold', listener)
       return () => ipcRenderer.removeListener('composer-dictation:hold', listener)
+    },
+    /** 窗口藏起来或最小化了 */
+    onHidden: (handler: () => void) => {
+      const listener = (): void => handler()
+      ipcRenderer.on('composer-dictation:hidden', listener)
+      return () => ipcRenderer.removeListener('composer-dictation:hidden', listener)
     }
   },
   /**

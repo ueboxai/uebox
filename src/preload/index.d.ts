@@ -2675,6 +2675,7 @@ declare global {
       released: () => void
       onToggle: (handler: () => void) => () => void
       onHold: (handler: () => void) => () => void
+      onHidden: (handler: () => void) => () => void
     }
     /**
      * 视觉识别 API
