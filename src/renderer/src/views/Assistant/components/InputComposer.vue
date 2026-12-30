@@ -693,7 +693,7 @@
             </template>
           </AppButton>
           <AppButton
-            v-if="!props.isGenerating || canSendFollowUp"
+            v-if="!props.isGenerating || (isAgentMode && !isSendDisabled)"
             variant="primary"
             shape="circle"
             class="send-btn"
@@ -839,6 +839,7 @@ import {
   type BoundNotebook,
   type ChatImageDraft
 } from '@/store/modules/chatSessions'
+import { useAgentStreamStore } from '@/store/modules/agentStream'
 import {
   resolvePermissionMode,
   setPermissionMode,
@@ -1015,6 +1016,7 @@ const { t } = useI18n()
 const router = useRouter()
 const aiConfigStore = useAIConfigStore()
 const chatSessionsStore = useChatSessionsStore()
+const agentStreamStore = useAgentStreamStore()
 const content = computed<string>({
   get: () => (props.chatSid ? chatSessionsStore.getDraft(props.chatSid) : localContent.value),
   set: (value) => {
@@ -2268,7 +2270,7 @@ const placeholderText = computed(() => {
   if (inlineSuggestion.value) return inlineSuggestion.value
   // 生成中且能插话时换提示语：不换的话输入框看起来只是"还不能发"，
   // 用户不会想到这时候打的字会被送进正在跑的那一轮
-  if (props.isGenerating && isAgentMode.value) {
+  if (canSteerNow.value) {
     // 已经排着一条、又是排队档：再发的也是排在后面，照实说
     if (queuedFollowUps.value.length > 0 && followUpBehavior.value === 'queue') {
       return t('assistantInputComposer.placeholderQueued')
@@ -2986,7 +2988,13 @@ function handleStop(): void {
  * 比不摆更糟。
  */
 /** 现在处于"可以插话"的状态（不管有没有打字）。状态条和按钮的显隐都看它 */
-const canSteerNow = computed(() => !!props.isGenerating && isAgentMode.value)
+const canSteerNow = computed(
+  () =>
+    !!props.isGenerating &&
+    isAgentMode.value &&
+    // 对话里在出图、在念语音答复也算「生成中」，但没有正在跑的一轮可以插，按普通发送走
+    (!props.chatSid || agentStreamStore.isBusy(props.chatSid))
+)
 
 /**
  * 有字，或者有一件已经处理好的附件，就能插话 —— 只拖了个视频、一个字没打也行。
@@ -3366,7 +3374,7 @@ function submitByKey(keyAction: 'submit' | 'submit-opposite'): void {
   }
   // 普通对话的流式输出里没有队列这回事（那是 agent 循环的能力），
   // 生成中照旧什么都不做 —— 发出去只会被拒
-  if (action === 'send' && props.isGenerating) return
+  if (action === 'send' && props.isGenerating && !isAgentMode.value) return
   if (isSendDisabled.value) return
   handleSend()
 }
