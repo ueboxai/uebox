@@ -546,7 +546,10 @@ async function skyCascade(
     tts: configured('tts'),
     muted: desktopVoiceMuted,
     speakLocally: (text) => {
-      if (!sender.isDestroyed()) sender.send('realtime-voice:event', { type: 'speak', text })
+      // Sky 一句一句地说，后一句要接在前一句后面念，不能顶掉它
+      if (!sender.isDestroyed()) {
+        sender.send('realtime-voice:event', { type: 'speak', text, append: true })
+      }
     }
   })
 }

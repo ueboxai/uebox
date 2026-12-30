@@ -105,13 +105,17 @@ export async function createCascadeDeps(
         }
       ),
     speak: async (text, signal, onAudio) => {
-      if (sky?.muted()) return
-      if (sky && !sky.tts) return sky.speakLocally(text)
+      if (sky?.muted()) return undefined
+      if (sky && !sky.tts) {
+        sky.speakLocally(text)
+        return 'local'
+      }
       await synthesizeSpeech(text, signal, onAudio, sky?.tts).catch((error: unknown) => {
         // 合成那边抛的是错误码（TTS_HTTP_401 …），原样说给用户听的话他看不懂是哪一环坏了
         const code = error instanceof Error ? error.message : String(error)
         throw new Error(`语音合成失败（${code}），请检查「语音合成」模型的配置。`)
       })
+      return undefined
     },
     /*
      * 没绑判定模型时 `judge` 回 null（它的契约就是永不抛），编排那边按老规矩当真。

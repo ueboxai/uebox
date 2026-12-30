@@ -181,7 +181,12 @@ export interface CascadeDeps {
     signal: AbortSignal
   }) => ReplyStream
   /** 合成一句话，边合成边吐 PCM */
-  speak: (text: string, signal: AbortSignal, onAudio: (chunk: SpeechAudio) => void) => Promise<void>
+  /** 回 `local` 表示没有音频：这句交给渲染层用系统嗓音念了 */
+  speak: (
+    text: string,
+    signal: AbortSignal,
+    onAudio: (chunk: SpeechAudio) => void
+  ) => Promise<void | 'local'>
   /**
    * 判一句话该不该当真（可选，见文件头「插话」）。回 null 表示判不了 —— 没配判定模型、
    * 超时、出错 —— 调用方按老规矩当真。
@@ -311,6 +316,8 @@ export function openCascadeSession(
   let resultsArrived: (() => void) | null = null
   /** 估计的喇叭停下的时刻。最后一包合成出来不等于念完了，渲染层还排着好几秒 */
   let playbackUntil = 0
+  /** 有句子交给渲染层念了。念多久这边不知道，打断时得专门叫它停 */
+  let spokenLocally = false
   /** 合成连着失败了几句，见 MAX_SPEAK_FAILURES */
   let speakFailures = 0
   /** 它这会儿（或刚才）在说的话。给判定模型认回声、认附和 */
@@ -498,6 +505,8 @@ export function openCascadeSession(
     for (const controller of live) controller.abort()
     live.clear()
     playbackUntil = 0
+    if (spokenLocally) emit({ type: 'speak-stop' })
+    spokenLocally = false
     // `interrupted` 会让渲染层掐掉排着的音频、并把停着的播放恢复；
     // 没在说话但停着播（喇叭刚好放完）的，单独放开，不然后面的回答出不了声
     if (notify && wasSpeaking) emit({ type: 'interrupted' })
@@ -590,7 +599,7 @@ export function openCascadeSession(
         }
         for (let attempt = 0; attempt < 2; attempt += 1) {
           try {
-            await deps.speak(text, signal, onAudio)
+            if ((await deps.speak(text, signal, onAudio)) === 'local') spokenLocally = true
             speakFailures = 0
             return
           } catch (error) {
