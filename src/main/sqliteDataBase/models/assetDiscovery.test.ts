@@ -58,9 +58,23 @@ describe('local asset discovery', () => {
     expect(parseAssetQuery(query)).toMatchObject({ text: query, constraints: [] })
   })
   it.each([
+    ['墙面4K贴图', '墙面贴图'],
+    ['地面 4K 贴图', '地面贴图'],
+    ['brick materials 4k', 'brickmaterials']
+  ])('「%s」的 4K 是贴图大小，不是面数、材质数', (query, text) => {
+    const parsed = parseAssetQuery(query)
+    expect(parsed.constraints).toMatchObject([{ field: 'pixels', op: '=', value: 4096 }])
+    expect(parsed.text.replace(/\s/g, '')).toBe(text)
+  })
+  it('「地面2048」不当面数', () => {
+    expect(parseAssetQuery('地面2048').constraints).toEqual([])
+  })
+  it.each([
     ['5000面的椅子', '=', 5000],
     ['1万面的椅子', '=', 10000],
-    ['低于50面的椅子', '<', 50]
+    ['低于50面的椅子', '<', 50],
+    ['面数5000的椅子', '=', 5000],
+    ['面低于5k的椅子', '<', 5000]
   ])('「%s」仍按面数找', (query, op, value) => {
     expect(parseAssetQuery(query).constraints).toMatchObject([{ field: 'triangles', op, value }])
   })

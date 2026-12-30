@@ -200,9 +200,15 @@ export function parseAssetQuery(query: string): DiscoveryQuery {
     .replace(lengthPattern, (raw, field, pre, a, u, b, v, post, tail) =>
       capture(raw, field || tail || '高', pre || post, a, u, b, v)
     )
-    .replace(numberPattern, (raw, field, pre, a, u, b, v, tail, post) =>
-      field || tail ? capture(raw, field || tail, pre || post, a, u, b, v) : raw
-    )
+    .replace(numberPattern, (raw, field, pre, a, u, b, v, tail, post) => {
+      if (!pre && !post && !a && field) {
+        // 「墙面4K贴图」「地面2048」：前面的「面」是墙面、地面的面，数字说的是贴图大小
+        if (field === '面') return raw
+        // 「brick materials 4k」同理。材质个数不会写成几 K
+        if (/^(?:材质|materials?)/i.test(field) && /^k$/i.test(v ?? '')) return raw
+      }
+      return field || tail ? capture(raw, field || tail, pre || post, a, u, b, v) : raw
+    })
   text = text
     .replace(
       /(?:开启了?|启用了?|支持|未开启|未启用|关闭了?|禁用|无|non-)?\s*nanite(?:已开启|已关闭)?/gi,
