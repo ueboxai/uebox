@@ -675,8 +675,6 @@ First work out why the install failed from the output above. If you can run comm
       },
       musicApi: 'Music API',
       videoApi: 'Video API',
-      relayVideoHint:
-        'Available models depend on the list returned by your relay. Duration, resolution and reference media can affect the cost. Drafts and upgrades are billed separately. Use public URLs or upload local files through your configured object storage.',
       videoApis: {
         'ark-video': 'Volcengine Ark Seedance',
         'minimax-video': 'MiniMax Hailuo',

@@ -680,8 +680,6 @@ export default {
       },
       musicApi: '音乐接口',
       videoApi: '视频接口',
-      relayVideoHint:
-        '可用型号取决于中转站返回的模型列表。时长、分辨率和参考素材会影响费用，样片和转正片分别计费。可使用公网链接，本地素材会上传到你配置的对象存储。',
       videoApis: {
         'ark-video': '火山方舟 Seedance（即梦）',
         'minimax-video': 'MiniMax 海螺',
