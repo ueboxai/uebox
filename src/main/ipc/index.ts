@@ -24,7 +24,7 @@ import { registerVisionIPC } from './vision'
 import { registerAttachmentIPC } from './attachment'
 import { registerRealtimeVoiceIPC } from './realtimeVoice'
 import { registerSkyIPC } from '../sky/ipc'
-import { registerSpeechToTextIPC } from './speechToText'
+import { registerSpeechToTextIPC, yieldDictationToCall } from './speechToText'
 import { registerBuiltinSttIPC } from './builtinStt'
 import { registerComposerDictationIPC } from '../composerDictation'
 import { registerVideoThumbnailIPC } from './videoThumbnail'
@@ -122,7 +122,7 @@ export function registerAllIPC(setAppIconTheme: SetAppIconTheme): void {
   registerAttachmentIPC()
 
   // 注册实时语音连接 IPC
-  registerRealtimeVoiceIPC()
+  registerRealtimeVoiceIPC(yieldDictationToCall)
   registerSkyIPC()
 
   // 注册语音识别（听写）IPC。和上面那条是两条独立的连接，见 speechToText.ts

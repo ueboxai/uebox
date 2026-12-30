@@ -2224,8 +2224,9 @@ namespace UALUi
 		void ReplyStuck(const TCHAR* Field, const FString& Title)
 		{
 			const TSharedPtr<FJsonObject> Data = MakeShared<FJsonObject>();
-			Data->SetBoolField(TEXT("ok"), true);
-			Data->SetBoolField(TEXT("handled"), true);
+		Data->SetBoolField(TEXT("ok"), false);
+		Data->SetBoolField(TEXT("handled"), false);
+		Data->SetStringField(TEXT("error"), Field);
 			if (Title.IsEmpty())
 			{
 				Data->SetBoolField(Field, true);
@@ -4178,11 +4179,12 @@ namespace UALUi
 			// 刚拖过的数值框自己占着焦点，再给一次它不会切成能打字的样子
 			LeaveFocus(Target.ToSharedRef());
 		}
+		const TWeakPtr<SWidget> Requested = Target;
 		FSlateApplication::Get().SetKeyboardFocus(Target, EFocusCause::SetDirectly);
 
 		const double Since = FPlatformTime::Seconds();
 		KeepDrawing();
-		EachFrame([Action, Typing, Since]()
+		EachFrame([Action, Typing, Since, Requested]()
 		{
 			const TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetKeyboardFocusedWidget();
 			if (!Focused.IsValid() || !IsEditor(*Focused))
@@ -4193,6 +4195,14 @@ namespace UALUi
 					return true;
 				}
 				Action->Refuse(TEXT("not_editable"));
+				return false;
+			}
+			// 数值框会将焦点转给内部编辑框。只接受原控件或它的子控件。
+			const TSharedPtr<SWidget> Original = Requested.Pin();
+			const FWidgetPath FocusPath = PathOf(Focused.ToSharedRef());
+			if (!Original.IsValid() || !FocusPath.IsValid() || !FocusPath.ContainsWidget(Original.Get()) || !IsPathEnabled(FocusPath))
+			{
+				Action->Refuse(TEXT("interrupted"));
 				return false;
 			}
 			bool bTyped = false;
@@ -4375,7 +4385,7 @@ bool FUAL_UiCommands::RunInDialog(TFunction<void()> Work)
 	return true;
 }
 
-bool FUAL_UiCommands::ShouldWait(const FString& Method)
+bool FUAL_UiCommands::BlockedByDialog(const FString& Method)
 {
 	return !Method.StartsWith(TEXT("ui.")) && FSlateApplication::IsInitialized() && UALUi::InOwnDialog();
 }

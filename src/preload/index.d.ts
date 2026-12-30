@@ -2494,7 +2494,10 @@ declare global {
         text: string
       ) => Promise<{ success: boolean; data: undefined; error?: string }>
       clearMemory: () => Promise<{ success: boolean; data: undefined; error?: string }>
-      forgetRoutine: (name: string) => Promise<{ success: boolean; data: boolean; error?: string }>
+      forgetRoutine: (
+        name: string,
+        project?: string
+      ) => Promise<{ success: boolean; data: boolean; error?: string }>
     }
     /** 实时语音连接。密钥只在主进程，渲染层只负责麦克风与喇叭 */
     realtimeVoice: {
@@ -2537,10 +2540,10 @@ declare global {
         | { ok: false; reason: 'unconfigured' | 'failed'; error: string }
       >
       /** 「按住说话」松手了：别等静音判停，现在就转写 */
-      commitAudio: () => Promise<{ ok: true }>
-      stop: () => Promise<{ ok: true }>
+      commitAudio: (connectionId: number) => Promise<{ ok: true }>
+      stop: (connectionId?: number) => Promise<{ ok: true }>
       playbackReady: (connectionId: number) => void
-      sendAudio: (base64: string) => void
+      sendAudio: (base64: string, connectionId?: number) => void
       sendText: (text: string) => void
       /** 防冷场开关（偏好设置 → 语音助手） */
       setAntiSilence: (enabled: boolean) => void
@@ -3547,6 +3550,8 @@ declare global {
         /** 按码拒绝（如 SESSION_BUSY）时带，渲染层查文案用；error 原文始终保留给日志 */
         code?: AgentStartRejectionCode
         error?: string
+        /** 已通过运行中错误事件收尾，仍须等 released 才能发送下一条。 */
+        pendingStop?: boolean
         modelId?: string
         providerId?: string
         toolCount?: number
@@ -3569,6 +3574,8 @@ declare global {
         /** 按码拒绝（如 SESSION_BUSY）时带，渲染层查文案用；error 原文始终保留给日志 */
         code?: AgentStartRejectionCode
         error?: string
+        /** 同 execute，停止未确认时会话仍被占用。 */
+        pendingStop?: boolean
         restoredMessages?: number
       }>
       /**
@@ -3647,6 +3654,7 @@ declare global {
        */
       stop: (args: {
         sessionId: string
+        pendingOnly?: boolean
       }) => Promise<{ success: boolean; drained?: boolean; error?: string }>
       /** 当前被 agent 独占的资产。界面上那个「AI 锁定了 N 个资产」读它 */
       locks: () => Promise<{

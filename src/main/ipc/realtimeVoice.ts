@@ -432,11 +432,12 @@ function speakProgress(
  * 所以听写照旧让路（回 `busy`，界面退回打字），和这一档出现之前一模一样。
  */
 export function isRealtimeVoiceBusy(): boolean {
-  return active !== null
+  return active !== null || startingSender !== null
 }
 
 function stop(): void {
   connectionGeneration += 1
+  startingSender = null
   const previous = active
   active = null
   previous?.handle.close()
@@ -693,7 +694,7 @@ function activatePlayback(): void {
   taskBus.briefOnReconnect()
 }
 
-export function registerRealtimeVoiceIPC(): void {
+export function registerRealtimeVoiceIPC(yieldDictation?: () => void): void {
   bindSkyVoice({
     speak: (text) => {
       if (!active || !floor.active || !desktopVoiceActive(active.sender)) return false
@@ -796,25 +797,18 @@ export function registerRealtimeVoiceIPC(): void {
       yieldSessionTo(event.sender.id)
       // 不 await：任务要等用户先开口交代，那是几秒之后的事，别拿它拖首字
       void primeToolRisks()
-      let generation = connectionGeneration
+      const generation = connectionGeneration
       startingSender = event.sender.id
       try {
+        yieldDictation?.()
         // 跨 IPC 的值过一遍：两个都是字符串才算数，不然按没给处理（用默认模型）
         const brain =
           typeof args?.brain?.providerId === 'string' && typeof args.brain.modelId === 'string'
             ? { providerId: args.brain.providerId, modelId: args.brain.modelId }
             : undefined
         const sky = desktopVoiceActive(event.sender)
-        const binding = await resolveRealtimeBinding(brain, sky).finally(() => {
-          if (startingSender === event.sender.id) startingSender = null
-        })
+        const binding = await resolveRealtimeBinding(brain, sky)
         if (generation !== connectionGeneration) return { ok: false, error: '语音连接已取消。' }
-        // 等密钥的这一下里 Spotlight 的听写可能已经开起来了（它不动代数）。通话优先：
-        // 把它让掉再接着开，不然两路同时挂在 `active` 上，先开的那路成了没人管的孤儿
-        if (active) {
-          yieldSessionTo(event.sender.id)
-          generation = connectionGeneration
-        }
         const sender = event.sender
         const history = selectConversationHistory(args?.history)
         const { handle, audio } = openSession(
@@ -890,6 +884,8 @@ export function registerRealtimeVoiceIPC(): void {
             ? { code: 'unconfigured' as const }
             : {})
         }
+      } finally {
+        if (generation === connectionGeneration) startingSender = null
       }
     }
   )
@@ -918,24 +914,24 @@ export function registerRealtimeVoiceIPC(): void {
      * 顺手的操作不该有这么重的副作用。Spotlight 收到 busy 会退回普通打字模式，
      * 连图标都退回放大镜，用户看得出来这会儿没在听。
      */
-    if (active) return { ok: false as const, reason: 'busy' as const }
+    // 正在接通也算占用，不能把通话的 startingSender 改成听写窗口。
+    if (isRealtimeVoiceBusy()) return { ok: false as const, reason: 'busy' as const }
 
     const generation = connectionGeneration
     let binding: Awaited<ReturnType<typeof resolveRealtimeBinding>>
     startingSender = event.sender.id
     try {
-      binding = await resolveRealtimeBinding().finally(() => {
-        if (startingSender === event.sender.id) startingSender = null
-      })
+      binding = await resolveRealtimeBinding()
     } catch (error) {
       return {
         ok: false as const,
         reason: 'unconfigured' as const,
         error: error instanceof Error ? error.message : String(error)
       }
+    } finally {
+      if (generation === connectionGeneration) startingSender = null
     }
-    // 等密钥的这一下里，助手页的通话可能已经接上了（它不动代数，只看 active）——
-    // 再接着开就会把它的 `active` 盖掉，那通电话变成没人管的孤儿、一直计费
+    // 等密钥时若已被通话接管，旧请求不再开麦。
     if (generation !== connectionGeneration || active) {
       return { ok: false as const, reason: 'busy' as const }
     }
@@ -1027,13 +1023,14 @@ export function registerRealtimeVoiceIPC(): void {
    * 通话那一路靠服务端 VAD 分轮，手动截断会把一句还没说完的话切掉 ——
    * 所以那边没有对应的界面入口。
    */
-  ipcMain.handle('realtime-voice:commit-audio', (event) => {
-    if (!active || active.sender.id !== event.sender.id) return { ok: true }
+  ipcMain.handle('realtime-voice:commit-audio', (event, connectionId: number) => {
+    if (!active || active.sender.id !== event.sender.id || connectionId !== connectionGeneration)
+      return { ok: true }
     active.handle.commitAudio?.()
     return { ok: true }
   })
 
-  ipcMain.on('realtime-voice:audio', (event, base64: string) => {
+  ipcMain.on('realtime-voice:audio', (event, base64: string, connectionId?: number) => {
     /*
      * 查 sender，理由和 `:text` `:floor` 那几条一样，但这一条更要紧：被抢掉的
      * 那一头要过几十毫秒才停得下来（`stop()` 里还夹着一次 `AudioContext.close()`），
@@ -1041,6 +1038,7 @@ export function registerRealtimeVoiceIPC(): void {
      * 那路会话里，跟新主人的第一句话混在一起 —— 转写出来是两个人在同时说话。
      */
     if (!active || active.sender.id !== event.sender.id) return
+    if (connectionId !== undefined && connectionId !== connectionGeneration) return
     active.handle.appendAudio(base64)
   })
 
@@ -1398,7 +1396,10 @@ export function registerRealtimeVoiceIPC(): void {
    * 不是自己的会话就什么都不做，但照样回 `ok` —— 对调用方来说「我这一路停了」
    * 是真的（它本来就没有一路），回错误只会让它去处置一件不存在的事。
    */
-  ipcMain.handle('realtime-voice:stop', (event) => {
+  ipcMain.handle('realtime-voice:stop', (event, connectionId?: number) => {
+    // 同一窗口从听写切到通话，旧听写松手或关闭麦克风的回调可能最后才到。
+    // 通话在连接中也允许用户挂断，那时还没拿到连接编号。
+    if (connectionId !== undefined && connectionId !== connectionGeneration) return { ok: true }
     if (active && active.sender.id !== event.sender.id) return { ok: true }
     // 还没开好、是别的窗口在开：不是你的，别取消（比如被让掉的 Spotlight 收尾时顺手来一句 stop）
     if (!active && startingSender !== null && startingSender !== event.sender.id) {

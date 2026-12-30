@@ -73,6 +73,15 @@ async function composer(props: Record<string, unknown> = {}): Promise<VueWrapper
 }
 
 describe('运行中的停止键', () => {
+  it('未确认停止的任务在输出结束后仍可重试，释放后隐藏', async () => {
+    const wrapper = await composer({ isGenerating: false, stopPending: true })
+    await wrapper.get('.stop-btn').trigger('click')
+    expect(wrapper.emitted('stop')).toHaveLength(1)
+    await wrapper.setProps({ stopPending: false })
+    expect(wrapper.find('.stop-btn').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('输入框为空时只有停止键', async () => {
     const wrapper = await composer({ isGenerating: true })
     expect(wrapper.find('.stop-btn').exists()).toBe(true)

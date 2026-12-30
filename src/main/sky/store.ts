@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import type { SkyMemory, SkyRoutine } from '../../shared/sky'
+import { projectPathKey } from '../agent-v3/core/projectPathKey'
 
 /**
  * Sky 记住的事和存下来的做法。真相源就是磁盘上这两个 JSON 文件，用户能拷走、能直接改。
@@ -132,17 +133,21 @@ export class SkyStore {
 
   async saveRoutine(name: string, steps: string, project?: string): Promise<void> {
     await this.routines.update((items) => [
-      ...items.filter((item) => item.name !== name),
+      ...items.filter(
+        (item) => item.name !== name || projectPathKey(item.project) !== projectPathKey(project)
+      ),
       { name, steps, at: Date.now(), ...(project ? { project } : {}) }
     ])
   }
 
-  async forgetRoutine(name: string): Promise<boolean> {
+  async forgetRoutine(name: string, project?: string): Promise<boolean> {
     let found = false
     await this.routines.update((items) =>
       items.filter((item) => {
-        if (item.name === name) found = true
-        return item.name !== name
+        if (item.name !== name || projectPathKey(item.project) !== projectPathKey(project))
+          return true
+        found = true
+        return false
       })
     )
     return found

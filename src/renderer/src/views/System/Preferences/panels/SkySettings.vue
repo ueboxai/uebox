@@ -133,8 +133,8 @@ function clearMemory(): void {
   })
 }
 
-async function forgetRoutine(name: string): Promise<void> {
-  await save(() => skyAPI.forgetRoutine(name))
+async function forgetRoutine(name: string, project?: string): Promise<void> {
+  await save(() => skyAPI.forgetRoutine(name, project))
   await loadMemory()
 }
 </script>
@@ -230,13 +230,19 @@ async function forgetRoutine(name: string): Promise<void> {
         <span>{{ $t('profile.voice.sky.routines') }}</span>
       </div>
       <ul class="items">
-        <li v-for="item in store.routines" :key="item.name" class="item">
-          <span class="name" :title="item.steps">{{ item.name }}</span>
+        <li
+          v-for="item in store.routines"
+          :key="JSON.stringify([item.project, item.name])"
+          class="item"
+        >
+          <span class="name" :title="item.steps"
+            >{{ item.name }}<template v-if="item.project"> · {{ item.project }}</template></span
+          >
           <AppButton
             variant="text"
             size="small"
             :aria-label="$t('profile.voice.sky.remove', { name: item.name })"
-            @click="forgetRoutine(item.name)"
+            @click="forgetRoutine(item.name, item.project)"
           >
             {{ $t('profile.voice.terms.remove') }}
           </AppButton>

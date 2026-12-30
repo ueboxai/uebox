@@ -79,8 +79,8 @@ public:
 	 * 响应: { ok, handled, target?, gone?, opened? }
 	 *   target  点完重新读的，含 value；gone 表示控件随之消失（菜单项点完菜单就关了）
 	 *   opened  新出现的窗口、菜单或面板的名字
-	 *   弹出对话框时先回 { ok, handled, modal: 标题 }，对话框开着时 ui.* 照常可用，其余命令等它关了再执行
-	 *   编辑器十秒没缓过来回 { ok, handled, busy: true }
+	 *   弹出对话框时回 { ok: false, handled: false, modal: 标题 }，此时 ui.* 照常可用，其余命令返回 409
+	 *   编辑器十秒没缓过来回 { ok: false, handled: false, busy: true }
 	 * 没点成: { ok: false, error }，error: unknown_id / gone / hidden / disabled / no_expander / outside（坐标不在编辑器窗口上）
 	 */
 	static void Handle_Press(const TSharedPtr<FJsonObject>& Payload, const FString RequestId);
@@ -112,8 +112,8 @@ public:
 	/** ui.press 弹出的对话框开着时，把这件事排进对话框自己的循环里执行。没有这样的对话框就回 false，什么也不做 */
 	static bool RunInDialog(TFunction<void()> Work);
 
-	/** ui.press 弹出的对话框还开着，这条命令得等 */
-	static bool ShouldWait(const FString& Method);
+	/** 对话框开着时拒绝非 UI 请求，避免过期操作延迟执行。 */
+	static bool BlockedByDialog(const FString& Method);
 
 	/**
 	 * 接下来几秒别给编辑器降速。

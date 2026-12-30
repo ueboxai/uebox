@@ -54,6 +54,53 @@ it('随包插件注册按键和输入命令，输入结果使用控件实际读�
   expect(s.base.type).not.toHaveBeenCalled()
 })
 
+it.each([
+  { ok: true, handled: true, modal: 'Save' },
+  { ok: false, handled: false, modal: true },
+  { ok: true, handled: true, busy: true },
+  { ok: false, handled: false, busy: true }
+])('阻塞时不确认写入，也不改用系统键盘重试 %o', async (reply) => {
+  const s = setup(reply)
+  const result = await s.hands.type('250', target)
+  expect(result).toMatchObject({ ok: false, state: 'pending' })
+  expect(result.detail).toContain('待确认')
+  expect(result.detail).not.toContain('已经确认')
+  expect(s.base.type).not.toHaveBeenCalled()
+})
+
+it('插件仅向目标控件及子控件输入，弹窗期间拒绝排队执行非 UI 请求', () => {
+  const dir = 'plugin/UnrealAgentLink/Source/UnrealAgentLink/Private/Commands/'
+  const ui = readFileSync(dir + 'UAL_UiCommands.cpp', 'utf8')
+  const guard = ui.indexOf('FocusPath.ContainsWidget(Original.Get())')
+  expect(guard).toBeGreaterThan(0)
+  expect(ui.indexOf('SendText(Focused.ToSharedRef(), Typing)')).toBeGreaterThan(guard)
+  const handler = readFileSync(dir + 'UAL_CommandHandler.cpp', 'utf8')
+  const blocked = handler.slice(
+    handler.indexOf('if (FUAL_UiCommands::BlockedByDialog'),
+    handler.indexOf('const FHandlerFunc* Handler = CommandMap.Find')
+  )
+  expect(blocked).toContain('SendError(RequestId, 409')
+  expect(blocked).not.toContain('AddTicker')
+})
+
+it('派发后丢失回执时不回退到模拟鼠标，派发前的权限错误仍原样返回', async () => {
+  const s = setup(undefined)
+  s.call.mockRejectedValueOnce(new Error('request timed out'))
+  await expect(s.hands.click(target)).resolves.toMatchObject({ ok: false, state: 'pending' })
+  expect(s.base.click).not.toHaveBeenCalled()
+  const denied = withEditor({} as SkyHands, () => {
+    throw new Error('disabled')
+  })
+  await expect(denied.click(target)).rejects.toThrow('disabled')
+})
+
+it('没有连接时保留发送前的错误，不误记为已操作', async () => {
+  const s = setup(undefined)
+  s.call.mockRejectedValueOnce(Object.assign(new Error('offline'), { code: 'E_CLIENT_NOT_FOUND' }))
+  await expect(s.hands.click(target)).rejects.toThrow('offline')
+  expect(s.base.click).not.toHaveBeenCalled()
+})
+
 it('灰的不点；控件没反应就让人看画面', async () => {
   const off = setup({ ok: false, error: 'disabled' })
   await expect(off.hands.click(target)).resolves.toMatchObject({

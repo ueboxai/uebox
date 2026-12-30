@@ -202,6 +202,7 @@
           ref="composerRef"
           :follow-up-suggestion="followUpSuggestion"
           :is-generating="isGenerating"
+          :stop-pending="!!agentStreamStore.pendingStopFor(sid)"
           :is-image-generation-mode="isImageGenerationMode"
           :is-agent-mode="true"
           :ask-mode="askModeRef"
@@ -1963,6 +1964,11 @@ function handleBubbleStop(): void {
  * 和点球体一样。
  */
 function handleComposerStop(): void {
+  if (agentStreamStore.pendingStopFor(sid.value)) {
+    // 重试只处理未确认的停止，保留新排队的话，也不打断通话。
+    void stopAgent()
+    return
+  }
   if (
     !agentStreamStore.isStreaming(sid.value) &&
     voice.active.value &&

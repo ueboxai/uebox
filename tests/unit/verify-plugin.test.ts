@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 // @ts-expect-error -- The package-format module has no TypeScript declaration.
@@ -164,6 +164,8 @@ describe('verify:plugin command', () => {
     const root = initTempGitRepo(repos, 'ual-verify-plugin-cmd-')
     writeRepoFile(root, 'plugin/UnrealAgentLink/UnrealAgentLink.uplugin', '{"VersionName":"1.0.0"}')
     writeRepoFile(root, PLUGIN_SOURCE, 'base')
+    const parser = 'src/main/utils/launcherInstallations.ts'
+    writeRepoFile(root, parser, readFileSync(join(import.meta.dirname, '../..', parser), 'utf8'))
     writeRepoFile(root, '.gitignore', 'node_modules\nresources/plugins\n')
     copyPluginScripts(root, [
       'build-plugin.mjs',

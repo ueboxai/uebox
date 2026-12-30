@@ -67,3 +67,63 @@ it('看用户做一遍，归纳成步骤存下来，换个说法也能照着做'
   expect((await routines.forget('加碰撞')).ok).toBe(true)
   expect((await routines.run('加碰撞', undefined)).ok).toBe(false)
 })
+
+it('跨工程同名操作互不覆盖，模糊匹配和删除只在当前工程生效', async () => {
+  let project = 'H:/A'
+  const routines = new SkyRoutines({
+    store,
+    project: () => project,
+    edits: async () => [],
+    latest: () => undefined,
+    summarize: async () => ''
+  })
+  await store.saveRoutine('建灯光', '步骤 A', project)
+  project = 'H:/B'
+  expect((await routines.run('灯光', undefined)).ok).toBe(false)
+  expect((await routines.forget('建灯光')).ok).toBe(false)
+  await store.saveRoutine('建灯光', '步骤 B', project)
+  expect(await store.listRoutines()).toHaveLength(2)
+  expect((await routines.run('灯光', undefined)).detail).toContain('步骤 B')
+  expect((await routines.forget('建灯光')).ok).toBe(true)
+  project = 'h:/a/Game.uproject'
+  expect((await routines.run('建灯光', undefined)).detail).toContain('步骤 A')
+})
+
+it('读取演示起点时取消，迟到的记录不能重开采集', async () => {
+  const edits = Promise.withResolvers<string[]>()
+  const routines = new SkyRoutines({
+    store,
+    project: () => 'H:/A',
+    edits: () => edits.promise,
+    latest: () => undefined,
+    summarize: async () => ''
+  })
+  const opening = routines.record('布光', new AbortController().signal)
+  routines.cancel()
+  edits.resolve([])
+  expect((await opening).ok).toBe(false)
+  expect(routines.recordingName).toBeUndefined()
+})
+
+it('超时后不再读取撤销记录和画面，也不发给模型', async () => {
+  let now = 0
+  const edits = vi.fn(async () => ['before'])
+  const latest = vi.fn()
+  const summarize = vi.fn()
+  const routines = new SkyRoutines({
+    store,
+    project: () => 'H:/A',
+    edits,
+    latest,
+    summarize,
+    now: () => now
+  })
+  const { signal } = new AbortController()
+  await routines.record('灯光', signal)
+  now = 600_000
+  expect((await routines.stop('灯光', signal)).ok).toBe(false)
+  expect(routines.recordingName).toBeUndefined()
+  expect(edits).toHaveBeenCalledOnce()
+  expect(latest).not.toHaveBeenCalled()
+  expect(summarize).not.toHaveBeenCalled()
+})

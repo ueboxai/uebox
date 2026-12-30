@@ -7,13 +7,23 @@ const enabled = vi.fn(() => false)
 let scope: 'screen' | 'editor' = 'editor'
 let connection: string | undefined
 const prompts: string[] = []
+let script = 'done'
+let escape: (() => void) | undefined
 const callDriver = vi.fn()
 const callEditor = vi.fn(async (command: string) =>
   command === 'ui.process' ? { pid: 10 } : undefined
 )
 vi.mock('electron', () => ({
   app: { getPath: () => '' },
-  globalShortcut: { register: () => true, unregister: vi.fn() },
+  globalShortcut: {
+    register: (key: string, callback: () => void) => {
+      if (key === 'Escape') escape = callback
+      return true
+    },
+    unregister: (key: string) => {
+      if (key === 'Escape') escape = undefined
+    }
+  },
   screen: { getCursorScreenPoint: () => ({ x: 20, y: 20 }), dipToScreenPoint: (p: unknown) => p }
 }))
 vi.mock('../appSettingsManager', () => ({
@@ -49,7 +59,7 @@ vi.mock('./think', () => ({
     open = vi.fn()
     async *think({ messages }: { messages: BrainMessage[] }): AsyncIterable<string> {
       prompts.push(messages.at(-1)!.text)
-      yield 'done'
+      yield script
     }
   }
 }))
@@ -69,7 +79,7 @@ vi.mock('./eye', () => ({
   }))
 }))
 vi.mock('./takeover', () => ({
-  electronTakeover: vi.fn(async () => ({ onTake: () => vi.fn(), stop: vi.fn() }))
+  electronTakeover: vi.fn(async () => ({ onTake: () => vi.fn(), start: vi.fn(), stop: vi.fn() }))
 }))
 
 it('电脑权限关闭时主进程拒绝启动，不创建截屏或输入监听', async () => {
@@ -79,6 +89,31 @@ it('电脑权限关闭时主进程拒绝启动，不创建截屏或输入监听'
   await expect(openSky(vi.fn())).rejects.toThrow('sky.computerDisabled')
   expect(electronEye).not.toHaveBeenCalled()
   expect(electronTakeover).not.toHaveBeenCalled()
+})
+
+it('Sky 开始演示后回到空闲，Esc 仍能取消采集并释放快捷键', async () => {
+  const { openSky } = await import('./index')
+  const { currentSky, closeSky } = await import('./current')
+  enabled.mockReturnValue(true)
+  script = 'routine record "布光"\ndone'
+  const send = vi.fn()
+  try {
+    await openSky(send)
+    await currentSky()!.brain.hear('看我演示布光')
+    expect(currentSky()!.needsEscape).toBe(true)
+    expect(escape).toBeDefined()
+    escape?.()
+    expect(send).toHaveBeenCalledWith({ type: 'stop-tasks' })
+    expect(currentSky()!.needsEscape).toBe(false)
+    expect(escape).toBeUndefined()
+  } finally {
+    closeSky()
+    enabled.mockReturnValue(false)
+    script = 'done'
+    callDriver.mockClear()
+    callEditor.mockClear()
+    prompts.length = 0
+  }
 })
 
 it.each(['editor', 'screen'] as const)('%s 模式下只把授权窗口交给模型', async (mode) => {

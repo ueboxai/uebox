@@ -33,7 +33,7 @@ export const skyAPI = {
   async clearMemory(): Promise<void> {
     unwrapResult(await window.api.sky.clearMemory())
   },
-  async forgetRoutine(name: string): Promise<void> {
-    unwrapResult(await window.api.sky.forgetRoutine(name))
+  async forgetRoutine(name: string, project?: string): Promise<void> {
+    unwrapResult(await window.api.sky.forgetRoutine(name, project))
   }
 }

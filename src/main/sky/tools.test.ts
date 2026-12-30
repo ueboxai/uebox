@@ -7,6 +7,8 @@ vi.mock('../services/project', () => ({
 }))
 vi.mock('../agent-v3/tools/registry', () => ({
   buildAllTools: () => [
+    { name: 'ue_run_console_command', unrealBox: { risk: 'destructive' } },
+    { name: 'ue_destroy_actor', unrealBox: { risk: 'destructive' } },
     {
       name: 'ue_locate',
       unrealBox: {},
@@ -30,6 +32,13 @@ const { finished, SkyTools } = await import('./tools')
 
 const a = { connectionId: 'a', projectPath: 'H:/A', projectName: 'A', connectedAt: 1 }
 const b = { connectionId: 'b', projectPath: 'H:/B', projectName: 'B', connectedAt: 2 }
+
+it('通用控制台命令必须倒数，能撤销的关卡 Actor 删除仍能直接操作', async () => {
+  const tools = new SkyTools()
+  await tools.load([])
+  expect(tools.risk('ue_run_console_command', { command: 'stat fps' })).toBe('destructive')
+  expect(tools.risk('ue_destroy_actor', {})).toBe('mutating')
+})
 
 it('普通切图仍由插件检查脏包，强制切图保留注册表的破坏性风险', async () => {
   const tools = new SkyTools()

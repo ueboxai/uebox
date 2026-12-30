@@ -1,4 +1,5 @@
-import type { SkyFrame } from '../../shared/sky'
+import type { SkyFrame, SkyRoutine } from '../../shared/sky'
+import { projectPathKey } from '../agent-v3/core/projectPathKey'
 import type { SkyActResult } from './contracts'
 import type { SkyStore } from './store'
 
@@ -22,6 +23,7 @@ export interface RoutineDeps {
     signal: AbortSignal
   ) => Promise<string>
   now?: () => number
+  onRecordingChange?: () => void
 }
 
 const FRAME_GAP_MS = 1_500
@@ -30,6 +32,7 @@ const MAX_RECORD_MS = 10 * 60_000
 
 interface Recording {
   name: string
+  project?: string
   before: string[]
   frames: SkyFrame[]
   timer: ReturnType<typeof setInterval>
@@ -38,8 +41,29 @@ interface Recording {
 
 export class SkyRoutines {
   private recording: Recording | undefined
+  private generation = 0
 
   constructor(private readonly deps: RoutineDeps) {}
+
+  async available(): Promise<SkyRoutine[]> {
+    const key = projectPathKey(this.deps.project())
+    const items = await this.deps.store.listRoutines()
+    const local = new Set(
+      items
+        .filter((item) => item.project && projectPathKey(item.project) === key)
+        .map((item) => item.name)
+    )
+    return items.filter((item) =>
+      item.project ? projectPathKey(item.project) === key : !local.has(item.name)
+    )
+  }
+
+  private expired(recording: Recording): boolean {
+    return (
+      this.now() - recording.startedAt >= MAX_RECORD_MS ||
+      projectPathKey(this.deps.project()) !== projectPathKey(recording.project)
+    )
+  }
 
   get recordingName(): string | undefined {
     return this.recording?.name
@@ -47,15 +71,25 @@ export class SkyRoutines {
 
   async record(name: string, signal: AbortSignal): Promise<SkyActResult> {
     this.cancel()
+    const generation = this.generation
+    const project = this.deps.project()
     const before = await this.deps.edits(signal)
+    if (
+      signal.aborted ||
+      generation !== this.generation ||
+      projectPathKey(project) !== projectPathKey(this.deps.project())
+    ) {
+      return { ok: false, detail: '演示已取消或工程已切换' }
+    }
     const frames: SkyFrame[] = []
     const recording: Recording = {
       name,
+      project,
       before,
       frames,
       startedAt: this.now(),
       timer: setInterval(() => {
-        if (this.now() - recording.startedAt > MAX_RECORD_MS) return clearInterval(recording.timer)
+        if (this.expired(recording)) return this.cancel()
         const frame = this.deps.latest()
         if (!frame || frame.id === frames.at(-1)?.id) return
         frames.push(frame)
@@ -66,6 +100,7 @@ export class SkyRoutines {
       }, FRAME_GAP_MS)
     }
     this.recording = recording
+    this.deps.onRecordingChange?.()
     return { ok: true, detail: '开始看了。让用户做一遍，他说好了再 routine stop' }
   }
 
@@ -73,7 +108,13 @@ export class SkyRoutines {
     const { recording } = this
     if (!recording) return { ok: false, detail: '没有在看用户操作，要先 routine record' }
     this.cancel()
+    const generation = this.generation
+    const invalid = (): boolean =>
+      signal.aborted || generation !== this.generation || this.expired(recording)
+    const expired = { ok: false, detail: '演示已取消、超时或工程已切换，请重新开始演示' }
+    if (invalid()) return expired
     const edits = added(recording.before, await this.deps.edits(signal))
+    if (invalid()) return expired
     const last = this.deps.latest()
     const frames =
       last && last.id !== recording.frames.at(-1)?.id
@@ -83,13 +124,14 @@ export class SkyRoutines {
       return { ok: false, detail: '没看到用户做了什么改动，请他再做一遍' }
     }
     const steps = (await this.deps.summarize({ name, edits, frames }, signal)).trim()
+    if (invalid()) return expired
     if (!steps) return { ok: false, detail: '没归纳出步骤，请他再做一遍' }
-    await this.deps.store.saveRoutine(name, steps, this.deps.project())
+    await this.deps.store.saveRoutine(name, steps, recording.project)
     return { ok: true, detail: `学会了「${name}」：\n${steps}\n用一两句话跟用户核对` }
   }
 
   async run(name: string, note: string | undefined): Promise<SkyActResult> {
-    const routines = await this.deps.store.listRoutines()
+    const routines = await this.available()
     const routine =
       routines.find((item) => item.name === name) ??
       only(routines.filter((item) => item.name.includes(name) || name.includes(item.name)))
@@ -104,13 +146,17 @@ export class SkyRoutines {
   }
 
   async forget(name: string): Promise<SkyActResult> {
-    const found = await this.deps.store.forgetRoutine(name)
+    const routine = (await this.available()).find((item) => item.name === name)
+    const found = !!routine && (await this.deps.store.forgetRoutine(name, routine.project))
     return { ok: found, detail: found ? '忘掉了' : `没有「${name}」` }
   }
 
   cancel(): void {
-    clearInterval(this.recording?.timer)
+    this.generation++
+    if (!this.recording) return
+    clearInterval(this.recording.timer)
     this.recording = undefined
+    this.deps.onRecordingChange?.()
   }
 
   private now(): number {

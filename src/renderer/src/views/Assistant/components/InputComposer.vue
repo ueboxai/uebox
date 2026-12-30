@@ -680,7 +680,7 @@
           手边那颗是发出去；想掐掉这一轮也不用先把草稿删掉。
         -->
           <AppButton
-            v-if="props.isGenerating"
+            v-if="props.isGenerating || props.stopPending"
             variant="primary"
             shape="circle"
             class="stop-btn"
@@ -980,6 +980,7 @@ const props = defineProps<{
   disabled?: boolean
   isImageGenerationMode?: boolean
   isGenerating?: boolean
+  stopPending?: boolean
   isAgentMode?: boolean
   /** 是否处于 Ask 模式（只读模式） */
   askMode?: boolean

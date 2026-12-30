@@ -71,7 +71,7 @@ export interface SkyActResult {
   /** 给模型看的一句话：做了什么、没做成是因为什么 */
   detail: string
   /** `sent`：发出去了但没人能证实，要看画面变没变才知道 */
-  state?: 'done' | 'sent' | 'failed'
+  state?: 'done' | 'sent' | 'pending' | 'failed'
   /** 动的是哪一块：目标窗口的位置 */
   area?: SkyRect
 }

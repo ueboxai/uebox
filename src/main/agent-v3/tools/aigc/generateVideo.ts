@@ -324,8 +324,6 @@ async function resolveReferenceLinks(
   }
 
   for (const file of local) {
-    const denied = assertPathAllowed(file)
-    if (denied) return { problem: denied }
     const stat = await fs.stat(file).catch(() => null)
     if (!stat?.isFile() || !stat.size) return { problem: `参考素材读不到或为空：${file}。` }
     if (
@@ -765,6 +763,21 @@ reference 是「照着这个风格/主体重新画」。不确定就问用户，
         }
       }
 
+      // 整批校验后才读取或上传第一份素材。
+      for (const file of new Set([...imagePaths, ...videoPaths, ...audioPaths, ...documents])) {
+        if (!isAbsolute(file)) continue
+        const { assertInAccessScope } = await import('../builtin/accessScope')
+        const blocked = assertPathAllowed(file)
+        if (blocked) return { isError: true, text: blocked }
+        const denied = await assertInAccessScope(file)
+        if (!denied) continue
+        if (imagePaths.includes(file)) {
+          const { isSessionAttachment } = await import('../../core/promptAttachments')
+          const { getCurrentSessionId } = await import('../../core/projectTargetContext')
+          if (await isSessionAttachment(getCurrentSessionId(), file)) continue
+        }
+        return { isError: true, text: denied }
+      }
       // 其余协议保留原来的内联图片、音频处理。视频中转素材不转 base64。
       const references = relayModel
         ? imagePaths

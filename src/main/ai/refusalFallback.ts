@@ -5,10 +5,8 @@ import type { AiProviderSettings, ModelRole, ProviderConfig } from './types'
 /**
  * 模型拒答时换一个模型重来。
  *
- * Claude 的安全分类器会误伤正常请求（「参考图 + 改写提示词」就被判成过反向工程），
- * 同一个请求再发给它结果一样，官方给的办法就是配一个接手的模型。这里不走厂商的
- * `fallbacks` 参数：它只在 Anthropic 官方端点有效，中转站未必转发；换成用户自己
- * 绑过的其他模型，哪种协议都能用。
+ * 只在原服务商的同一地址重试用户绑定的其他模型。
+ * 用户给其他角色绑定服务商，并不表示允许向它们转发当前消息或图片。
  */
 
 /** 模型拒绝回答。按内核给的 `rawStopReason` 判定，不看报错文字 */
@@ -38,13 +36,14 @@ export function takeoverBindings(
   const result: CompletionBinding[] = []
   for (const role of TAKEOVER_ROLES) {
     const binding = settings.roles[role]
-    if (!binding || seen.has(binding.modelId)) continue
+    if (!binding || binding.providerId !== refused.provider.id || seen.has(binding.modelId))
+      continue
     // 「视觉」不查能力位，理由同 findVisionCapableRole
     if (hasImages && role !== 'vision' && !bindingSeesImages(settings, binding)) continue
     const provider = settings.providers.find((item) => item.id === binding.providerId)
-    if (!provider) continue
+    if (!provider || provider.baseUrl !== refused.provider.baseUrl) continue
     seen.add(binding.modelId)
-    result.push({ provider, modelId: binding.modelId })
+    result.push({ provider: refused.provider, modelId: binding.modelId })
   }
   return result
 }

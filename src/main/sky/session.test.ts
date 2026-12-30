@@ -4,6 +4,7 @@ import type { SkyEvent, SkyFrame } from '../../shared/sky'
 import type { AiProviderSettings } from '../ai/types'
 
 import { SkySession, userEdits, type SkyParts } from './session'
+import { withEditor, type EditorCall } from './editorHands'
 import { candidates, quietest } from './think'
 
 vi.mock('../ai/piCompletion', () => ({ resolveModel: vi.fn(), assistantMessage: vi.fn() }))
@@ -92,6 +93,7 @@ function setup(replies: string[]) {
     }
   }
   const ports = {
+    armStop: vi.fn(),
     send: (event: SkyEvent) => void sent.push(event),
     speak: vi.fn<(text: string) => boolean>(() => false),
     hush: vi.fn(),
@@ -112,6 +114,33 @@ beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
 describe('SkySession', () => {
+  it('演示采集期间保留停止快捷键，自动到期后释放', async () => {
+    const s = setup(['routine record "布光"\ndone'])
+    await s.sky.brain.hear('看我演示布光')
+    expect(s.sky.brain.busy).toBe(false)
+    expect(s.ports.armStop).toHaveBeenLastCalledWith(true)
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(s.ports.armStop).toHaveBeenLastCalledWith(false)
+    s.sky.close()
+  })
+
+  it('说停止也结束演示采集，后续定时器不再读取画面', async () => {
+    const s = setup(['routine record "布光"\ndone'])
+    const latest = vi.spyOn(s.parts.eye, 'latest')
+    await s.sky.open({ disabledTools: [] })
+    s.sky.hear('看我演示布光')
+    await vi.advanceTimersByTimeAsync(100)
+    latest.mockClear()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(latest).toHaveBeenCalled()
+    s.sky.listener.final('停止')
+    latest.mockClear()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(latest).not.toHaveBeenCalled()
+    expect(s.sent).toContainEqual({ type: 'stop-tasks' })
+    s.sky.close()
+  })
+
   it('没在通话就出字幕，在通话就念；记忆和工具进提示词', async () => {
     const s = setup(['say "在呢"\ndone', 'say "好"\ndone'])
     await s.sky.open({ disabledTools: [] })
@@ -159,6 +188,96 @@ describe('SkySession', () => {
     await s.sky.brain.hear('撤回')
     expect(s.tools.undo).toHaveBeenLastCalledWith(light)
   })
+
+  it('编辑器操作尚待确认，撤回不会越过它直接退更早的工程改动', async () => {
+    const s = setup(['ue set {}\ndone', 'type "250"\ndone', 'done'])
+    Object.assign(s.parts.hands, {
+      type: async () => ({ ok: false, state: 'pending', detail: '操作结果待确认。' })
+    })
+    await s.sky.brain.hear('移动物体')
+    await s.sky.brain.hear('输入数值')
+    await s.sky.brain.hear('撤回')
+    expect(s.tools.undo).not.toHaveBeenCalled()
+    expect(s.sent).toContainEqual({ type: 'say', text: expect.stringContaining('待确认') })
+    await s.sky.brain.hear('撤回')
+    expect(s.tools.undo).toHaveBeenCalledOnce()
+  })
+
+  it('同一句话里模型重新规划并再次撤回，不算用户的第二次确认', async () => {
+    const s = setup(['ue set {}\ndone', 'type "250"\ndone', 'done', 'undo', 'undo', 'done'])
+    Object.assign(s.parts.hands, {
+      type: async () => ({ ok: false, state: 'pending', detail: '操作结果待确认。' })
+    })
+    await s.sky.brain.hear('移动物体')
+    await s.sky.brain.hear('输入数值')
+    await s.sky.brain.hear('帮我把最后那个操作撤掉吧')
+    expect(s.tools.undo).not.toHaveBeenCalled()
+    await s.sky.brain.hear('撤回')
+    expect(s.tools.undo).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    { ok: true, handled: true },
+    { ok: false, busy: true }
+  ])('操作发出后叫停，不等编辑器回执 %j 就能保护之前的改动，迟到结果不重复记账', async (reply) => {
+    const s = setup(['ue set {}\ndone', 'type "250" into "大小"\ndone'])
+    const target = {
+      id: 'input',
+      name: '大小',
+      role: 'input',
+      source: 'ue',
+      rect: { x: 0, y: 0, width: 10, height: 10 }
+    }
+    Object.assign(s.parts.finder, { find: async () => [target], track: async () => target })
+    const sent = Promise.withResolvers<void>()
+    const ack = Promise.withResolvers<typeof reply>()
+    const call = vi.fn(() => {
+      sent.resolve()
+      return ack.promise
+    })
+    Object.assign(s.parts.hands, withEditor({} as SkyParts['hands'], call as EditorCall))
+    await s.sky.brain.hear('移动物体')
+    const typing = s.sky.brain.hear('输入数值')
+    await sent.promise
+    s.sky.stop()
+    await typing
+    await s.sky.brain.hear('撤回')
+    expect(s.tools.undo).not.toHaveBeenCalled()
+    expect(s.sent).toContainEqual({ type: 'say', text: expect.stringContaining('待确认') })
+    ack.resolve(reply)
+    await vi.advanceTimersByTimeAsync(0)
+    await s.sky.brain.hear('撤回')
+    expect(s.tools.undo).toHaveBeenCalledOnce()
+    expect(call).toHaveBeenCalledOnce()
+  })
+
+  it.each(['E_TIMEOUT', 'E_CONNECTION_CLOSED', 'interrupted'])(
+    '编辑器操作结果未确认（%s），第一次撤回不越过它',
+    async (code) => {
+      const s = setup(['ue set {}\ndone', 'type "250" into "大小"\ndone', 'done'])
+      const target = {
+        id: 'input',
+        name: '大小',
+        role: 'input',
+        source: 'ue',
+        rect: { x: 0, y: 0, width: 10, height: 10 }
+      }
+      Object.assign(s.parts.finder, { find: async () => [target], track: async () => target })
+      const call = vi.fn(async () => {
+        if (code === 'interrupted') return { ok: false, error: code }
+        throw Object.assign(new Error(code), { code })
+      })
+      Object.assign(s.parts.hands, withEditor({} as SkyParts['hands'], call as EditorCall))
+      await s.sky.brain.hear('移动物体')
+      await s.sky.brain.hear('输入数值')
+      await s.sky.brain.hear('撤回')
+      expect(call).toHaveBeenCalledOnce()
+      expect(s.tools.undo).not.toHaveBeenCalled()
+      expect(s.sent).toContainEqual({ type: 'say', text: expect.stringContaining('待确认') })
+      await s.sky.brain.hear('撤回')
+      expect(s.tools.undo).toHaveBeenCalledOnce()
+    }
+  )
 
   it('最近一步是点击就说退不了，不悄悄去退更早的改动；再说一次才退', async () => {
     const s = setup(['ue set {}\ndone', 'press delete\ndone'])

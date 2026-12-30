@@ -6,6 +6,7 @@ import { app } from 'electron'
 import { exec } from 'child_process'
 import { registeredMacEngineRoots, resolveMacEngineAssociation } from './macEngineInstallations'
 import { readUeJsonFile, readUeTextFile } from './ueTextFile'
+import { launcherEngines } from './launcherInstallations'
 import { getPublicDatabase } from '../sqliteDataBase'
 import {
   discoverMacEngineRoots,
@@ -190,31 +191,11 @@ export function parseEngineManifest(raw: string): EngineInfo | null {
  * 还在、`version` 有值；首次安装没装完的条目没有 `version`。
  */
 export function parseInstallationsLog(raw: string): SourceRead {
-  type Installation = {
-    installationId?: string
-    artifactId?: string
-    dir?: string
-    version?: string
+  const { engines, ok } = launcherEngines(raw)
+  return {
+    engines: engines.map(({ artifactId, dir, version }) => toEngineInfo(artifactId, dir, version)),
+    ok
   }
-  const latest = new Map<string, Installation>()
-  let ok = true
-  for (const line of raw.split(/\r?\n/)) {
-    if (!line.trim()) continue
-    try {
-      const entry = JSON.parse(line) as Installation | null
-      if (entry?.installationId) latest.set(entry.installationId, entry)
-    } catch {
-      // 启动器可能正写到一半；其余各行照用，但这一趟不能自称读全了
-      ok = false
-    }
-  }
-
-  const engines: EngineInfo[] = []
-  for (const { artifactId, dir, version } of latest.values()) {
-    if (!artifactId || !ENGINE_APP_NAME.test(artifactId) || !dir || !version) continue
-    engines.push(toEngineInfo(artifactId, dir, version))
-  }
-  return { engines, ok }
 }
 
 /** 同一个引擎会同时出现在几份记录里，按安装路径去重，靠前的优先 */

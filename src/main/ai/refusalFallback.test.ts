@@ -49,6 +49,25 @@ beforeEach(() => {
 })
 
 describe('拒答后换模型', () => {
+  it.each([false, true])('原服务商没有替代模型时不跨服务商转发，带图 %s', async (hasImages) => {
+    settings.roles = { vision: { providerId: 'relay', modelId: 'remote-vision' } }
+    const original = new ModelRefusedError('blocked')
+    const { used, run } = runner({ claude: original })
+    await expect(runWithRefusalFallback(refused, hasImages, run)).rejects.toBe(original)
+    expect(used).toEqual(['claude'])
+  })
+
+  it('中途更换服务地址也不重放请求', async () => {
+    const original = new ModelRefusedError('blocked')
+    const { used, run } = runner({ claude: original })
+    const local = {
+      ...refused,
+      provider: { ...refused.provider, baseUrl: 'http://localhost:8080' }
+    }
+    await expect(runWithRefusalFallback(local, false, run)).rejects.toBe(original)
+    expect(used).toEqual(['claude'])
+  })
+
   it('带图时跳过看不了图的模型和同一个模型的其他渠道', async () => {
     const { used, run } = runner({ claude: new ModelRefusedError('blocked') })
     await expect(runWithRefusalFallback(refused, true, run)).resolves.toBe('gpt')

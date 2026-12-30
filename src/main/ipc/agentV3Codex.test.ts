@@ -1,13 +1,14 @@
 /** @vitest-environment node */
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CodexPermissionMode } from '../agent-v3/external/codex/approvals'
 import type { CodexTurnHost, CodexTurnInput } from '../agent-v3/external/codex/run'
 import type { SessionProjectScope } from '../agent-v3/core/sessionScope'
+import { forgetSessionBinding, setSessionBinding } from '../agent-v3/core/sessionBinding'
 
 const mock = vi.hoisted(() => ({
   run: vi.fn(),
@@ -106,6 +107,10 @@ beforeEach(() => {
   mock.save.mockResolvedValue(undefined)
 })
 
+afterEach(() => {
+  rmSync(mock.documents, { recursive: true, force: true })
+})
+
 it('只列出所选 Codex 模型实际支持的模式', async () => {
   const list = vi.spyOn(codexService, 'listModels').mockResolvedValue([
     {
@@ -157,12 +162,45 @@ describe('executeCodex', () => {
     expect(mock.release).toHaveBeenCalledWith('s1')
   })
 
+  it('未绑定工程也保存实际执行目录，MCP 与续跑使用同一个工程', async () => {
+    const project = { projectName: 'A', projectPath: join(mock.documents, 'A.uproject') }
+    await start({}, { connectedProject: { ...project, connectionId: 'a' } }).result
+    expect(turn()[1].link.projectPath).toBe(project.projectPath)
+    expect(mock.save.mock.calls[0][1]).toMatchObject({ project, sessionProject: undefined })
+    mock.load.mockResolvedValue(mock.save.mock.calls[0][1])
+    await start().result
+    expect(mock.save.mock.calls[1][1].project).toBeUndefined()
+  })
+
   it('没归到工程的对话在 文档/Codex 里跑；盒子的 MCP 没开就不带', async () => {
     mock.mcpRunning = false
     await start().result
     expect(turn()[1].cwd).toBe(join(mock.documents, 'Codex'))
     expect(turn()[1].boxMcp).toBeUndefined()
   })
+
+  it.each([{ projectName: 'B', projectPath: 'H:/B' }, null])(
+    '打开线程期间改归属或解绑，保留本轮目录和最新归属 %j',
+    async (next) => {
+      const project = { projectName: 'A', projectPath: join(mock.documents, 'A.uproject') }
+      setSessionBinding('s1', project)
+      try {
+        mock.run.mockImplementationOnce(async (_port, _input, host: CodexTurnHost) => {
+          setSessionBinding('s1', next)
+          await host.saveThread('t2')
+          return { stopped: false }
+        })
+        await start({}, { connectedProject: { ...project, connectionId: 'a' } }).result
+        expect(mock.save.mock.calls.at(-1)?.[1]).toMatchObject({
+          project,
+          sessionProject: next,
+          codex: { threadId: 't2' }
+        })
+      } finally {
+        forgetSessionBinding('s1')
+      }
+    }
+  )
 
   it('Codex 对话 id 存下来，下一轮带上', async () => {
     mock.run.mockImplementationOnce(async (_port, _input, host: CodexTurnHost) => {
@@ -225,6 +263,22 @@ describe('executeCodex', () => {
     expect(mock.release).toHaveBeenCalledWith('s1')
   })
 
+  it('停止没有被确认时保留占位，等原任务真正结束再释放', async () => {
+    const drained = Promise.withResolvers<void>()
+    const pendingStop = { done: drained.promise, retry: vi.fn() }
+    mock.run.mockResolvedValueOnce({ error: '未确认', stopped: false, pendingStop })
+    const current = start()
+    expect(await current.result).toEqual({ success: false, error: '未确认', pendingStop: true })
+    expect(current.run.pendingStop).toBe(pendingStop)
+    expect(mock.release).not.toHaveBeenCalled()
+    expect(current.sent()).not.toContain('agent-v3:stopped')
+    expect(current.sent()).not.toContain('agent-v3:released')
+    drained.resolve()
+    await drained.promise
+    expect(mock.release).toHaveBeenCalledOnce()
+    expect(current.sent()).toContain('agent-v3:released')
+  })
+
   it('没装 Codex 按码报错；停止不算出错', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     mock.run.mockRejectedValueOnce(new CodexNotInstalledError())
@@ -242,6 +296,27 @@ describe('executeCodex', () => {
 })
 
 describe('steerCodex', () => {
+  it('拒绝其他工程的插话，不丢弃快照后继续发送', async () => {
+    const steer = vi.fn()
+    const run = {
+      scope: {
+        targetConnectionId: 'a',
+        connectedProject: { projectName: 'A', projectPath: 'C:/A' }
+      }
+    } as ActiveAgentRun
+    const result = await steerCodex(run, steer, {
+      sessionId: 's1',
+      message: '移动这个物体',
+      editorSnapshot: { project: { projectName: 'B', projectPath: 'C:/B' } } as never
+    })
+    expect(result).toMatchObject({
+      success: false,
+      code: 'PROJECT_MISMATCH',
+      errorParams: { snapshotProject: 'B', runProject: 'A' }
+    })
+    expect(steer).not.toHaveBeenCalled()
+  })
+
   it('图片存成文件带过去；正在收尾就不收', async () => {
     const steer = vi.fn(async () => 'steer-1')
     const run = {} as ActiveAgentRun

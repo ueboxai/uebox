@@ -2,12 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RealtimeSessionConfig } from '../ai/realtime/types'
 
 const mock = vi.hoisted(() => ({
-  handlers: new Map<string, (event: unknown, args?: unknown) => unknown>(),
+  handlers: new Map<string, (event: unknown, args?: unknown, connectionId?: number) => unknown>(),
   connections: [] as Array<{
     history: RealtimeSessionConfig['history']
     instructions: string
     onEvent: RealtimeSessionConfig['onEvent']
-    handle: { close: ReturnType<typeof vi.fn>; announce: ReturnType<typeof vi.fn> }
+    handle: {
+      close: ReturnType<typeof vi.fn>
+      announce: ReturnType<typeof vi.fn>
+      appendAudio: ReturnType<typeof vi.fn>
+      commitAudio: ReturnType<typeof vi.fn>
+    }
   }>,
   readSettings: vi.fn(),
   cascadeMissing: vi.fn((): string[] => ['语音识别', '语音合成']),
@@ -77,6 +82,7 @@ vi.mock('../ai/realtime/openaiRealtime', () => ({
       close: vi.fn(),
       announce: vi.fn(),
       appendAudio: vi.fn(),
+      commitAudio: vi.fn(),
       sendText: vi.fn(),
       cancelResponse: vi.fn(),
       sendToolResults: vi.fn()
@@ -108,7 +114,7 @@ describe('语音 IPC 生命周期', () => {
     vi.useRealTimers()
   })
 
-  async function harness(): Promise<{
+  async function harness(yieldDictation?: () => void): Promise<{
     sender: { id: number; isDestroyed: () => boolean; send: ReturnType<typeof vi.fn> }
     invoke: (name: string, args?: unknown) => unknown
     start: () => Promise<void>
@@ -116,7 +122,7 @@ describe('语音 IPC 生命周期', () => {
   }> {
     const { registerRealtimeVoiceIPC } = await import('./realtimeVoice')
     const { notifyAgentRun } = await import('../agent-v3/host/runObserver')
-    registerRealtimeVoiceIPC()
+    registerRealtimeVoiceIPC(yieldDictation)
     const sender = { id: 1, isDestroyed: () => false, send: vi.fn() }
     const invoke = (name: string, args?: unknown): unknown =>
       mock.handlers.get(`realtime-voice:${name}`)!({ sender }, args)
@@ -128,6 +134,22 @@ describe('语音 IPC 生命周期', () => {
     }
     return { sender, invoke, start, notifyAgentRun }
   }
+
+  it('通话等待配置期间抢占独立听写，取消后释放', async () => {
+    const release = vi.fn()
+    const { invoke } = await harness(release)
+    const { isRealtimeVoiceBusy } = await import('./realtimeVoice')
+    const gate = Promise.withResolvers<typeof settings>()
+    mock.readSettings.mockReturnValueOnce(gate.promise)
+    const call = invoke('start')
+    expect(release).toHaveBeenCalledOnce()
+    expect(isRealtimeVoiceBusy()).toBe(true)
+    await invoke('stop')
+    expect(isRealtimeVoiceBusy()).toBe(false)
+    gate.resolve(settings)
+    await expect(call).resolves.toMatchObject({ ok: false })
+    expect(mock.connections).toHaveLength(0)
+  })
 
   it('中途开启语音保留长回复末尾的下一步问题，且不扩大历史预算', async () => {
     const { invoke } = await harness()
@@ -400,25 +422,30 @@ describe('语音 IPC 生命周期', () => {
     expect(mock.connections).toHaveLength(1)
   })
 
-  /**
-   * 通话和听写同时在等密钥：谁后开完都不能把先开的那路从 `active` 上盖掉 ——
-   * 被盖掉的那路没人再管，一直开着计费。通话优先，听写让路
-   */
-  it('通话和听写同时在开：只留一路，被让掉的那路关掉', async () => {
+  it('通话等待配置时备用听写不占麦，松开听写键也不能取消通话', async () => {
     const { invoke } = await harness()
     const spotlight = { id: 2, isDestroyed: () => false, send: vi.fn() }
-    let resolveCall: (value: typeof settings) => void = () => {}
-    mock.readSettings.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveCall = resolve
-        })
-    )
+    const gate = Promise.withResolvers<typeof settings>()
+    mock.readSettings.mockReturnValueOnce(gate.promise)
     const call = invoke('start')
+    await expect(
+      mock.handlers.get('realtime-voice:start-dictation')!({ sender: spotlight })
+    ).resolves.toMatchObject({ ok: false, reason: 'busy' })
+    await mock.handlers.get('realtime-voice:stop')!({ sender: spotlight })
+    expect(mock.connections).toHaveLength(0)
+    gate.resolve(settings)
+    await expect(call).resolves.toMatchObject({ ok: true })
+    expect(mock.connections).toHaveLength(1)
+    expect(mock.connections[0].handle.close).not.toHaveBeenCalled()
+  })
+
+  it('通话接管已经打开的备用听写，被让掉的那路关掉', async () => {
+    const { invoke } = await harness()
+    const spotlight = { id: 2, isDestroyed: () => false, send: vi.fn() }
     const dictation = mock.handlers.get('realtime-voice:start-dictation')!({ sender: spotlight })
 
     await expect(dictation).resolves.toMatchObject({ ok: true })
-    resolveCall(settings)
+    const call = invoke('start')
     await expect(call).resolves.toMatchObject({ ok: true })
 
     expect(mock.connections).toHaveLength(2)
@@ -428,6 +455,31 @@ describe('语音 IPC 生命周期', () => {
       type: 'closed',
       reason: 'taken_over'
     })
+  })
+
+  it('同窗口旧听写的收尾不能挂断正在接通或已经接通的通话', async () => {
+    const { invoke, sender } = await harness()
+    const previous = (await invoke('start-dictation')) as { connectionId: number }
+    expect(previous.connectionId).toBe(0)
+    await invoke('commit-audio', previous.connectionId)
+    expect(mock.connections[0].handle.commitAudio).toHaveBeenCalledOnce()
+    const gate = Promise.withResolvers<typeof settings>()
+    mock.readSettings.mockReturnValueOnce(gate.promise)
+    const call = invoke('start')
+    await invoke('stop', previous.connectionId)
+    gate.resolve(settings)
+    await expect(call).resolves.toMatchObject({ ok: true })
+    const current = mock.connections[1].handle
+    await invoke('stop', previous.connectionId)
+    await invoke('commit-audio', previous.connectionId)
+    const audio = mock.handlers.get('realtime-voice:audio')!
+    audio({ sender }, 'old', previous.connectionId)
+    invoke('audio', 'current')
+    expect(current.appendAudio.mock.calls).toEqual([['current']])
+    expect(current.commitAudio).not.toHaveBeenCalled()
+    expect(current.close).not.toHaveBeenCalled()
+    await invoke('stop')
+    expect(current.close).toHaveBeenCalledOnce()
   })
 
   it('听写等密钥期间通话先接上了：听写回 busy，不盖掉通话', async () => {

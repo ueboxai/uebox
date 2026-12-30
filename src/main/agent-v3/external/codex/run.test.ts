@@ -84,7 +84,7 @@ function setup(
     requestQuestion: vi.fn(),
     approveBoxTool: vi.fn(),
     saveThread: vi.fn(async () => undefined),
-    onSteerable: (steer: CodexSteer) => steerable.resolve(steer),
+    onSteerable: vi.fn((steer: CodexSteer) => steerable.resolve(steer)),
     onEnding: vi.fn(),
     onHistoryLost: vi.fn()
   }
@@ -294,6 +294,229 @@ describe('runCodexTurn', () => {
     warn.mockRestore()
   })
 
+  it('建线程时叫停，迟到的结果不写入会话，也不启动任务', async () => {
+    vi.useFakeTimers()
+    const thread = Promise.withResolvers<unknown>()
+    const run = setup({ replies: { 'thread/start': () => thread.promise } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(run.methods()).toEqual(['thread/start'])
+    run.abort()
+    await expect(run.result).rejects.toMatchObject({ name: 'ToolAbortedError' })
+    thread.resolve({ thread: { id: 'late' } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(run.host.saveThread).not.toHaveBeenCalled()
+    expect(run.methods()).not.toContain('turn/start')
+  })
+
+  it('上一轮迟到的启动和结束通知不会接管新一轮，保留新一轮先到的内容', async () => {
+    vi.useFakeTimers()
+    const start = Promise.withResolvers<unknown>()
+    const run = setup({ replies: { 'turn/start': () => start.promise } })
+    await vi.advanceTimersByTimeAsync(0)
+    run.notify('turn/started', { turn: { id: 'old' } })
+    run.notify('turn/completed', { turn: { id: 'old', status: 'interrupted' } })
+    run.notify('turn/started', { turn: { id: 'turn-1' } })
+    run.notify('item/agentMessage/delta', { turnId: 'turn-1', itemId: 'm', delta: '新' })
+    start.resolve({ turn: { id: 'turn-1' } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(run.host.onEnding).not.toHaveBeenCalled()
+    expect(run.events.length).toBeGreaterThan(0)
+    await (
+      await run.steer
+    )('继续', '继续', [])
+    expect(run.calls.at(-1)?.[1].expectedTurnId).toBe('turn-1')
+    run.notify('turn/completed', completed)
+    expect(await run.result).toEqual({ stopped: false })
+  })
+
+  it('回执前收到的审批和提问等归属确认，只答复当前轮次', async () => {
+    vi.useFakeTimers()
+    const start = Promise.withResolvers<unknown>()
+    const run = setup({ replies: { 'turn/start': () => start.promise } })
+    await vi.advanceTimersByTimeAsync(0)
+    const handler = run.attached.get('new')!
+    const approval = (turnId: string): Promise<unknown> =>
+      handler.onRequest({
+        id: turnId,
+        method: 'item/commandExecution/requestApproval',
+        params: { threadId: 'new', turnId, itemId: 'command' }
+      })
+    vi.mocked(run.host.requestApproval).mockResolvedValue('approve')
+    vi.mocked(run.host.requestQuestion).mockResolvedValue({ action: 'accept', answers: ['a'] })
+    const stale = expect(approval('old')).rejects.toThrow('Inactive')
+    const current = approval('turn-1')
+    const question = handler.onRequest({
+      id: 5,
+      method: 'item/tool/requestUserInput',
+      params: { threadId: 'new', turnId: 'turn-1', itemId: 'item', questions: [{ id: 'q' }] }
+    })
+    expect(run.host.requestApproval).not.toHaveBeenCalled()
+    start.resolve({ turn: { id: 'turn-1' } })
+    await stale
+    expect(await current).toEqual({ decision: 'accept' })
+    expect(await question).toEqual({ answers: { q: { answers: ['a'] } } })
+    expect(run.host.requestApproval).toHaveBeenCalledOnce()
+    run.notify('turn/completed', completed)
+    await run.result
+  })
+
+  it('启动回执丢失时用完整的开始和结束通知收尾，保留输出且不重复中断', async () => {
+    vi.useFakeTimers()
+    const start = Promise.withResolvers<unknown>()
+    const run = setup({ replies: { 'turn/start': () => start.promise } })
+    await vi.advanceTimersByTimeAsync(0)
+    run.notify('turn/started', { turn: { id: 'turn-1' } })
+    run.notify('item/agentMessage/delta', { turnId: 'turn-1', itemId: 'm', delta: '输出' })
+    run.notify('turn/completed', completed)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await run.result).toEqual({ stopped: false })
+    expect(run.events.length).toBeGreaterThan(1)
+    expect(run.attached.size).toBe(0)
+    start.reject(new Error('timeout'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(run.host.onEnding).toHaveBeenCalledOnce()
+    expect(run.methods()).not.toContain('turn/interrupt')
+  })
+
+  it('停止时立即结束等待归属的审批，不再弹窗', async () => {
+    vi.useFakeTimers()
+    const run = setup({ replies: { 'turn/start': () => new Promise(() => {}) } })
+    await vi.advanceTimersByTimeAsync(0)
+    const request = run.attached.get('new')!.onRequest({
+      id: 1,
+      method: 'item/commandExecution/requestApproval',
+      params: { threadId: 'new', turnId: 'turn-1' }
+    })
+    run.abort()
+    await expect(request).rejects.toThrow('Inactive')
+    await vi.advanceTimersByTimeAsync(5000)
+    const result = await run.result
+    expect(result.stopped).toBe(false)
+    expect(result.pendingStop).toBeDefined()
+    run.notify('turn/completed', { turn: { id: 'turn-1', status: 'interrupted' } })
+    await result.pendingStop!.done
+    expect(run.attached.size).toBe(0)
+    expect(run.host.requestApproval).not.toHaveBeenCalled()
+  })
+
+  it('同一线程有两轮回包时不能猜归属，即使旧任务先完成也只回放回执认领的内容', async () => {
+    vi.useFakeTimers()
+    const start = Promise.withResolvers<unknown>()
+    const run = setup({ replies: { 'turn/start': () => start.promise } })
+    await vi.advanceTimersByTimeAsync(0)
+    run.notify('turn/started', { turn: { id: 'old' } })
+    run.notify('turn/completed', { turn: { id: 'old', status: 'completed' } })
+    run.notify('item/agentMessage/delta', { turnId: 'turn-1', itemId: 'm', delta: '新' })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(run.host.onEnding).not.toHaveBeenCalled()
+    start.resolve({ turn: { id: 'turn-1' } })
+    await run.steer
+    expect(run.events.length).toBeGreaterThan(0)
+    run.notify('turn/completed', completed)
+    expect(await run.result).toEqual({ stopped: false })
+    expect(run.host.onEnding).toHaveBeenCalledOnce()
+  })
+
+  it('已收到启动通知后回执超时，先中断正在运行的任务再释放', async () => {
+    vi.useFakeTimers()
+    const start = Promise.withResolvers<unknown>()
+    const run = setup({ replies: { 'turn/start': () => start.promise } })
+    await vi.advanceTimersByTimeAsync(0)
+    run.notify('turn/started', { turn: { id: 'active' } })
+    start.reject(new Error('timeout'))
+    await expect(run.result).rejects.toThrow('timeout')
+    expect(run.calls.at(-1)).toEqual(['turn/interrupt', { threadId: 'new', turnId: 'active' }])
+    expect(run.attached.size).toBe(0)
+  })
+
+  it('启动回执超时且中断失败，继续等待真实终态而不是释放并允许重试', async () => {
+    vi.useFakeTimers()
+    const start = Promise.withResolvers<unknown>()
+    const run = setup({
+      replies: {
+        'turn/start': () => start.promise,
+        'turn/interrupt': () => Promise.reject(new Error('failed'))
+      }
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    run.notify('turn/started', { turn: { id: 'late' } })
+    start.reject(new Error('timeout'))
+    const result = await run.result
+    expect(result.pendingStop).toBeDefined()
+    expect(run.attached.size).toBe(1)
+    run.notify('turn/completed', { turn: { id: 'late', status: 'completed' } })
+    await result.pendingStop!.done
+    expect(run.attached.size).toBe(0)
+    expect(run.channels()).toEqual(['error'])
+  })
+
+  it('没有启动编号时保留占位，迟到的回执只触发一次中断', async () => {
+    vi.useFakeTimers()
+    const start = Promise.withResolvers<unknown>()
+    const run = setup({ replies: { 'turn/start': () => start.promise } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(run.methods()).toContain('turn/start')
+    run.abort()
+    await vi.advanceTimersByTimeAsync(5000)
+    const result = await run.result
+    expect(result.stopped).toBe(false)
+    expect(result.pendingStop).toBeDefined()
+    expect(run.attached.size).toBe(1)
+    start.resolve({ turn: { id: 'late' } })
+    await vi.advanceTimersByTimeAsync(0)
+    await result.pendingStop!.done
+    expect(run.attached.size).toBe(0)
+    expect(run.calls.at(-1)).toEqual(['turn/interrupt', { threadId: 'new', turnId: 'late' }])
+    expect(run.methods().filter((name) => name === 'turn/interrupt')).toHaveLength(1)
+    expect(run.channels()).toEqual(['error'])
+    expect(run.host.onSteerable).not.toHaveBeenCalled()
+  })
+
+  it('停止后才收到输出和终态，不转发内容，收到匹配终态才释放', async () => {
+    vi.useFakeTimers()
+    const run = setup({ replies: { 'turn/start': () => new Promise(() => {}) } })
+    await vi.advanceTimersByTimeAsync(0)
+    run.abort()
+    await vi.advanceTimersByTimeAsync(5000)
+    const result = await run.result
+    const released = vi.fn()
+    void result.pendingStop!.done.then(released)
+    run.notify('item/agentMessage/delta', { turnId: 't', itemId: 'm', delta: '迟到' })
+    run.notify('turn/completed', { turn: { id: 'old', status: 'completed' } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(released).not.toHaveBeenCalled()
+    run.notify('turn/completed', { turn: { id: 't', status: 'interrupted' } })
+    await result.pendingStop!.done
+    expect(run.attached.size).toBe(0)
+    expect(run.channels()).toEqual(['error'])
+  })
+
+  it('启动被明确拒绝才解除无编号的等待', async () => {
+    vi.useFakeTimers()
+    const start = Promise.withResolvers<unknown>()
+    const run = setup({ replies: { 'turn/start': () => start.promise } })
+    await vi.advanceTimersByTimeAsync(0)
+    run.abort()
+    await vi.advanceTimersByTimeAsync(5000)
+    const result = await run.result
+    expect(result.pendingStop).toBeDefined()
+    start.reject(new Error('rejected'))
+    await result.pendingStop!.done
+    expect(run.attached.size).toBe(0)
+    expect(run.methods()).not.toContain('turn/interrupt')
+  })
+
+  it('启动通知比回执先到时，叫停立即中断', async () => {
+    vi.useFakeTimers()
+    const run = setup({ replies: { 'turn/start': () => new Promise(() => {}) } })
+    await vi.advanceTimersByTimeAsync(0)
+    run.abort()
+    run.notify('turn/started', { turn: { id: 'turn-1' } })
+    expect(run.methods()).toContain('turn/interrupt')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await run.result).toEqual({ stopped: true })
+  })
+
   it('停止：等 Codex 收尾；它不吭声就过几秒算停', async () => {
     const polite = setup()
     await polite.steer
@@ -310,6 +533,48 @@ describe('runCodexTurn', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(await silent.result).toEqual({ stopped: true })
     expect(silent.channels()).toEqual(['stopped'])
+  })
+
+  it.each(['retry', 'exit', 'completed'])('中断失败后仍然等确认，通过 %s 才释放', async (how) => {
+    vi.useFakeTimers()
+    const stop = vi.fn().mockRejectedValueOnce(new Error('refused')).mockResolvedValue({})
+    const run = setup({ replies: { 'turn/interrupt': stop } })
+    await run.steer
+    run.abort()
+    await vi.advanceTimersByTimeAsync(5000)
+    const result = await run.result
+    expect(result.stopped).toBe(false)
+    expect(result.error).toContain('未能确认')
+    expect(run.channels()).toEqual(['error'])
+    expect(run.attached.size).toBe(1)
+    expect(result.pendingStop).toBeDefined()
+    run.notify('item/agentMessage/delta', { turnId: 'turn-1', itemId: 'm', delta: '晚到' })
+    if (how === 'retry') {
+      result.pendingStop!.retry()
+      expect(stop).toHaveBeenCalledTimes(2)
+    } else if (how === 'exit') {
+      run.attached.get('new')!.onExit(new CodexExitedError('closed'))
+    } else {
+      run.notify('turn/completed', completed)
+    }
+    await result.pendingStop!.done
+    expect(run.attached.size).toBe(0)
+    expect(run.channels()).toEqual(['error'])
+  })
+
+  it('中断仍在路上时不提前报成功，迟到的回执释放占位', async () => {
+    vi.useFakeTimers()
+    const ack = Promise.withResolvers<void>()
+    const run = setup({ replies: { 'turn/interrupt': () => ack.promise } })
+    await run.steer
+    run.abort()
+    await vi.advanceTimersByTimeAsync(5000)
+    const result = await run.result
+    expect(result.pendingStop).toBeDefined()
+    expect(run.channels()).toEqual(['error'])
+    ack.resolve()
+    await result.pendingStop!.done
+    expect(run.attached.size).toBe(0)
   })
 
   it('Codex 进程没了，这一轮报错收尾', async () => {

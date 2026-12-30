@@ -30,7 +30,11 @@ export function registerSkyIPC(): void {
       await currentSky()?.refreshMemory()
     })
   )
-  ipcMain.handle('sky:routine-forget', (_event, name: string) =>
-    reply(() => skyStore().forgetRoutine(String(name)))
+  ipcMain.handle('sky:routine-forget', (_event, name: string, project?: string) =>
+    reply(async () => {
+      const removed = await skyStore().forgetRoutine(String(name), project)
+      if (removed) await currentSky()?.refreshMemory()
+      return removed
+    })
   )
 }

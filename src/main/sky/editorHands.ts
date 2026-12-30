@@ -1,4 +1,6 @@
 import type { SkyTarget } from '../../shared/sky'
+import { runAbortable } from '../agent-v3/tools/abortable'
+import { mt } from '../i18n'
 import type { SkyActResult, SkyHands } from './contracts'
 import { centerOf } from './windows'
 
@@ -22,7 +24,7 @@ interface Reply {
   /** 按完弹出来的窗口或菜单 */
   opened?: string
   /** 弹了要先处理的对话框，编辑器在等人 */
-  modal?: string
+  modal?: string | boolean
   /** 拖拽落下去了没有 */
   dropped?: boolean
   /** 拖进场景后多出来的物体 */
@@ -41,7 +43,8 @@ export type EditorCall = <T>(
   timeoutMs?: number
 ) => Promise<T | undefined>
 
-const TIMEOUT_MS = 8_000
+// 给插件的十秒忙碌检测留出回执时间。
+const TIMEOUT_MS = 12_000
 
 const REASONS: Record<string, string> = {
   disabled: '它现在是灰的，不能操作',
@@ -72,9 +75,41 @@ export function withEditor(hands: SkyHands, call: EditorCall): SkyHands {
     signal: AbortSignal | undefined
   ): Promise<SkyActResult | undefined> {
     signal?.throwIfAborted()
-    const reply = await call<Reply>(command, params, TIMEOUT_MS)
-    signal?.throwIfAborted()
+    // 发出去以后停止只能取消等待。立刻留下待确认记录，避免下一句话先于回执撤掉以前的改动。
+    let reply: Reply | undefined
+    let submitted = false
+    try {
+      reply = await runAbortable(command, signal, () => {
+        const response = call<Reply>(command, params, TIMEOUT_MS)
+        submitted = true
+        return response
+      })
+    } catch (error) {
+      // 请求超时或断线时编辑器可能已经执行。发送前的权限、目标检查失败仍走原错误。
+      const code = (error as { code?: string } | null)?.code
+      if (
+        !signal?.aborted &&
+        (!submitted || code === 'E_CLIENT_NOT_FOUND' || code === 'E_MESSAGE_TOO_LARGE')
+      )
+        throw error
+      return { ok: false, state: 'pending', detail: mt('sky.unconfirmed') }
+    }
+    // interrupted 也可能发生在已输入文字、等待回车时。不能当作肯定没有写入。
+    if (signal?.aborted || reply?.error === 'interrupted')
+      return { ok: false, state: 'pending', detail: mt('sky.unconfirmed') }
     if (!reply || reply.code === 404) return undefined
+    // 兼容旧插件：弹窗或忙碌时即使带着 handled，也只证明事件发出去了。
+    if (reply.modal || reply.busy) {
+      const title = typeof reply.modal === 'string' ? `「${reply.modal}」` : ''
+      return {
+        ok: false,
+        // 弹窗本身就会改变画面，不能走 sent 的画面变化推断。
+        state: 'pending',
+        detail: reply.modal
+          ? `操作结果待确认，先处理编辑器对话框${title}，再检查实际结果。`
+          : '编辑器仍忙，操作结果待确认。先检查画面，避免重复执行。'
+      }
+    }
     if (!reply.ok) {
       const reason = REASONS[reply.error ?? ''] ?? reply.error ?? '编辑器没说原因'
       const side = reply.side && (reply.side === 'from' ? '起点：' : '终点：')
@@ -83,11 +118,9 @@ export function withEditor(hands: SkyHands, call: EditorCall): SkyHands {
     const value = reply.value ?? reply.target?.value
     const after = [
       value !== undefined && `现在的值：${value.slice(0, 80)}`,
-      reply.modal && `弹出了对话框「${reply.modal}」，编辑器在等它`,
       reply.opened && `弹出了「${reply.opened}」`,
       reply.created?.length && `场景里多了「${reply.created.join('」「')}」`,
-      reply.changed && `用户的撤销栈多了一步「${reply.changed}」`,
-      reply.busy && '编辑器还卡着，先看画面确认结果'
+      reply.changed && `用户的撤销栈多了一步「${reply.changed}」`
     ].filter(Boolean)
     return reply.handled && reply.dropped !== false
       ? { ok: true, state: 'done', detail: [action, ...after].join('。') }
@@ -111,12 +144,8 @@ export function withEditor(hands: SkyHands, call: EditorCall): SkyHands {
     async type(text, target, signal) {
       if (target?.source !== 'ue') return hands.type(text, target, signal)
       return (
-        (await direct(
-          'ui.type',
-          { id: target.id, text },
-          `输入到${named(target)}，已经确认`,
-          signal
-        )) ?? hands.type(text, target, signal)
+        (await direct('ui.type', { id: target.id, text }, `输入到${named(target)}`, signal)) ??
+        hands.type(text, target, signal)
       )
     },
     async drag(from, to, signal) {

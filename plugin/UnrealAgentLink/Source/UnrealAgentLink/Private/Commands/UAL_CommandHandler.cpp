@@ -127,14 +127,10 @@ void FUAL_CommandHandler::ProcessMessage(const FString& JsonPayload)
 		return;
 	}
 
-	if (FUAL_UiCommands::ShouldWait(Method))
+	if (FUAL_UiCommands::BlockedByDialog(Method))
 	{
-		// 编辑器停在对话框里，等它关了再执行，和对话框里收不到消息时一样
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Payload = JsonPayload](float) -> bool
-		{
-			ProcessMessage(Payload);
-			return false;
-		}));
+		// 不保留旧请求，调用方可能已经取消或重试。
+		UAL_CommandUtils::SendError(RequestId, 409, TEXT("Editor dialog open. Close the dialog and retry."));
 		return;
 	}
 

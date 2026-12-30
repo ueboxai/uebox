@@ -751,8 +751,13 @@ export class McpServerHost {
       // 外部团队的通行证：能发 `_meta` 的客户端（CLI）放在这里，模型填参数的放在 `team_seat`。
       // 见 core/team/externalTeamTools.ts
       const seat = readTeamSeat(request.params._meta?.unrealBox)
-      const execute = (): ReturnType<typeof tool.execute> =>
-        runWithTeamSeat(seat, () => tool.execute(callId, args, signal, onUpdate))
+      const execute = (): ReturnType<typeof tool.execute> => {
+        const run = (): ReturnType<typeof tool.execute> =>
+          runWithTeamSeat(seat, () => tool.execute(callId, args, signal, onUpdate))
+        // 只从盒子建立的链接取附件所属会话，不接受模型传入的会话号。
+        const sessionId = tool.name === 'generate_video' && clientLinkState(session.link)?.sessionId
+        return sessionId ? runWithTargetConnectionId({ sessionId }, run) : run()
+      }
       // `_meta` 点名了工程（CLI）就只管这一次。没点名的（Codex / Claude Code 这类第三方客户端）
       // 跑在这条会话自己的目标上：一开始是空的，和没有上下文一样落到「恰好一个连接才回退」；
       // `open_project` 切过去之后整条会话都发往它

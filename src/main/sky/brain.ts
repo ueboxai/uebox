@@ -55,9 +55,11 @@ export interface BrainDeps {
   stopTasks: () => void
   /** 第一次改工程之前存一次，好整段退回 */
   checkpoint: (operation: string) => Promise<void>
-  undo: (signal: AbortSignal) => Promise<SkyActResult>
+  undo: (signal: AbortSignal, request?: symbol) => Promise<SkyActResult>
   /** 办成了一步会改东西的动作。改工程的带着那次的操作编号，动界面的没有 */
   did: (what: string, operation?: string) => void
+  /** 已发给编辑器但结果未知。撤回必须在这里停下，不能当作成功。 */
+  pending: (detail: string) => void
   /** 收不回的事之前倒数。回 false 表示用户喊停了 */
   countdown: (text: string, signal: AbortSignal) => Promise<boolean>
   remember: (text: string) => Promise<void>
@@ -96,6 +98,8 @@ const settles = (line: SkyLine): boolean =>
 class Stopped extends Error {}
 
 interface Run {
+  /** 同一句话可以重问模型多次，不能把模型的重试当成用户的再次确认。 */
+  id: symbol
   request: string
   /** 不是用户说的，是 Sky 自己等到的事（教学这步做到了、盯的条件到了） */
   notice: boolean
@@ -314,6 +318,7 @@ export class SkyBrain {
     let release = (): void => undefined
     const released = new Promise<void>((resolve) => (release = resolve))
     const run: Run = {
+      id: Symbol(),
       request,
       notice,
       pointer,
@@ -619,6 +624,7 @@ export class SkyBrain {
     try {
       const since = this.now()
       const result = await this.perform(run, line, frame, signal)
+      if (result.state === 'pending') this.deps.pending(result.detail)
       if (result.ok || result.state === 'sent') this.remark(run, line)
       if (result.state === 'sent') {
         // UE 的控件系统查不到，点没点中只能看画面。变了就接着做下一行，不用再问一次模型
@@ -764,7 +770,7 @@ export class SkyBrain {
         await deps.remember(line.text)
         return ok('记住了')
       case 'undo':
-        return deps.undo(signal)
+        return deps.undo(signal, run.notice ? undefined : run.id)
       case 'teach':
       case 'watch':
       case 'unwatch':

@@ -15,11 +15,16 @@ import type { AgentStartRejectionCode, SteerRejectionCode } from '../../shared/a
 import { mcpServerStatus, mcpServerTool } from '../agent-v3/capabilities/mcp'
 import { hostUrl, readHostSettings } from '../agent-v3/capabilities/mcp/hostStore'
 import { createApprovalGate } from '../agent-v3/core/approval'
-import type { EditorSnapshot } from '../agent-v3/core/editorSnapshot'
+import { snapshotMatchesScope, type EditorSnapshot } from '../agent-v3/core/editorSnapshot'
 import { parseGoalCommand } from '../agent-v3/core/goalLoop'
 import { formatAttachmentBlock, savePromptAttachments } from '../agent-v3/core/promptAttachments'
 import { describePromptMedia, type PromptMediaFile } from '../agent-v3/core/promptMedia'
 import { isUserAbort } from '../agent-v3/core/resume'
+import {
+  getSessionBinding,
+  hasSessionBinding,
+  withBindingWrite
+} from '../agent-v3/core/sessionBinding'
 import {
   loadExecutionOptions,
   saveExecutionOptions
@@ -89,7 +94,7 @@ async function buildPrompt(
   scope: SessionProjectScope | undefined,
   sessionId: string
 ): Promise<CodexPrompt> {
-  const attachments = await savePromptAttachments(parts.images)
+  const attachments = await savePromptAttachments(parts.images, sessionId)
   return {
     text: [
       scope ? editorSnapshotBlock(parts.editorSnapshot, scope, sessionId) : '',
@@ -180,14 +185,27 @@ export async function executeCodex(
       request: requestApproval
     })
 
+    const connected = scope.connectedProject
+    const project = connected
+      ? { projectName: connected.projectName, projectPath: connected.projectPath }
+      : scope.sessionProject
+        ? { projectName: scope.sessionProject.name, projectPath: scope.sessionProject.path }
+        : undefined
     const save = (threadId: string | undefined): Promise<void> =>
-      saveExecutionOptions(sessionId, {
-        ...saved,
-        mode: mode() === 'read-only' ? 'ask' : 'agent',
-        thinkingLevel: args.thinkingLevel ?? saved?.thinkingLevel,
-        model: { providerId: model.providerId, modelId: model.modelId },
-        ...(editorScreenshotEnabled === undefined ? {} : { editorScreenshotEnabled }),
-        ...(threadId ? { codex: { threadId } } : {})
+      withBindingWrite(sessionId, () => {
+        // 线程可能几秒后才就绪。只固定本轮执行目录，归属跟随用户最新的选择（含解绑）。
+        return saveExecutionOptions(sessionId, {
+          ...saved,
+          project,
+          sessionProject: hasSessionBinding(sessionId)
+            ? getSessionBinding(sessionId)
+            : saved?.sessionProject,
+          mode: mode() === 'read-only' ? 'ask' : 'agent',
+          thinkingLevel: args.thinkingLevel ?? saved?.thinkingLevel,
+          model: { providerId: model.providerId, modelId: model.modelId },
+          ...(editorScreenshotEnabled === undefined ? {} : { editorScreenshotEnabled }),
+          ...(threadId ? { codex: { threadId } } : {})
+        })
       })
     await save(saved?.codex?.threadId)
 
@@ -203,7 +221,7 @@ export async function executeCodex(
         mode,
         thinkingLevel: args.thinkingLevel ?? saved?.thinkingLevel ?? 'auto',
         boxMcp: mcp,
-        link: { projectPath: scope.sessionProject?.path, editorScreenshotEnabled },
+        link: { projectPath: project?.projectPath, editorScreenshotEnabled, sessionId },
         signal
       },
       {
@@ -235,6 +253,9 @@ export async function executeCodex(
           })
       }
     )
+    run.pendingStop = result.pendingStop
+    // error 事件已经让气泡收尾。仍在等待停止时不能再走「启动失败」释放队列。
+    if (result.pendingStop) return { success: false, error: result.error, pendingStop: true }
     if (result.error) return { success: false, error: result.error }
     return result.stopped
       ? { success: true, stopped: true }
@@ -256,9 +277,13 @@ export async function executeCodex(
         : {})
     }
   } finally {
-    activeAgents.release(sessionId)
-    notifyAgentRun({ type: 'released', sessionId })
-    send('agent-v3:released', { sessionId })
+    const release = (): void => {
+      activeAgents.release(sessionId)
+      notifyAgentRun({ type: 'released', sessionId })
+      send('agent-v3:released', { sessionId })
+    }
+    if (run.pendingStop) void run.pendingStop.done.then(release)
+    else release()
   }
 }
 
@@ -275,7 +300,25 @@ export async function steerCodex(
   entry: ActiveAgentRun,
   steer: CodexSteer,
   args: CodexSteerArgs
-): Promise<{ success: boolean; steerId?: string; code?: SteerRejectionCode; error?: string }> {
+): Promise<{
+  success: boolean
+  steerId?: string
+  code?: SteerRejectionCode
+  error?: string
+  errorParams?: Record<string, string>
+}> {
+  const snapshot = args.editorSnapshot
+  if (snapshot && (!entry.scope || !snapshotMatchesScope(snapshot, entry.scope))) {
+    return {
+      success: false,
+      code: 'PROJECT_MISMATCH',
+      error: 'Editor snapshot does not match the running project',
+      errorParams: {
+        snapshotProject: snapshot.project.projectName ?? '',
+        runProject: entry.scope?.connectedProject?.projectName ?? ''
+      }
+    }
+  }
   const prompt = await buildPrompt(args, entry.scope, args.sessionId)
   const steerId = acceptsSteer(entry) ? await steer(args.message, prompt.text, prompt.images) : null
   return steerId

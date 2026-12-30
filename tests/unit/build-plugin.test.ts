@@ -7,10 +7,39 @@ import { afterAll, describe, expect, it } from 'vitest'
 // @ts-expect-error —— 出包脚本是 .mjs，没有类型声明；这里只测它的纯函数
 import { findMissingHostLink, findStaleBinary } from '../../scripts/build-plugin.mjs'
 // @ts-expect-error —— 同上
-import { writeSourceStamp } from '../../scripts/build-plugin.mjs'
+import { installedEngines, writeSourceStamp } from '../../scripts/build-plugin.mjs'
 
 const root = mkdtempSync(join(tmpdir(), 'ual-pack-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+it('兼容新旧启动器，只认最后一条可构建记录，忽略卸载、残缺和未完成条目', () => {
+  const dir = join(root, '新引擎')
+  const batch = join(dir, 'Engine', 'Build', 'BatchFiles')
+  mkdirSync(batch, { recursive: true })
+  writeFileSync(join(batch, 'Build.bat'), '')
+  const manifest = join(root, 'LauncherInstalled.dat')
+  const log = join(root, 'installations.jsonl')
+  const legacy = { AppName: 'UE_5.6', ArtifactId: 'UE_5.6', InstallLocation: 'legacy' }
+  writeFileSync(manifest, JSON.stringify({ InstallationList: [legacy] }))
+  const entry = { installationId: 'a', artifactId: 'UE_5.8', version: '5.8.1', dir }
+  writeFileSync(
+    log,
+    [
+      { ...entry, dir: 'old' },
+      entry,
+      { ...entry, installationId: 'b', artifactId: 'UE_5.7' },
+      { installationId: 'b' },
+      { ...entry, installationId: 'c', artifactId: 'UE_5.6', dir: join(root, 'missing') },
+      { ...entry, installationId: 'd', artifactId: 'UE_5.9', version: '' }
+    ]
+      .map((item) => JSON.stringify(item))
+      .join('\n') + '\n{'
+  )
+  expect([...installedEngines(manifest, join(root, 'none'), 'win32', log)]).toEqual([
+    ['5.6', 'legacy'],
+    ['5.8', dir]
+  ])
+})
 
 /**
  * 「编了但没编插件」这个失败模式。

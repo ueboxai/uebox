@@ -1055,7 +1055,7 @@ ${params.text}
         }
         try {
           const result = await window.api.agentV3.stop({ sessionId })
-          return result?.drained !== false
+          return result?.success !== false && result?.drained !== false
         } catch (error) {
           console.error('[Agent] 停止失败:', error)
           return false
@@ -1127,7 +1127,8 @@ ${params.text}
         // **失败是返回值，不是异常。**
         // 只挂 .catch 的话，主进程报 { success: false, error } 时这里
         // 一声不吭，用户看到的就是「点了没反应」。
-        if (result && result.success === false) {
+        // 停止未确认已由 agent-v3:error 报告。走启动失败回调会提前放出排队的消息。
+        if (result && result.success === false && !result.pendingStop) {
           // `code` 要带上：主进程回码、渲染层查文案，没有它就只能把主进程
           // 那句（带 sessionId 的诊断原文）原样糊给用户
           listeners.onError?.({

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SkyFrame, SkyTarget } from '../../shared/sky'
 import { SkyBrain, type BrainDeps, type BrainMessage } from './brain'
+import { withEditor } from './editorHands'
 
 const target = (name: string, extra: Partial<SkyTarget> = {}): SkyTarget => ({
   id: name,
@@ -120,6 +121,7 @@ function setup(replies: Reply[]) {
       return { ok: true, detail: '退回了' }
     }),
     did: vi.fn(),
+    pending: vi.fn(),
     countdown: vi.fn(async (text: string) => {
       log.push(`countdown ${text}`)
       return true
@@ -290,6 +292,23 @@ describe('边想边动手', () => {
     expect(t.deps.hands.click).not.toHaveBeenCalled()
     expect(t.seen[1].at(-1)?.text).toContain('写法不对')
   })
+
+  it.each([{ modal: 'Save' }, { busy: true }])(
+    '编辑器阻塞 %j，画面变化也不确认操作',
+    async (reply) => {
+      const t = setup(['click "编译"\ndone', 'say "需要确认"\ndone'])
+      t.known.set('编译', [target('编译', { source: 'ue' })])
+      const hands = withEditor(
+        t.deps.hands as unknown as BrainDeps['hands'],
+        async <T>() => ({ ok: false, handled: false, ...reply }) as T
+      )
+      Object.assign(t.deps.hands, hands)
+      await t.brain.hear('编译')
+      expect(t.seen[1].at(-1)?.text).toContain('待确认')
+      expect(t.deps.did).not.toHaveBeenCalled()
+      expect(t.deps.pending).toHaveBeenCalledWith(expect.stringContaining('待确认'))
+    }
+  )
 
   it('点完说做完了但画面没变：不认，再看一眼', async () => {
     const t = setup(['click "编译"\ndone', 'say "按钮是灰的"\ndone'])

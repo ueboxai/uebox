@@ -30,6 +30,7 @@ export interface SkyParts {
 }
 
 export interface SkyPorts {
+  armStop: (on: boolean) => void
   send: (event: SkyEvent) => void
   /** 念出来，字幕跟着念的走。没在通话回 false */
   speak: (text: string) => boolean
@@ -63,8 +64,9 @@ interface Mark {
   operation?: string
   /** 做了什么。空的是没留下改动的 */
   did: string[]
+  pending?: string
   /** 已经在哪一轮说过它退不了。同一轮里再撤也还是它，用户又说一次才越过去 */
-  told?: AbortSignal
+  told?: symbol
 }
 const DISPATCH_MS = 15_000
 
@@ -101,6 +103,7 @@ export class SkySession {
   private readonly watcher: SkyWatcher
   private readonly routines: SkyRoutines
   private readonly marks: Mark[] = []
+  private phase: SkyPhase = 'idle'
   private readonly closing = new AbortController()
   private memory = ''
   private learned: string[] = []
@@ -125,6 +128,7 @@ export class SkySession {
     this.routines = new SkyRoutines({
       store,
       project,
+      onRecordingChange: () => ports.armStop(this.needsEscape),
       edits: async () => userEdits(await tools.call<UserEdits>('ui.edits', { limit: 200 })),
       latest: () => eye.latest(),
       summarize: (input, signal) => this.summarize(input, signal)
@@ -149,8 +153,9 @@ export class SkySession {
       checkpoint: async (operation) => {
         this.marks.push({ operation, did: [] })
       },
-      undo: (signal) => this.undo(signal),
+      undo: (signal, request) => this.undo(signal, request),
       did: (what, operation) => this.mark(what, operation),
+      pending: (detail) => this.marks.push({ did: [], pending: detail }),
       countdown: (text, signal) => this.countdown(text, signal),
       remember: async (text) => {
         await store.remember(text, project())
@@ -173,8 +178,22 @@ export class SkySession {
             return this.routines.forget(line.name).finally(() => this.refreshMemory())
         }
       },
-      phase: (phase: SkyPhase) => ports.send({ type: 'phase', phase })
+      phase: (phase: SkyPhase) => {
+        this.phase = phase
+        ports.armStop(this.needsEscape)
+        ports.send({ type: 'phase', phase })
+      }
     })
+  }
+
+  /** 模型说完「开始演示」就回到空闲，画面采集此时还没有结束。 */
+  get needsEscape(): boolean {
+    return (
+      !this.closing.signal.aborted &&
+      (this.phase === 'thinking' ||
+        this.phase === 'acting' ||
+        this.routines.recordingName !== undefined)
+    )
   }
 
   /** 给模型的系统提示词。工程连上、记忆变了才会变 */
@@ -233,6 +252,7 @@ export class SkySession {
 
   /** 说的、打的都从这里进 */
   hear(text: string): void {
+    if (instant(text)?.kind === 'stop') return this.stop()
     // 教到一半他说了别的，等他说完再决定还教不教：模型要接着教会重新 teach
     this.watcher.endLesson()
     void this.brain.hear(text)
@@ -282,7 +302,7 @@ export class SkySession {
   async refreshMemory(): Promise<void> {
     const { store, tools } = this.parts
     this.memory = await store.memoryFor(tools.target()?.projectPath)
-    this.learned = (await store.listRoutines())
+    this.learned = (await this.routines.available())
       .slice(-MAX_ROUTINES)
       .map((item) => `「${item.name}」`)
   }
@@ -323,7 +343,7 @@ export class SkySession {
     this.marks.push(mark)
   }
 
-  private async undo(signal: AbortSignal): Promise<SkyActResult> {
+  private async undo(signal: AbortSignal, request?: symbol): Promise<SkyActResult> {
     for (;;) {
       signal.throwIfAborted()
       const last = this.marks.at(-1)
@@ -338,9 +358,11 @@ export class SkySession {
       }
       // 视口定位、执行失败等没留下改动，越过去。点击、改配置这类改了却退不了的要说清楚，
       // 不能悄悄去退更早的那一步
-      if (last.did.length && (!last.told || last.told === signal)) {
-        last.told = signal
+      if ((last.pending || last.did.length) && (!request || !last.told || last.told === request)) {
+        // 盯着的条件触发的通知不是用户的确认，也不能替用户消耗一次提示。
+        if (request) last.told = request
         const more = this.marks.length > 1 ? '再说一次撤回，就退更早的改动。' : ''
+        if (last.pending) return { ok: false, detail: last.pending + more }
         return { ok: false, detail: `上一步是${last.did.at(-1)}，Sky 退不了。${more}` }
       }
       this.marks.pop()

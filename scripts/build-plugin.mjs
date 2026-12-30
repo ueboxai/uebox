@@ -61,7 +61,8 @@ import {
   writeFileSync
 } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
+import { launcherEngines } from '../src/main/utils/launcherInstallations.ts'
 import { pluginPlatform, installedMacEngines } from './plugin-platform.mjs'
 import {
   DIST_DIR,
@@ -128,14 +129,19 @@ function enginesFromManifestDir(dir) {
 }
 
 /**
- * 已安装的引擎。两份记录都读，manifest 优先。
+ * 已安装的引擎。优先使用新版启动器中已经具备构建脚本的安装，保留旧版来源。
  *
  * 和盒子运行时用的是同一套来源（见 `src/main/utils/UnrealPathManager.ts`）。
  */
 export function installedEngines(
   manifestPath = LAUNCHER_MANIFEST,
   manifestDir = LAUNCHER_MANIFEST_DIR,
-  platform = process.platform
+  platform = process.platform,
+  logPath = join(
+    process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'),
+    'com.epicgames.eglv2',
+    'installations.jsonl'
+  )
 ) {
   if (
     platform === 'darwin' &&
@@ -143,7 +149,23 @@ export function installedEngines(
     manifestDir === LAUNCHER_MANIFEST_DIR
   )
     return installedMacEngines()
-  return new Map([...enginesFromInstalledDat(manifestPath), ...enginesFromManifestDir(manifestDir)])
+  const found = new Map([
+    ...enginesFromInstalledDat(manifestPath),
+    ...enginesFromManifestDir(manifestDir)
+  ])
+  if (platform === 'win32' && existsSync(logPath)) {
+    try {
+      const { engines } = launcherEngines(readFileSync(logPath, 'utf8'))
+      for (const { artifactId, dir } of engines) {
+        if (existsSync(join(dir, 'Engine', 'Build', 'BatchFiles', 'Build.bat'))) {
+          found.set(artifactId.slice(3), dir)
+        }
+      }
+    } catch (error) {
+      console.warn('无法读取 Epic 安装记录，继续使用旧清单', error.message)
+    }
+  }
+  return found
 }
 
 const ROOT = resolve(import.meta.dirname, '..')

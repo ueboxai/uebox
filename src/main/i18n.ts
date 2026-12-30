@@ -99,6 +99,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'spotlight.askAiDesc': '发送此消息给 AI 助手',
 
     'codex.historyLost': 'Codex 中已没有此对话的记录，本轮从头开始',
+    'codex.stopUnconfirmed':
+      '未能确认 Codex 已停止，任务可能还在运行。请先检查执行结果，避免重复提交。',
 
     // 内嵌浏览器网页里的右键菜单（原生菜单，渲染层画不了）
     'browser.openLinkInNewTab': '在新标签页中打开链接',
@@ -132,6 +134,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'sky.failed': '试了几次没做成：{reason}',
     'sky.computerDisabled': '电脑查看与操作已关闭，请先在设置中开启后再启动 Sky。',
     'sky.undone': '已撤回上一次改动。',
+    'sky.unconfirmed': '编辑器操作结果待确认。请先检查实际改动。',
     'sky.forceOpenLevel': '丢弃未保存的改动并切换关卡',
     'sky.stuck': '试了几次，界面没有反应，已经停下。',
     'sky.tooLong': '步骤太多，先停在这里，请看看现在的结果对不对。',
@@ -187,10 +190,13 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     'spotlight.askAiDesc': 'Send this message to the AI assistant',
 
     'codex.historyLost': 'Codex no longer has this chat. This turn starts from scratch',
+    'codex.stopUnconfirmed':
+      'Codex may still be running. Check the result before submitting again.',
 
     'sky.failed': 'It did not work after a few tries: {reason}',
     'sky.computerDisabled': 'Enable computer viewing and control in Settings before starting Sky.',
     'sky.undone': 'The last change was undone.',
+    'sky.unconfirmed': 'The editor action is unconfirmed. Check what changed before continuing.',
     'sky.forceOpenLevel': 'Discard unsaved changes and switch levels',
     'sky.stuck': 'The interface did not respond after a few tries, so I stopped.',
     'sky.tooLong': 'This took too many steps, so I stopped here. Please check the result so far.',

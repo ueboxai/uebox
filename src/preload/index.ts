@@ -1563,7 +1563,8 @@ const api = {
       sessionProject?: { projectName: string; projectPath?: string; engineVersion?: string } | null
       runningSessionId?: string
     }) => ipcRenderer.invoke('agent-v3:editor-snapshot:capture', args),
-    stop: (args: { sessionId: string }) => ipcRenderer.invoke('agent-v3:stop', args),
+    stop: (args: { sessionId: string; pendingOnly?: boolean }) =>
+      ipcRenderer.invoke('agent-v3:stop', args),
     /** 当前被 agent 独占的资产。界面上那个「AI 锁定了 N 个资产」读它 */
     locks: () => ipcRenderer.invoke('agent-v3:locks'),
     /** 目标模式（`/goal`）还没收齐的目标，输入框上方那一行 */
@@ -2678,7 +2679,8 @@ const api = {
     memory: () => ipcRenderer.invoke('sky:memory'),
     editMemory: (id: string, text: string) => ipcRenderer.invoke('sky:memory-edit', id, text),
     clearMemory: () => ipcRenderer.invoke('sky:memory-clear'),
-    forgetRoutine: (name: string) => ipcRenderer.invoke('sky:routine-forget', name)
+    forgetRoutine: (name: string, project?: string) =>
+      ipcRenderer.invoke('sky:routine-forget', name, project)
   },
   /**
    * 实时语音连接。
@@ -2730,12 +2732,14 @@ const api = {
      */
     startDictation: () => ipcRenderer.invoke('realtime-voice:start-dictation'),
     /** 「按住说话」松手了：别等静音判停，现在就转写。只有听写那一路用 */
-    commitAudio: () => ipcRenderer.invoke('realtime-voice:commit-audio'),
-    stop: () => ipcRenderer.invoke('realtime-voice:stop'),
+    commitAudio: (connectionId: number) =>
+      ipcRenderer.invoke('realtime-voice:commit-audio', connectionId),
+    stop: (connectionId?: number) => ipcRenderer.invoke('realtime-voice:stop', connectionId),
     playbackReady: (connectionId: number) =>
       ipcRenderer.send('realtime-voice:playback-ready', connectionId),
     /** base64 的 PCM16 单声道。采样率由 start 的返回值给出（进出可能不一样） */
-    sendAudio: (base64: string) => ipcRenderer.send('realtime-voice:audio', base64),
+    sendAudio: (base64: string, connectionId?: number) =>
+      ipcRenderer.send('realtime-voice:audio', base64, connectionId),
     /** 防冷场开关（偏好设置 → 语音助手）。改了就发一次，主进程只认最后收到的值 */
     setAntiSilence: (enabled: boolean) => ipcRenderer.send('realtime-voice:anti-silence', enabled),
     setAutoHangup: (enabled: boolean) => ipcRenderer.send('realtime-voice:auto-hangup', enabled),

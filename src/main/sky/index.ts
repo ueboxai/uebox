@@ -139,7 +139,7 @@ export async function openSky(
       try {
         return await driverHands.press(chord, window, signal)
       } finally {
-        if (own) arm(session.brain.busy)
+        if (own) arm(session.needsEscape)
       }
     }
   }
@@ -158,10 +158,8 @@ export async function openSky(
       store: skyStore()
     },
     {
-      send: (event) => {
-        if (event.type === 'phase') arm(event.phase === 'thinking' || event.phase === 'acting')
-        send(event)
-      },
+      send,
+      armStop: arm,
       speak: (text) => skyVoice().speak(text),
       hush: () => skyVoice().hush(),
       running: () => skyVoice().running(),

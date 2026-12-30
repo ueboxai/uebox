@@ -12,6 +12,7 @@ export const CLIENT_LINK_HEADER = 'x-unreal-box-link'
 
 /** 那条对话此刻的设置 */
 export interface ClientLinkState {
+  sessionId?: string
   /** 对话归属的工程。没归属就不给，由会话里的 `open_project` 或唯一的连接决定 */
   projectPath?: string
   editorScreenshotEnabled?: boolean

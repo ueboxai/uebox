@@ -55,8 +55,6 @@ const USAGE: Readonly<Record<string, string>> = {
   ue_run_console_command: '{"command":"stat fps"}  控制台指令'
 }
 
-/** 真收不回来的才倒数。删 Actor、改属性都在撤销栈里，不拦 */
-const IRREVERSIBLE = new Set(['ue_content_delete', 'ue_open_level'])
 const MAX_RESULT = 6_000
 const RECONNECT_MS = 10_000
 
@@ -145,8 +143,9 @@ export class SkyTools {
   risk(name: string, args: unknown): 'safe' | 'mutating' | 'destructive' | undefined {
     const tool = this.tools.get(name)
     if (!tool) return undefined
-    if (IRREVERSIBLE.has(name)) return effectiveRisk(tool.unrealBox, args)
-    return effectiveRisk(tool.unrealBox, args) === 'safe' ? 'safe' : 'mutating'
+    const risk = effectiveRisk(tool.unrealBox, args)
+    // 删除关卡 Actor 有 Sky 专属的撤销记录。其他操作遵循注册表，包括新增工具。
+    return name === 'ue_destroy_actor' && risk === 'destructive' ? 'mutating' : risk
   }
 
   async run(
