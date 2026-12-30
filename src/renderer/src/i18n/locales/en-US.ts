@@ -4543,6 +4543,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       copyright: '© Unreal Box. All rights reserved.',
       checkUpdate: 'Check for Updates',
       termsOfService: 'Terms of Service',
+      contact: 'Contact us',
+      reportIssue: 'Report an issue',
       // Update related
       checking: 'Checking for updates...',
       upToDate: 'You are using the latest version',

@@ -4412,6 +4412,8 @@ export default {
       copyright: '© Unreal Box. All rights reserved.',
       checkUpdate: '检查更新',
       termsOfService: '服务条款',
+      contact: '联系我们',
+      reportIssue: '反馈问题',
       // 更新相关
       checking: '正在检查更新...',
       upToDate: '当前已是最新版本',
