@@ -121,7 +121,7 @@ describe('CodexService', () => {
     const used = fakeCodex({ 'account/read': LOGGED_IN, 'model/list': MODELS })
     const service = serviceWith(used)
     await service.listModels()
-    service.markLoaded('t1')
+    service.markLoaded('t1', 'l1')
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(used.kill).not.toHaveBeenCalled()
   })
@@ -129,14 +129,14 @@ describe('CodexService', () => {
   it('提前开的对话只留一条，对得上才给，给出去就没了', async () => {
     const codex = fakeCodex({ 'thread/start': { thread: { id: 't1' } } })
     const service = serviceWith(codex)
-    await Promise.all([service.prepare('a', {}), service.prepare('a', {})])
+    await Promise.all([service.prepare('a', 'l1', {}), service.prepare('a', 'l2', {})])
     expect(await service.takePrepared('b')).toBeNull()
-    expect(await service.takePrepared('a')).toBe('t1')
+    expect(await service.takePrepared('a')).toEqual({ threadId: 't1', link: 'l1' })
     expect(await service.takePrepared('a')).toBeNull()
     expect(codex.sent.filter((message) => message.method === 'thread/start')).toHaveLength(1)
 
-    await service.prepare('a', {})
-    await service.prepare('b', {})
+    await service.prepare('a', 'l1', {})
+    await service.prepare('b', 'l2', {})
     expect(codex.sent.at(-1)).toMatchObject({
       method: 'thread/unsubscribe',
       params: { threadId: 't1' }
@@ -147,7 +147,7 @@ describe('CodexService', () => {
 
   it('提前开失败不报错，下一次照常开', async () => {
     const service = serviceWith(fakeCodex(), null)
-    await service.prepare('a', {})
+    await service.prepare('a', 'l1', {})
     expect(await service.takePrepared('a')).toBeNull()
   })
 
@@ -180,10 +180,10 @@ describe('CodexService', () => {
     await service.request('ping', {})
     const running = handler()
     service.attach('t1', running)
-    service.markLoaded('t1')
+    service.markLoaded('t1', 'l1')
     codex.exit('crashed')
     expect(running.onExit).toHaveBeenCalledOnce()
-    expect(service.isLoaded('t1')).toBe(false)
+    expect(service.loadedLink('t1')).toBeUndefined()
     await service.request('ping', {})
     expect(codex.spawn).toHaveBeenCalledTimes(2)
     await service.shutdown()

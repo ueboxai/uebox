@@ -5,6 +5,7 @@ import { join } from 'node:path'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { CodexPermissionMode } from '../agent-v3/external/codex/approvals'
 import type { CodexTurnHost, CodexTurnInput } from '../agent-v3/external/codex/run'
 import type { SessionProjectScope } from '../agent-v3/core/sessionScope'
 
@@ -14,6 +15,7 @@ const mock = vi.hoisted(() => ({
   save: vi.fn(),
   release: vi.fn(),
   notify: vi.fn(),
+  requestApproval: vi.fn(),
   mcpRunning: true,
   documents: ''
 }))
@@ -24,14 +26,25 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../agent-v3/external/codex/run', () => ({ runCodexTurn: mock.run }))
 vi.mock('../agent-v3/capabilities/mcp', () => ({
-  mcpServerStatus: () => ({ running: mock.mcpRunning })
+  mcpServerStatus: () => ({ running: mock.mcpRunning }),
+  mcpServerTool: (name: string) => ({
+    name,
+    unrealBox: {
+      namespace: 'ue.level',
+      risk:
+        name === 'ue_get_actor' ? 'safe' : name === 'ue_destroy_actor' ? 'destructive' : 'mutating'
+    }
+  })
 }))
 vi.mock('../agent-v3/capabilities/mcp/hostStore', () => ({
   readHostSettings: async () => ({ token: 'secret' }),
   hostUrl: () => 'http://127.0.0.1:1/'
 }))
-vi.mock('../agent-v3/capabilities/mcp/McpServerHost', () => ({
-  PROJECT_HEADER: 'x-unreal-box-project'
+vi.mock('../appSettingsManager', () => ({
+  appSettingsManager: { getSettings: () => ({}), addAgentAlwaysAllowedTool: vi.fn() }
+}))
+vi.mock('../agent-v3/host/approvalChannel', () => ({
+  createApprovalRequester: () => mock.requestApproval
 }))
 vi.mock('../agent-v3/core/promptAttachments', () => ({
   savePromptAttachments: async (images?: unknown[]) =>
@@ -61,7 +74,8 @@ const MODEL = { providerId: 'codex-cli', modelId: 'gpt-x' }
 
 function start(
   args: Record<string, unknown> = {},
-  scope: Partial<SessionProjectScope> = {}
+  scope: Partial<SessionProjectScope> = {},
+  mode: CodexPermissionMode = 'ask'
 ): { run: ActiveAgentRun; sent: () => unknown[]; result: Promise<unknown> } {
   const send = vi.fn()
   const run = { controller: new AbortController() } as unknown as ActiveAgentRun
@@ -74,7 +88,8 @@ function start(
       { sessionId: 's1', prompt: '你好', sessionModel: MODEL, ...args } as never,
       scope as SessionProjectScope,
       run,
-      () => 'ask'
+      () => mode,
+      new Set()
     )
   }
 }
@@ -134,11 +149,9 @@ describe('executeCodex', () => {
       text: '<选中的东西>\n\n你好',
       boxMcp: {
         url: 'http://127.0.0.1:1/',
-        headers: {
-          Authorization: 'Bearer secret',
-          'x-unreal-box-project': encodeURIComponent(project)
-        }
-      }
+        headers: { Authorization: 'Bearer secret' }
+      },
+      link: { projectPath: project }
     })
     expect(sent()).toEqual(['agent-v3:start', 'agent-v3:released'])
     expect(mock.release).toHaveBeenCalledWith('s1')
@@ -165,6 +178,44 @@ describe('executeCodex', () => {
     mock.load.mockResolvedValue({ model: MODEL, codex: { threadId: 't1' } })
     await start().result
     expect((mock.run.mock.calls[1] as unknown as [unknown, CodexTurnInput])[1].threadId).toBe('t1')
+  })
+
+  it('关掉编辑器截图的开关带给盒子的工具，也存下来给「继续」用', async () => {
+    await start({ editorScreenshotEnabled: false }).result
+    expect(turn()[1].link).toMatchObject({ editorScreenshotEnabled: false })
+    expect(mock.save).toHaveBeenLastCalledWith(
+      's1',
+      expect.objectContaining({ editorScreenshotEnabled: false })
+    )
+
+    mock.load.mockResolvedValue({ model: MODEL, editorScreenshotEnabled: false })
+    await start().result
+    const [, input] = mock.run.mock.calls[1] as unknown as [unknown, CodexTurnInput]
+    expect(input.link).toMatchObject({ editorScreenshotEnabled: false })
+  })
+
+  it.each([
+    ['read-only', { ue_get_actor: true, ue_set_property: false, ue_destroy_actor: false }, []],
+    [
+      'ask',
+      { ue_get_actor: true, ue_set_property: false, ue_destroy_actor: false },
+      ['ue_set_property', 'ue_destroy_actor']
+    ],
+    [
+      'auto-edit',
+      { ue_get_actor: true, ue_set_property: true, ue_destroy_actor: false },
+      ['ue_destroy_actor']
+    ],
+    ['yolo', { ue_get_actor: true, ue_set_property: true, ue_destroy_actor: true }, []]
+  ] as const)('%s 档下盒子工具的审批和盒子助手一样', async (mode, expected, asked) => {
+    mock.requestApproval.mockResolvedValue('reject')
+    await start({}, {}, mode).result
+    const [, , host] = turn()
+    for (const [name, allowed] of Object.entries(expected)) {
+      const call = { id: name, name, args: {} }
+      expect(await host.approveBoxTool(call, new AbortController().signal)).toBe(allowed)
+    }
+    expect(mock.requestApproval.mock.calls.map(([request]) => request.toolName)).toEqual(asked)
   })
 
   it('/goal 这类盒子自己的命令按码拒绝，占位照样放掉', async () => {

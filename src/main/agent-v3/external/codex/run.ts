@@ -8,6 +8,13 @@ import { randomUUID } from 'node:crypto'
 
 import type { CodexHarnessModel } from '../../../../shared/codexHarness'
 import { isCodexMode, STANDARD_EFFORTS } from '../../../../shared/thinkingLevels'
+import {
+  CLIENT_LINK_HEADER,
+  closeClientLink,
+  openClientLink,
+  updateClientLink,
+  type ClientLinkState
+} from '../../capabilities/mcp/clientLinks'
 import type { AgentV3Event } from '../../host/eventBridge'
 
 import {
@@ -29,15 +36,19 @@ import { BOX_MCP_SERVER, CodexTranslator } from './translate'
 /** 停止之后等 Codex 收尾的上限。过了就当它停了，不让界面一直转 */
 const INTERRUPT_GRACE_MS = 5000
 
+/** Codex 等盒子工具的上限，默认只有 5 分钟。出安装包、渲染、子任务都会超过，超时后它会重做一遍 */
+const BOX_TOOL_TIMEOUT_SEC = 4 * 60 * 60
+
 /** 跑一轮要用到的那部分 `CodexService`，测试里换成假的 */
 export interface CodexSessionPort {
   request: <T>(method: string, params: unknown) => Promise<T>
   attach: (threadId: string, handler: CodexThreadHandler) => () => void
-  isLoaded: (threadId: string) => boolean
-  markLoaded: (threadId: string) => void
+  /** 已经打开的对话带给盒子 MCP 的编号。没打开过返回 undefined */
+  loadedLink: (threadId: string) => string | undefined
+  markLoaded: (threadId: string, link: string) => void
   listModels: () => Promise<CodexHarnessModel[]>
   /** 提前开好的对话，拿走就归调用方。没有对得上的返回 null */
-  takePrepared: (key: string) => Promise<string | null>
+  takePrepared: (key: string) => Promise<{ threadId: string; link: string } | null>
 }
 
 /** 开一条 Codex 对话要用到的那几项。提前开着的那条能不能用，看的也是这几项对不对得上 */
@@ -55,6 +66,8 @@ export interface CodexTurnInput extends CodexThreadInput {
   images: string[]
   /** 上一轮存下的 Codex 对话 id。没有就新开 */
   threadId?: string
+  /** 这条对话此刻归属的工程、准不准截编辑器。对话已经开着也要跟着变，见 `clientLinks.ts` */
+  link: ClientLinkState
   mode: () => CodexPermissionMode
   /** 盒子的思考档位 */
   thinkingLevel: string
@@ -65,6 +78,7 @@ export interface CodexTurnHost {
   emit: (event: AgentV3Event) => void
   requestApproval: CodexApprovalDeps['requestApproval']
   requestQuestion: CodexApprovalDeps['requestQuestion']
+  approveBoxTool: CodexApprovalDeps['approveBoxTool']
   /** Codex 对话 id 定下来（或者换了）就存，盒子重启后靠它续上 */
   saveThread: (threadId: string) => Promise<void>
   /** 可以插话了 */
@@ -103,7 +117,8 @@ export function effortFor(level: string, model: CodexHarnessModel | undefined): 
 
 function threadSettings(
   { model, cwd, boxMcp }: CodexThreadInput,
-  mode: CodexPermissionMode
+  mode: CodexPermissionMode,
+  link: string
 ): Record<string, unknown> {
   const { approvalPolicy, sandbox } = permissionsFor(mode)
   return {
@@ -114,7 +129,15 @@ function threadSettings(
     ...(boxMcp
       ? {
           config: {
-            mcp_servers: { [BOX_MCP_SERVER]: { url: boxMcp.url, http_headers: boxMcp.headers } }
+            mcp_servers: {
+              [BOX_MCP_SERVER]: {
+                url: boxMcp.url,
+                http_headers: { ...boxMcp.headers, [CLIENT_LINK_HEADER]: link },
+                // 每次都来问，由盒子的审批门决定（见 `approvals.ts`）。`writes` 更省，但老版 Codex 不认识
+                default_tools_approval_mode: 'prompt',
+                tool_timeout_sec: BOX_TOOL_TIMEOUT_SEC
+              }
+            }
           }
         }
       : {})
@@ -136,7 +159,8 @@ export async function prepareCodexThread(
   service: Pick<CodexService, 'prepare'>,
   input: CodexThreadInput
 ): Promise<void> {
-  await service.prepare(preparedKey(input), threadSettings(input, 'ask'))
+  const link = openClientLink()
+  await service.prepare(preparedKey(input), link, threadSettings(input, 'ask', link))
 }
 
 async function openThread(
@@ -144,15 +168,23 @@ async function openThread(
   input: CodexTurnInput,
   host: Pick<CodexTurnHost, 'saveThread' | 'onHistoryLost'>
 ): Promise<string> {
-  const settings = threadSettings(input, input.mode())
-  const opened = async (threadId: string): Promise<string> => {
-    port.markLoaded(threadId)
+  const loaded = input.threadId ? port.loadedLink(input.threadId) : undefined
+  if (input.threadId && loaded) {
+    updateClientLink(loaded, input.link)
+    return input.threadId
+  }
+
+  const ownLink = openClientLink()
+  const settings = threadSettings(input, input.mode(), ownLink)
+  const opened = async (threadId: string, link = ownLink): Promise<string> => {
+    if (link !== ownLink) closeClientLink(ownLink)
+    updateClientLink(link, input.link)
+    port.markLoaded(threadId, link)
     if (threadId !== input.threadId) await host.saveThread(threadId)
     return threadId
   }
 
   if (input.threadId) {
-    if (port.isLoaded(input.threadId)) return input.threadId
     const existing = { ...settings, threadId: input.threadId, excludeTurns: true }
     try {
       await port.request('thread/resume', existing)
@@ -169,7 +201,7 @@ async function openThread(
   }
 
   const prepared = await port.takePrepared(preparedKey(input))
-  if (prepared) return opened(prepared)
+  if (prepared) return opened(prepared.threadId, prepared.link)
   const { thread } = await port.request<{ thread: { id: string } }>('thread/start', settings)
   return opened(thread.id)
 }
@@ -214,6 +246,7 @@ export async function runCodexTurn(
     itemById: (id) => translator.itemById(id),
     requestApproval: host.requestApproval,
     requestQuestion: host.requestQuestion,
+    approveBoxTool: host.approveBoxTool,
     signal
   }
 

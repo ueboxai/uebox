@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import {
+  CLIENT_LINK_HEADER,
+  clientLinkState,
+  openClientLink
+} from '../../capabilities/mcp/clientLinks'
 import type { AgentV3Event } from '../../host/eventBridge'
 
 import { CodexExitedError } from './client'
@@ -40,13 +45,13 @@ function setup(
     replies?: Record<string, Reply>
     input?: Partial<CodexTurnInput>
     model?: typeof MODEL
-    loaded?: string[]
-    prepared?: string
+    loaded?: Record<string, string>
+    prepared?: { threadId: string; link: string }
   } = {}
 ): Run {
   const calls: Array<[string, Record<string, unknown>]> = []
   const takePrepared = vi.fn(async () => options.prepared ?? null)
-  const loaded = new Set(options.loaded)
+  const loaded = new Map(Object.entries(options.loaded ?? {}))
   const attached = new Map<string, CodexThreadHandler>()
   const replies: Record<string, Reply> = {
     'thread/start': () => ({ thread: { id: 'new' } }),
@@ -64,8 +69,8 @@ function setup(
       attached.set(threadId, handler)
       return () => attached.delete(threadId)
     },
-    isLoaded: (id: string) => loaded.has(id),
-    markLoaded: (id: string) => loaded.add(id),
+    loadedLink: (id: string) => loaded.get(id),
+    markLoaded: (id: string, link: string) => loaded.set(id, link),
     listModels: async () => [options.model ?? MODEL],
     takePrepared
   } as unknown as CodexSessionPort
@@ -77,6 +82,7 @@ function setup(
     emit: (event: AgentV3Event) => void events.push(event),
     requestApproval: vi.fn(),
     requestQuestion: vi.fn(),
+    approveBoxTool: vi.fn(),
     saveThread: vi.fn(async () => undefined),
     onSteerable: (steer: CodexSteer) => steerable.resolve(steer),
     onEnding: vi.fn(),
@@ -90,6 +96,7 @@ function setup(
       text: '你好',
       images: [],
       cwd: 'H:\\Game',
+      link: { projectPath: 'H:\\Game' },
       mode: () => 'ask',
       thinkingLevel: 'auto',
       signal: controller.signal,
@@ -141,19 +148,35 @@ describe('runCodexTurn', () => {
       'thread/start',
       {
         approvalPolicy: 'untrusted',
-        config: { mcp_servers: { uebox: { url: 'http://127.0.0.1:1/', http_headers: { A: 'b' } } } }
+        config: {
+          mcp_servers: {
+            uebox: {
+              url: 'http://127.0.0.1:1/',
+              http_headers: { A: 'b' },
+              // 可撤销的改动 Codex 自己不问，只读对话里也直接做，所以每次都要它来问盒子
+              default_tools_approval_mode: 'prompt'
+            }
+          }
+        }
       }
     ])
+    const { config } = run.calls[0][1] as {
+      config: { mcp_servers: { uebox: { http_headers: Record<string, string> } } }
+    }
+    const link = config.mcp_servers.uebox.http_headers[CLIENT_LINK_HEADER]
+    expect(clientLinkState(link)).toEqual({ projectPath: 'H:\\Game' })
     expect(run.calls[1]).toMatchObject(['turn/start', { model: 'gpt-x', effort: 'medium' }])
   })
 
   it('提前开好的那条直接用，也存下 id', async () => {
-    const run = setup({ prepared: 'early' })
+    const link = openClientLink()
+    const run = setup({ prepared: { threadId: 'early', link } })
     await run.steer
     run.notify('turn/completed', completed, 'early')
     await run.result
     expect(run.methods()).toEqual(['turn/start'])
     expect(run.host.saveThread).toHaveBeenCalledWith('early')
+    expect(clientLinkState(link)).toEqual({ projectPath: 'H:\\Game' })
   })
 
   it('盒子重启后续上原来那条；还开着的直接说话', async () => {
@@ -164,11 +187,15 @@ describe('runCodexTurn', () => {
     expect(resumed.methods()).toEqual(['thread/resume', 'turn/start'])
     expect(resumed.host.saveThread).not.toHaveBeenCalled()
 
-    const open = setup({ input: { threadId: 'old' }, loaded: ['old'] })
+    // 中途换了工程、关了截图：对话已经开着，设置照样要换成这一轮的
+    const link = openClientLink()
+    const state = { projectPath: 'H:\\Other', editorScreenshotEnabled: false }
+    const open = setup({ input: { threadId: 'old', link: state }, loaded: { old: link } })
     await open.steer
     open.notify('turn/completed', completed, 'old')
     await open.result
     expect(open.methods()).toEqual(['turn/start'])
+    expect(clientLinkState(link)).toEqual(state)
   })
 
   it('被 Codex 桌面版占着就复制一条接着聊，以后都用复制的', async () => {

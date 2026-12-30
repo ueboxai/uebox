@@ -25,6 +25,7 @@ import {
   setSessionBinding
 } from '../agent-v3/core/sessionBinding'
 import { runWithTargetConnectionId } from '../agent-v3/core/projectTargetContext'
+import { midRunMessage } from '../agent-v3/core/midRunMessage'
 import { projectPathKey } from '../agent-v3/core/projectPathKey'
 import {
   forceReleaseAll,
@@ -493,7 +494,7 @@ function attachGoalLoop(
         throw error
       }
     },
-    followUp: (text) => agent.followUp({ role: 'user', content: text, timestamp: 0 }),
+    followUp: (text) => agent.followUp(midRunMessage(text)),
     report
   })
   agent.subscribe(loop)
@@ -1046,7 +1047,14 @@ export function registerAgentV3IPC(): void {
     // 对话戳（那算出来的可能是另一个工程）
     reserved.scope = scope
     if (await usesCodex(args.sessionId, args.sessionModel)) {
-      return executeCodex(event, args, scope, reserved, () => permissionModeFor(args.sessionId))
+      return executeCodex(
+        event,
+        args,
+        scope,
+        reserved,
+        () => permissionModeFor(args.sessionId),
+        alwaysAllowedFor(args.sessionId)
+      )
     }
     // 这一轮的运行时作用域。工具（`ue_session_health`）在自己的执行流里读到的
     // 必须是**发起它那一轮**的 id，所以和目标工程、锁主一样绑在执行流上而不是
@@ -1646,7 +1654,8 @@ export function registerAgentV3IPC(): void {
         { sessionId, mode, approvalMode, prompt: 'Continue from where you left off.' },
         scope,
         run,
-        () => permissionModeFor(sessionId)
+        () => permissionModeFor(sessionId),
+        alwaysAllowedFor(sessionId)
       )
     }
     try {
@@ -2525,12 +2534,12 @@ export function registerAgentV3IPC(): void {
          * 内核回执投出来的也是剥掉这两块的原话，两边要对得上才销得了号。
          */
         void recordSkillMentions(args.message, scope?.connectedProject?.projectPath)
-        const steerId = queueSteer(entry.pendingSteers, entry.agent, args.message, {
-          role: 'user',
-          content,
-          timestamp: 0
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any)
+        const steerId = queueSteer(
+          entry.pendingSteers,
+          entry.agent,
+          args.message,
+          midRunMessage(content)
+        )
         return { success: true, steerId }
       } finally {
         releaseTurn()

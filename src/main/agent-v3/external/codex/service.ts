@@ -60,12 +60,12 @@ export class CodexService {
   private readonly handlers = new Map<string, CodexThreadHandler>()
   /** Codex 自己派的子线程 → 派它的那条。子线程要审批时得有人答，不然整轮挂住 */
   private readonly parents = new Map<string, string>()
-  /** 这个进程里已经打开的对话，再说话不用重新加载 */
-  private readonly loaded = new Set<string>()
+  /** 这个进程里已经打开的对话 → 它带给盒子 MCP 的编号（见 `clientLinks.ts`）。再说话不用重新加载 */
+  private readonly loaded = new Map<string, string>()
   private models: { at: number; list: CodexHarnessModel[] } | null = null
   private idleTimer: ReturnType<typeof setTimeout> | undefined
   /** 提前开着、还没人用的那条对话，只留一条 */
-  private prepared: { key: string; threadId: Promise<string | null> } | null = null
+  private prepared: { key: string; link: string; threadId: Promise<string | null> } | null = null
 
   constructor(private readonly deps: CodexServiceDeps) {}
 
@@ -81,21 +81,22 @@ export class CodexService {
     }
   }
 
-  isLoaded(threadId: string): boolean {
-    return this.loaded.has(threadId)
+  loadedLink(threadId: string): string | undefined {
+    return this.loaded.get(threadId)
   }
 
-  markLoaded(threadId: string): void {
-    this.loaded.add(threadId)
+  markLoaded(threadId: string, link: string): void {
+    this.loaded.set(threadId, link)
     clearTimeout(this.idleTimer)
   }
 
   /** 先开一条对话放着。`key` 对得上的下一轮直接拿去用 */
-  async prepare(key: string, settings: Record<string, unknown>): Promise<void> {
+  async prepare(key: string, link: string, settings: Record<string, unknown>): Promise<void> {
     if (this.prepared?.key === key) return
     const replaced = this.prepared
     const entry = {
       key,
+      link,
       threadId: this.request<{ thread: { id: string } }>('thread/start', settings).then(
         ({ thread }) => thread.id,
         (error: unknown) => {
@@ -115,12 +116,13 @@ export class CodexService {
     this.exitWhenIdle()
   }
 
-  async takePrepared(key: string): Promise<string | null> {
+  async takePrepared(key: string): Promise<{ threadId: string; link: string } | null> {
     const entry = this.prepared
     if (entry?.key !== key) return null
     this.prepared = null
     clearTimeout(this.idleTimer)
-    return entry.threadId
+    const threadId = await entry.threadId
+    return threadId ? { threadId, link: entry.link } : null
   }
 
   /** 能选的模型。没装、没登录就是空的，界面上那一组不出现 */

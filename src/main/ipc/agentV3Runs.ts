@@ -12,6 +12,7 @@ import type { PendingSteer } from '../agent-v3/host/steerQueue'
 import type { CodexSteer } from '../agent-v3/external/codex/run'
 import type { HookEngine } from '../agent-v3/capabilities/hooks/engine'
 import { ActiveRuns } from '../agent-v3/host/activeRuns'
+import { startsUserTurn } from '../agent-v3/core/midRunMessage'
 import { TranscriptStore } from '../agent-v3/core/transcriptStore'
 import { withoutSystemMessages } from '../agent-v3/core/systemMessages'
 import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core'
@@ -180,7 +181,7 @@ export function liveForkSource(
   if (running?.kind !== 'agent' || !running.agent) return undefined
 
   const messages = withoutSystemMessages(running.agent.state.messages)
-  const userTurns = messages.filter((m) => (m as { role?: string }).role === 'user').length
+  const userTurns = messages.filter(startsUserTurn).length
   return userTurns > keepUserTurns ? messages : undefined
 }
 
