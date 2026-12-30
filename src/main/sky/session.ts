@@ -40,6 +40,32 @@ export interface SkyPorts {
 }
 
 const COUNTDOWN_S = 3
+
+/** 没有动过内容的工具。它们不进撤销栈，「撤回」说的也不是它们，直接跳过 */
+const NO_CHANGE = new Set([
+  'ue_focus_viewport',
+  'ue_save',
+  'ue_playtest',
+  'ue_message_log',
+  'blueprint_compile'
+])
+
+/** 不进撤销栈、又确实改了东西的工具，用户听得懂的叫法 */
+const UNDOABLE_BY_HAND: Record<string, string> = {
+  ue_open_level: '打开关卡',
+  ue_set_config: '改工程配置',
+  ue_run_console_command: '执行控制台指令'
+}
+
+/** 「撤回」要往回走的一步 */
+interface Mark {
+  /** 改工程的才有：那次的操作编号 */
+  operation?: string
+  /** 做了什么。空的是没留下改动的 */
+  did: string[]
+  /** 已经在哪一轮说过它退不了。同一轮里再撤也还是它，用户又说一次才越过去 */
+  told?: AbortSignal
+}
 const DISPATCH_MS = 15_000
 
 const CHECK_SYSTEM =
@@ -74,7 +100,7 @@ export class SkySession {
   readonly brain: SkyBrain
   private readonly watcher: SkyWatcher
   private readonly routines: SkyRoutines
-  private readonly marks: string[] = []
+  private readonly marks: Mark[] = []
   private readonly closing = new AbortController()
   private memory = ''
   private learned: string[] = []
@@ -121,9 +147,10 @@ export class SkySession {
       dispatch: (task, signal) => this.dispatch(task, signal),
       stopTasks: () => ports.send({ type: 'stop-tasks' }),
       checkpoint: async (operation) => {
-        this.marks.push(operation)
+        this.marks.push({ operation, did: [] })
       },
       undo: (signal) => this.undo(signal),
+      did: (what, operation) => this.mark(what, operation),
       countdown: (text, signal) => this.countdown(text, signal),
       remember: async (text) => {
         await store.remember(text, project())
@@ -287,16 +314,36 @@ export class SkySession {
     })
   }
 
+  private mark(what: string, operation: string | undefined): void {
+    if (NO_CHANGE.has(what)) return
+    const at = operation ? this.marks.findIndex((item) => item.operation === operation) : -1
+    // 同一句话里先改、再点、又改：编号还是那个，但最近一步已经是它了，挪到最后
+    const mark: Mark = at < 0 ? { operation, did: [] } : this.marks.splice(at, 1)[0]
+    mark.did.push(UNDOABLE_BY_HAND[what] ?? what)
+    this.marks.push(mark)
+  }
+
   private async undo(signal: AbortSignal): Promise<SkyActResult> {
     for (;;) {
       signal.throwIfAborted()
-      const operation = this.marks.at(-1)
-      if (!operation) return { ok: false, detail: '没有 Sky 自己改过的数据可退' }
-      const result = await this.parts.tools.undo(operation)
-      if (this.marks.at(-1) !== operation || (!result.ok && !result.noSteps)) return result
+      const last = this.marks.at(-1)
+      if (!last) return { ok: false, detail: '没有 Sky 自己改过的数据可退' }
+      if (last.operation) {
+        const result = await this.parts.tools.undo(last.operation)
+        if (this.marks.at(-1) !== last || (!result.ok && !result.noSteps)) return result
+        if (result.ok) {
+          this.marks.pop()
+          return result
+        }
+      }
+      // 视口定位、执行失败等没留下改动，越过去。点击、改配置这类改了却退不了的要说清楚，
+      // 不能悄悄去退更早的那一步
+      if (last.did.length && (!last.told || last.told === signal)) {
+        last.told = signal
+        const more = this.marks.length > 1 ? '再说一次撤回，就退更早的改动。' : ''
+        return { ok: false, detail: `上一步是${last.did.at(-1)}，Sky 退不了。${more}` }
+      }
       this.marks.pop()
-      if (result.ok) return result
-      // 视口定位、执行失败等可能没留下事务。仍然只按 Sky 自己的操作编号撤销。
     }
   }
 

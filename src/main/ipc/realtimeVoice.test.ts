@@ -318,6 +318,33 @@ describe('语音 IPC 生命周期', () => {
     await invoke('stop')
   })
 
+  it('反问念出去后把下一句当答案；Sky 开着时那句是说给 Sky 的，不能当答案', async () => {
+    const { sender, invoke, start, notifyAgentRun } = await harness()
+    await start()
+    invoke('dispatch', { instruction: 'work', agentSessionId: 'worker' })
+    const ask = async (id: string): Promise<unknown[]> => {
+      sender.send.mockClear()
+      notifyAgentRun({
+        type: 'question',
+        sessionId: 'worker',
+        toolCallId: id,
+        questions: [
+          { header: '颜色', question: `${id} 用什么颜色？`, multiSelect: false, options: [] }
+        ]
+      })
+      await vi.advanceTimersByTimeAsync(20_000)
+      const events = sender.send.mock.calls.map((call) => call[1] as { type?: string })
+      notifyAgentRun({ type: 'question-settled', sessionId: 'worker', toolCallId: id })
+      return events.filter((event) => event.type === 'question-announced')
+    }
+    expect(await ask('q1')).toHaveLength(1)
+    mock.sky = { report: vi.fn(), listener: {} }
+    expect(await ask('q2')).toEqual([])
+    expect(mock.sky.report).toHaveBeenCalled()
+    mock.sky = undefined
+    await invoke('stop')
+  })
+
   it('语音任务等审批时叫回主窗口，别的对话不管', async () => {
     const { invoke, start, notifyAgentRun } = await harness()
     const { showSkyOwner } = await import('../voiceOverlay')

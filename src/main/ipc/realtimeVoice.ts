@@ -257,8 +257,9 @@ const taskBus = createVoiceTaskBus({
     // 播报也算「有人出声」：刚念完一条结果紧接着又冷场追问，那是碎碎念
     markTalked()
     // 反问念出去了。渲染层据此把用户的下一句直接当答案交回去 ——
-    // 真机上模型嘴上说「记下了」却不调 answer_question，Agent 就一直卡着
-    if (kind === 'question' && active && !active.sender.isDestroyed()) {
+    // 真机上模型嘴上说「记下了」却不调 answer_question，Agent 就一直卡着。
+    // Sky 开着时下一句是说给 Sky 听的，不能拿去当答案
+    if (kind === 'question' && !sky && active && !active.sender.isDestroyed()) {
       active.sender.send('realtime-voice:event', { type: 'question-announced', taskId })
     }
   },

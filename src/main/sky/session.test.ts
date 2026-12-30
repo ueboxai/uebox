@@ -160,6 +160,32 @@ describe('SkySession', () => {
     expect(s.tools.undo).toHaveBeenLastCalledWith(light)
   })
 
+  it('最近一步是点击就说退不了，不悄悄去退更早的改动；再说一次才退', async () => {
+    const s = setup(['ue set {}\ndone', 'press delete\ndone'])
+    const hands = s.parts.hands as { press?: unknown }
+    hands.press = vi.fn(async () => ({ ok: true, state: 'done', detail: '按了' }))
+    await s.sky.brain.hear('移动物体')
+    await s.sky.brain.hear('按一下删除键')
+    await s.sky.brain.hear('撤回')
+    expect(s.tools.undo).not.toHaveBeenCalled()
+    expect(s.sent).toContainEqual({
+      type: 'say',
+      text: '上一步是按 delete，Sky 退不了。再说一次撤回，就退更早的改动。'
+    })
+    await s.sky.brain.hear('撤回')
+    expect(s.tools.undo).toHaveBeenCalledOnce()
+  })
+
+  it('改了配置这类不进撤销栈的，说清楚退不了；保存、试玩直接跳过', async () => {
+    const s = setup(['ue set {}\ndone', 'ue ue_open_level {"path":"/Game/B"}\ndone'])
+    await s.sky.brain.hear('移动物体')
+    await s.sky.brain.hear('打开关卡')
+    s.tools.undo.mockResolvedValueOnce({ ok: false, noSteps: true, detail: '空事务' })
+    await s.sky.brain.hear('撤回')
+    expect(s.tools.undo).toHaveBeenCalledOnce()
+    expect(s.sent).toContainEqual({ type: 'say', text: expect.stringContaining('打开关卡') })
+  })
+
   it('撤销受阻时保留原操作，不越过其他任务或部分失败', async () => {
     const s = setup(['ue set {}\ndone', 'ue set {}\ndone'])
     await s.sky.brain.hear('调灯光')

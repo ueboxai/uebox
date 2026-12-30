@@ -256,6 +256,10 @@ describe('Sky 认控件', () => {
       const names = async (query: object): Promise<string[]> =>
         (await finder().find({ name: '保存', ...query })).map((target) => target.name)
       expect(await names({})).toEqual(['保存全部', '自动保存'])
+      expect(await finder().find({ name: '保存' })).toMatchObject([
+        { partial: true },
+        { partial: true }
+      ])
       expect(await names({ role: 'checkbox' })).toEqual(['自动保存'])
       expect(await names({ within: '便笺 > 工具栏' })).toEqual(['保存全部', '自动保存'])
       expect(await names({ within: '菜单' })).toEqual([])
@@ -404,6 +408,19 @@ describe('Sky 认控件', () => {
     })
   })
 
+  it('跟着走，读屏：和别的字读成一行的，重读之后还跟得上', async () => {
+    vi.useFakeTimers()
+    ocrLines = '500,500,120,20 文件编辑窗口'
+    rows = [NOTES]
+    const it = finder()
+    const [first] = await it.find({ name: '编辑' })
+    vi.advanceTimersByTime(3500)
+    expect(await it.track(first)).toMatchObject({ rect: first.rect })
+    vi.advanceTimersByTime(3500)
+    ocrLines = '500,500,120,20 文件窗口编辑'
+    expect(await it.track(first)).toBeUndefined()
+  })
+
   describe('接到主进程', () => {
     const query = { name: '投射阴影', reveal: true }
 
@@ -437,7 +454,21 @@ describe('Sky 认控件', () => {
 
   it('读屏把一排菜单读成一行时，按字宽切出要的那段', () => {
     const line = { text: '文件编辑Window', rect: { x: 100, y: 10, width: 140, height: 20 } }
-    expect(sliceLine(line, '编辑')).toEqual({ x: 140, y: 10, width: 40, height: 20 })
-    expect(sliceLine(line, '帮助')).toBeUndefined()
+    expect(sliceLine(line, '编辑')).toEqual([
+      { match: 'partial', rect: { x: 140, y: 10, width: 40, height: 20 } }
+    ])
+    expect(sliceLine(line, '帮助')).toEqual([])
+  })
+
+  it('一行里有「不同意」和「同意」，要「同意」就切独立的那一段；分不清的都算没对准', () => {
+    const rect = { x: 0, y: 0, width: 100, height: 20 }
+    expect(sliceLine({ text: '不同意 同意', rect }, '同意')).toEqual([
+      { match: 'exact', rect: { ...rect, x: 60, width: 40 } }
+    ])
+    const match = (text: string, wanted: string): string[] =>
+      sliceLine({ text, rect }, wanted).map((part) => part.match)
+    expect(match('不同意同意', '同意')).toEqual(['partial', 'partial'])
+    expect(match('不 同 意', '同意')).toEqual(['partial'])
+    expect(match("Don't Save", 'save')).toEqual(['partial'])
   })
 })

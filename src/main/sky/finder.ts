@@ -141,7 +141,8 @@ export const normalizeName = (text: string): string =>
 function matchName(wanted: string, actual: string): 'exact' | 'partial' | undefined {
   const name = normalizeName(actual)
   if (!wanted || !name) return undefined
-  if (name === wanted) return 'exact'
+  // 菜单和按钮常带快捷字母：「保存(S)」就是「保存」
+  if (name === wanted || name.replace(/[(（][a-z0-9][)）]$/, '') === wanted) return 'exact'
   return wanted.length >= 2 && name.includes(wanted) ? 'partial' : undefined
 }
 
@@ -216,19 +217,44 @@ function readLines(lines: string, bounds: SkyRect): OcrLine[] {
   })
 }
 
-/** 读屏常把一排菜单读成一行「文件编辑窗口」，按字宽切出要的那一段 */
-export function sliceLine(line: OcrLine, wanted: string): SkyRect | undefined {
-  const text = line.text.toLowerCase().replace(/\s+/g, '')
-  const at = text.indexOf(wanted)
-  if (at < 0) return undefined
-  const total = cells(text)
-  const from = cells(text.slice(0, at)) / total
-  const size = cells(wanted) / total
-  return {
-    ...line.rect,
-    x: Math.round(line.rect.x + line.rect.width * from),
-    width: Math.max(1, Math.round(line.rect.width * size))
+/**
+ * 读屏常把一排菜单读成一行「文件编辑窗口」，按字宽切出要的那几段。
+ *
+ * 「不同意 同意」里找「同意」，左右都是空格的那一段才是它自己；分不出来的（「不同意同意」）
+ * 每一段都交出去，标成没对准。英文单词之间本来就有空格，「Don't Save」里的 Save 不算独立的一段。
+ */
+export function sliceLine(
+  line: OcrLine,
+  wanted: string
+): { match: 'exact' | 'partial'; rect: SkyRect }[] {
+  let text = ''
+  /** 这个字前面在原文里是不是空格 */
+  const gaps = new Set<number>()
+  for (const part of line.text.toLowerCase().split(/\s+/)) {
+    gaps.add(text.length)
+    text += part
   }
+  gaps.add(text.length)
+  const total = cells(text)
+  const parts: { match: 'exact' | 'partial'; rect: SkyRect }[] = []
+  for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + wanted.length)) {
+    const end = at + wanted.length
+    const whole =
+      !/[a-z]/.test(wanted) &&
+      gaps.has(at) &&
+      gaps.has(end) &&
+      ![...gaps].some((gap) => gap > at && gap < end)
+    parts.push({
+      match: whole ? 'exact' : 'partial',
+      rect: {
+        ...line.rect,
+        x: Math.round(line.rect.x + (line.rect.width * cells(text.slice(0, at))) / total),
+        width: Math.max(1, Math.round((line.rect.width * cells(wanted)) / total))
+      }
+    })
+  }
+  const exact = parts.filter((part) => part.match === 'exact')
+  return exact.length ? exact : parts
 }
 
 export function createSkyFinder(deps: SkyFinderDeps): SkyFinder {
@@ -415,7 +441,9 @@ export function createSkyFinder(deps: SkyFinderDeps): SkyFinder {
     constructor(private readonly all: SkyWindow[]) {}
 
     add(match: 'exact' | 'partial' | undefined, target: SkyTarget): void {
-      if (match && exposed(target, this.all)) this[match].push(target)
+      if (match && exposed(target, this.all)) {
+        this[match].push(match === 'partial' ? { ...target, partial: true } : target)
+      }
     }
   }
 
@@ -501,8 +529,16 @@ export function createSkyFinder(deps: SkyFinderDeps): SkyFinder {
     const wanted = normalizeName(query.name)
     for (const line of await readText(window, signal)) {
       const match = matchName(wanted, line.text)
-      const rect = match === 'exact' ? line.rect : match && sliceLine(line, wanted)
-      if (rect) tier.add(match, fromLine(query.name, rect, window))
+      if (match === 'exact') tier.add(match, fromLine(query.name, line.rect, window))
+      if (match !== 'partial') continue
+      for (const part of sliceLine(line, wanted)) {
+        // 带上它所在的那一行，没对准的由模型看着整行认
+        const target = {
+          ...fromLine(query.name, part.rect, window),
+          path: `${line.text} > ${query.name}`
+        }
+        tier.add(part.match, target)
+      }
     }
   }
 
@@ -611,8 +647,15 @@ export function createSkyFinder(deps: SkyFinderDeps): SkyFinder {
             const target: SkyFoundTarget = fromUe(raw, reply, all)
             if (reply.others?.length) target.others = reply.others
             // 名字没对上多半是按提示文字找到的，插件已经比过了，不再否决
-            tier.add(matchName(wanted, raw.name) ?? 'exact', target)
-            if (!exposed(target, all)) covered.push({ ...target, covered: true })
+            const match = matchName(wanted, raw.name) ?? 'exact'
+            tier.add(match, target)
+            if (!exposed(target, all)) {
+              covered.push({
+                ...target,
+                covered: true,
+                ...(match === 'partial' ? { partial: true } : {})
+              })
+            }
           }
           if (tier.exact.length) return tier.exact
           if (covered.length && query.reveal) return covered
@@ -627,9 +670,11 @@ export function createSkyFinder(deps: SkyFinderDeps): SkyFinder {
         if (target && exposed(target, all)) return [target]
       }
     }
-    if (tier.partial.length) return tier.partial
-
-    const rest = scope.filter((window) => !answered.has(window.pid))
+    // 控件清单里只有「保存全部」时，画面上可能还有它没报的「保存」，在同一个窗口里再读一遍屏
+    const near = new Set(tier.partial.map((target) => target.windowId))
+    const rest = scope.filter(
+      (window) => !answered.has(window.pid) && (!near.size || near.has(window.windowId))
+    )
     for (const window of rest.slice(0, OCR_WINDOWS)) {
       await searchText(query, window, tier, signal)
       if (tier.exact.length) return tier.exact
@@ -726,8 +771,8 @@ export function createSkyFinder(deps: SkyFinderDeps): SkyFinder {
       const center = centerOf(next.rect)
       const rects = (await readText(window, signal)).flatMap((line) => {
         const match = matchName(memory.name, line.text)
-        const rect = match === 'exact' ? line.rect : match && sliceLine(line, memory.name)
-        return rect ? [rect] : []
+        if (match === 'exact') return [line.rect]
+        return match ? sliceLine(line, memory.name).map((part) => part.rect) : []
       })
       const rect = rects.find((item) => inside(item, center))
       if (!rect) return undefined

@@ -119,6 +119,7 @@ function setup(replies: Reply[]) {
       log.push('undo')
       return { ok: true, detail: '退回了' }
     }),
+    did: vi.fn(),
     countdown: vi.fn(async (text: string) => {
       log.push(`countdown ${text}`)
       return true
@@ -318,6 +319,28 @@ describe('边想边动手', () => {
     await t.brain.hear('勾上可见')
     expect(t.seen[1].at(-1)?.text).toContain('#u1 可见（细节 > 渲染）')
     expect(t.deps.hands.click.mock.calls[0][0]).toMatchObject({ id: 'a' })
+  })
+})
+
+describe('没对准的名字', () => {
+  it('要「保存」只有「保存全部」：不点，让模型看清楚再用编号；画圈可以直接画', async () => {
+    const t = setup(['click "保存"\ndone', 'click #u1\ndone', 'circle "保存"\ndone'])
+    t.known.set('保存', [target('保存全部', { id: 'a', partial: true })])
+    await t.brain.hear('点保存')
+    expect(t.seen[1].at(-1)?.text).toContain('没有正好叫「保存」的，名字里带它的有：#u1 保存全部')
+    expect(t.deps.hands.click).toHaveBeenCalledOnce()
+    await t.brain.hear('圈一下保存')
+    expect(t.deps.pen.draw).toHaveBeenCalledOnce()
+  })
+
+  it('有正好同名的就不看只是带着它的', async () => {
+    const t = setup(['click "同意"\ndone'])
+    t.known.set('同意', [
+      target('不同意', { id: 'no', partial: true }),
+      target('同意', { id: 'yes', rect: { x: 300, y: 0, width: 50, height: 20 } })
+    ])
+    await t.brain.hear('点同意')
+    expect(t.deps.hands.click.mock.calls[0][0]).toMatchObject({ id: 'yes' })
   })
 })
 

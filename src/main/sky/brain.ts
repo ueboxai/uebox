@@ -56,6 +56,8 @@ export interface BrainDeps {
   /** 第一次改工程之前存一次，好整段退回 */
   checkpoint: (operation: string) => Promise<void>
   undo: (signal: AbortSignal) => Promise<SkyActResult>
+  /** 办成了一步会改东西的动作。改工程的带着那次的操作编号，动界面的没有 */
+  did: (what: string, operation?: string) => void
   /** 收不回的事之前倒数。回 false 表示用户喊停了 */
   countdown: (text: string, signal: AbortSignal) => Promise<boolean>
   remember: (text: string) => Promise<void>
@@ -602,7 +604,7 @@ export class SkyBrain {
   ): Promise<void> {
     if (!('target' in line) || line.target?.by !== 'name') return
     // 预备阶段不许展开、滚动 —— 那会动用户的界面
-    await this.resolve(line.target, frame, signal, false).catch(() => undefined)
+    await this.resolve(line.target, frame, signal, false, true).catch(() => undefined)
   }
 
   /** 执行一行。做不成不抛，回错因；只有停止才抛 */
@@ -617,6 +619,7 @@ export class SkyBrain {
     try {
       const since = this.now()
       const result = await this.perform(run, line, frame, signal)
+      if (result.ok || result.state === 'sent') this.remark(run, line)
       if (result.state === 'sent') {
         // UE 的控件系统查不到，点没点中只能看画面。变了就接着做下一行，不用再问一次模型
         const { changed } = await this.deps.eye.settle({
@@ -643,6 +646,20 @@ export class SkyBrain {
     }
   }
 
+  /** 告诉撤销那边刚做了什么。没有编号可退的也要报，不然「撤回」会越过它去退更早的改动 */
+  private remark(run: Run, line: SkyLine): void {
+    const { did, tools } = this.deps
+    const on = (target: LineTarget): string => (target.by === 'name' ? `「${target.name}」` : '')
+    if (line.do === 'click') did(`点击${on(line.target)}`)
+    else if (line.do === 'type') did('输入文字')
+    else if (line.do === 'press') {
+      // 保存和退出菜单没有动内容，不算一步
+      if (!/^(ctrl\+(shift\+)?s|esc(ape)?)$/i.test(line.chord)) did(`按 ${line.chord}`)
+    } else if (line.do === 'drag') did(`拖动${on(line.from)}`)
+    else if (line.do === 'ue' && tools.risk(line.tool, line.args) !== 'safe')
+      did(line.tool, run.operation)
+  }
+
   private async perform(
     run: Run,
     line: SkyLine,
@@ -651,7 +668,7 @@ export class SkyBrain {
   ): Promise<SkyActResult> {
     const { deps } = this
     const find = async (target: LineTarget): Promise<SkyTarget> => {
-      const found = await this.resolve(target, frame, signal, true)
+      const found = await this.resolve(target, frame, signal, true, true)
       return found.covered ? this.uncover(found, signal) : found
     }
     // 点和输入由插件在编辑器里面做，被别的窗口挡着也不用抢到前面来
@@ -813,7 +830,9 @@ export class SkyBrain {
     target: LineTarget,
     frame: SkyFrame | undefined,
     signal: AbortSignal,
-    reveal: boolean
+    reveal: boolean,
+    /** 只是画圈、预找：名字没完全对上也行。要动手的不行 */
+    loose = false
   ): Promise<SkyTarget> {
     if (target.by === 'ref') {
       const known = this.refs.get(target.ref)
@@ -853,13 +872,21 @@ export class SkyBrain {
       const alike = near.length ? `。名字最像的：${near.slice(0, 5).join('；')}` : ''
       throw new Error(`界面上没有找到「${target.name}」${alike}${hint}`)
     }
-    found = outermost(found)
-    if (found.length === 1) return found[0]
+    const same = found.filter((item) => !item.partial)
+    found = outermost(same.length ? same : found)
+    if (found.length === 1 && (loose || !found[0].partial)) return found[0]
     const pointed = found.filter((item) => contains(item.rect, this.run?.pointer))
     if (pointed.length === 1) return pointed[0]
     const options = found
       .slice(0, 6)
       .map((item) => `${this.ref(item)} ${describe(item)}${frame ? ` ${spot(item, frame)}` : ''}`)
+    // 说「保存」，界面上只有「保存全部」：点错了收不回来，先让模型看清楚再点
+    if (!same.length) {
+      throw new Error(
+        `没有正好叫「${target.name}」的，名字里带它的有：${options.join('；')}。` +
+          '确定要的就是其中一个才用编号，都不是就告诉用户'
+      )
+    }
     throw new Error(
       `「${target.name}」有 ${found.length} 个，用编号指明是哪个：${options.join('；')}`
     )

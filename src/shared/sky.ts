@@ -33,6 +33,8 @@ export interface SkyTarget {
   windowId?: number
   /** 有这个控件，但窗口被别的程序挡着，要先切到前面 */
   covered?: boolean
+  /** 名字里只是带着要找的字（要「保存」找到「保存全部」），动手前得先确认 */
+  partial?: boolean
   /** 按画面上的点指的，这个点在编辑器里 */
   editor?: boolean
 }
