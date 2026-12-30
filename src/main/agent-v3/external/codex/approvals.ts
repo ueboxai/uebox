@@ -9,7 +9,7 @@
  */
 
 import type { AgentQuestion } from '../../../../shared/agentQuestion'
-import { DELEGATED_ANSWER } from '../../../../shared/agentQuestion'
+import { DELEGATED_ANSWER, splitAnswer } from '../../../../shared/agentQuestion'
 import type { ApprovalRequest, ApprovalVerdict } from '../../core/approval'
 import type { QuestionOutcome, QuestionRequest } from '../../host/questionChannel'
 
@@ -305,8 +305,10 @@ async function answerElicitation(
     const choices = fieldChoices(field)
     const valueOf = (label: string): unknown =>
       choices.find((choice) => choice.label === label)?.value ?? label
-    if (field.type === 'array') content[name] = answer.split(', ').map(valueOf)
-    else if (field.type === 'number' || field.type === 'integer') content[name] = Number(answer)
+    if (field.type === 'array') {
+      const labels = choices.map((choice) => choice.label)
+      content[name] = splitAnswer(answer, labels).map(valueOf)
+    } else if (field.type === 'number' || field.type === 'integer') content[name] = Number(answer)
     else content[name] = valueOf(answer)
   })
   return { action: 'accept', content, _meta: null }

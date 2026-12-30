@@ -209,6 +209,37 @@ describe('MCP 服务的询问', () => {
     })
   })
 
+  it('多选题把卡片拼起来的几项拆回去，选项名里带顿号、逗号也认得', async () => {
+    const { answer } = setup({
+      outcome: {
+        action: 'accept',
+        answers: ['石头、木头, 旧、铁', 'A, B', '草、自己写的、一句']
+      } as QuestionOutcome
+    })
+    const items = {
+      anyOf: [
+        { const: 'stone', title: '石头' },
+        { const: 'wood', title: '木头, 旧' },
+        { const: 'iron', title: '铁' }
+      ]
+    }
+    const requestedSchema = {
+      type: 'object',
+      properties: {
+        materials: { type: 'array', items },
+        letters: { type: 'array', items: { enum: ['A', 'B'] } },
+        plants: { type: 'array', items: { enum: ['草', '花'] } }
+      }
+    }
+    expect(await answer(METHOD, { ...approval, requestedSchema })).toMatchObject({
+      content: {
+        materials: ['stone', 'wood', 'iron'],
+        letters: ['A', 'B'],
+        plants: ['草', '自己写的、一句']
+      }
+    })
+  })
+
   it('要打开网址的直接取消', async () => {
     const { asked, answer } = setup()
     expect(await answer(METHOD, { ...approval, mode: 'url' })).toMatchObject({ action: 'cancel' })
