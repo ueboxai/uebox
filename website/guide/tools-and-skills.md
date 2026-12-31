@@ -106,7 +106,10 @@
 
 可以问助手「查 ACharacter 及父类里和 Location 有关的成员，列出签名」。
 基本语法和示例见内置技能及 [Hazelight 官方文档](https://angelscript.hazelight.se/)。
-实时查询需打开支持 Hazelight AngelScript 的编辑器，调试服务使用本机 `127.0.0.1:27099`。
+实时查询需打开支持 Hazelight AngelScript 的编辑器。多开时先在盒子里选定目标工程。
+工具仅连接本机，依次查看编辑器启动参数 `-asdebugport`、工程 `Config/DefaultEngine.ini` 的
+`[/Script/AngelscriptCode.AngelscriptSettings]` 下的 `ConnectionPort`，默认端口为 `27099`。
+无法核实端口归属时会停止查询。macOS 和 Linux 需能运行 `lsof`。
 无需额外安装查询工具。工具只读，不触发编译或热重载。
 
 在已连接盒子的 PowerShell 中也能查询，例如：
@@ -117,6 +120,7 @@
 
 `type` 查类型，`members` 按签名片段查成员，`hierarchy` 查继承链。
 类型数据最多缓存 15 秒，切换工程后用 `status` 检查连接并刷新。
+自定义脚本类型可能不在编辑器返回的数据里，遇到这种情况可让助手查阅工程的 `Script/` 源码。
 调试协议不提供工程身份，多个编辑器同时运行时请核对端口归属。
 
 ### 来源与开关

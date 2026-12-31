@@ -5,6 +5,11 @@ import { createAngelScriptQueryTool } from './angelScript'
 import { angelScriptResult, type AngelScriptResult } from './angelScriptTypeDb'
 
 const connect = vi.hoisted(() => vi.fn())
+const resolveEditor = vi.hoisted(() => vi.fn())
+vi.mock('./angelScriptEditor', () => ({
+  angelScriptEditor: resolveEditor,
+  EditorError: class extends Error {}
+}))
 vi.mock('node:net', async (original) => ({
   ...(await original<typeof import('node:net')>()),
   createConnection: connect
@@ -13,6 +18,7 @@ vi.mock('node:net', async (original) => ({
 const tool = createAngelScriptQueryTool()
 beforeEach(() => {
   connect.mockReset()
+  resolveEditor.mockReset().mockResolvedValue({ key: 'default', port: 27099 })
 })
 
 async function run(action: string, query?: string, extra = {}): Promise<AngelScriptResult> {
@@ -52,6 +58,7 @@ describe('read-only AngelScript TypeDB', () => {
   ])('rejects unsupported requests before connecting %j', async (args) => {
     await expect(tool.execute('invalid', args)).rejects.toThrow()
     expect(connect).not.toHaveBeenCalled()
+    expect(resolveEditor).not.toHaveBeenCalled()
   })
 
   it('preserves overloaded methods from editor arrays, ignoring unrelated frames', async () => {
@@ -77,7 +84,8 @@ describe('read-only AngelScript TypeDB', () => {
     invalid.writeInt32LE(1, 5)
     reply(invalid, finished)
     expect((await tool.execute('status', { action: 'status' })).details).toMatchObject({
-      connected: false
+      connected: false,
+      failure: 'protocol_error'
     })
   })
 
@@ -129,9 +137,10 @@ describe('read-only AngelScript TypeDB', () => {
     expect(connect).toHaveBeenCalledOnce()
     reply(frame)
     expect((await tool.execute('status', { action: 'status' })).details).toMatchObject({
-      connected: false
+      connected: false,
+      failure: 'connection_failed'
     })
-    reply(finished)
+    reply(frame)
     await expect(run('type', 'APlayer')).rejects.toThrow('27099')
     expect(connect).toHaveBeenCalledTimes(3)
   })
@@ -217,6 +226,9 @@ describe('read-only AngelScript TypeDB', () => {
       hits: []
     })
     expect(missing.content[0]).toMatchObject({ text: expect.stringContaining('Script/') })
+    expect(missing.content[0]).toMatchObject({
+      text: expect.stringMatching(/grep_local_files.*read_local_file/)
+    })
   })
 
   it('keeps call restrictions and the zero-based return type argument for each overload', async () => {
@@ -279,10 +291,65 @@ describe('read-only AngelScript TypeDB', () => {
       })
       now.mockReturnValue(26000)
       reply(Buffer.from([255, 255, 255, 255, 2]))
-      await expect(run('type', 'A')).rejects.toThrow('27099')
+      await expect(run('type', 'A')).rejects.toThrow('格式异常')
       expect(connect).toHaveBeenCalledTimes(2)
     } finally {
       now.mockRestore()
     }
+  })
+
+  it('keeps two editors separate in flight, on a cache hit and after a restart on the same port', async () => {
+    const first = { key: 'one/12/27099', port: 27099 }
+    const second = { key: 'two/15/27110', port: 27110 }
+    resolveEditor.mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    reply(databaseFrame({ One: {} }), finished)
+    reply(databaseFrame({ Two: {} }), finished)
+    const results = await Promise.all([run('type', 'One'), run('type', 'Two')])
+    expect(results.map((r) => r.hits[0].name)).toEqual(['One', 'Two'])
+    expect(connect.mock.calls.map(([options]) => options.port)).toEqual([27099, 27110])
+    resolveEditor.mockResolvedValue(second)
+    await run('type', 'Two')
+    expect(connect).toHaveBeenCalledTimes(2)
+    resolveEditor.mockResolvedValue({ key: 'two/16/27110', port: 27110 })
+    reply(databaseFrame({ New: {} }), finished)
+    expect(await run('type', 'Two')).toMatchObject({ outcome: 'type_not_found', port: 27110 })
+    expect(connect).toHaveBeenCalledTimes(3)
+  })
+
+  it('accepts optional and extra metadata without inventing flags, but reports incompatible records', async () => {
+    reply(
+      databaseFrame({
+        Old: { methods: { Find: { return: 'int' } } },
+        New: { future: true, methods: [{ name: 'Find', metadata: 42, callable: false }] },
+        Bad: { methods: [{ name: 'Find', args: 'unknown' }] }
+      }),
+      finished
+    )
+    await run('status')
+    const old = await run('members', 'Old', { filter: 'Find' })
+    expect(old.hits[0]).not.toHaveProperty('callable')
+    const modern = await run('members', 'New', { filter: 'Find' })
+    expect(modern.hits[0].callable).toBe(false)
+    expect(modern.hits[0]).not.toHaveProperty('metadata')
+    await expect(run('members', 'Bad', { filter: 'Find' })).rejects.toThrow('格式异常')
+    expect(connect).toHaveBeenCalledOnce()
+  })
+
+  it('reports malformed JSON without exposing payload and never falls back to stale data', async () => {
+    const broken = databaseFrame({ A: {} })
+    broken[9] = 0x21
+    reply(broken, finished)
+    expect(await run('status')).toMatchObject({
+      connected: false,
+      failure: 'protocol_error',
+      message: expect.stringContaining('插件版本')
+    })
+    resolveEditor.mockRejectedValue(new Error('internal process details'))
+    expect(await run('status')).toMatchObject({
+      connected: false,
+      failure: 'editor_unavailable',
+      message: expect.not.stringContaining('internal')
+    })
+    expect(connect).toHaveBeenCalledOnce()
   })
 })

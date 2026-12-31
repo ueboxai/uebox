@@ -19,14 +19,13 @@ export function createAngelScriptQueryTool(): UnrealAgentTool<never> {
     execute: async (args, { signal }) => {
       const details = await queryTypeDb(args, signal)
       const note =
-        details.connected === false
-          ? '未取得 AngelScript TypeDB，请检查编辑器及本机 27099 端口。'
-          : 'TypeDB 不提供工程身份，最多缓存 15 秒。切换工程后请核对编辑器并用 status 刷新。'
+        details.message ??
+        `已核对本机编辑器端口 ${details.port}。缓存最多 15 秒，切换工程后用 status 刷新。`
       const lines = [note]
       if (details.outcome && details.outcome !== 'ok') {
         lines.push(
           guidance[details.outcome] +
-            '自定义 .as 类可能不在 TypeDB 中，请改查工程 Script/ 下的源码。'
+            '自定义 .as 类可能不在 TypeDB 中。用 grep_local_files 在目标工程 Script/ 下定位声明，read_local_file 核对源码，再按需查父类。'
         )
       }
       if (

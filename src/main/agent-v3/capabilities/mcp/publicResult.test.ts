@@ -13,6 +13,20 @@ import { PUBLIC_RESULT_TOOLS, toStructuredContent } from './publicResult'
  */
 describe('toStructuredContent', () => {
   it('只公开 AngelScript TypeDB 的查询结果字段', () => {
+    const failed = {
+      source: 'angelscript/typedb',
+      action: 'status',
+      connected: false,
+      port: 27110,
+      failure: 'protocol_error',
+      message: '格式异常',
+      total: 0,
+      truncated: false,
+      hits: []
+    }
+    expect(toStructuredContent('angelscript_query', { ...failed, commandLine: 'private' })).toEqual(
+      failed
+    )
     const hit = {
       name: 'Blink',
       kind: 'function',

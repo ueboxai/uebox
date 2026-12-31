@@ -1,5 +1,6 @@
 import { createConnection } from 'node:net'
 import { z } from 'zod'
+import { angelScriptEditor, EditorError } from './angelScriptEditor'
 
 const action = z.enum(['type', 'members', 'hierarchy', 'status'])
 const term = z.string().trim().min(1).max(160)
@@ -37,6 +38,9 @@ export const angelScriptResult = z.object({
   outcome: z.enum(['ok', 'type_not_found', 'no_match', 'incomplete_hierarchy']).optional(),
   missingType: z.string().optional(),
   connected: z.boolean().optional(),
+  port: z.number().int().optional(),
+  failure: z.enum(['editor_unavailable', 'protocol_error', 'connection_failed']).optional(),
+  message: z.string().optional(),
   types: z.number().optional(),
   total: z.number(),
   truncated: z.boolean(),
@@ -53,19 +57,27 @@ const requestTypes = Buffer.from([1, 0, 0, 0, 1])
 const databasePage = 2
 const databaseEnd = 26
 
-async function loadDatabase(signal?: AbortSignal): Promise<Database> {
+class ProtocolError extends Error {
+  constructor() {
+    super(
+      'AngelScript TypeDB 数据格式异常，可能与当前插件版本不兼容，请核对协议并查阅 Script/ 源码。'
+    )
+  }
+}
+
+async function loadDatabase(port: number, signal: AbortSignal): Promise<Database> {
   const deadline = AbortSignal.timeout(30_000)
   const socket = createConnection({
     host: '127.0.0.1',
-    port: 27099,
-    signal: signal ? AbortSignal.any([signal, deadline]) : deadline
+    port,
+    signal: AbortSignal.any([signal, deadline])
   })
   const packets = socket[Symbol.asyncIterator]()
   let unread: Buffer = Buffer.alloc(0)
   let budget = 64 * 1024 * 1024
   // TCP 分段与报文边界无关。按需取出字节，保留同一分段中下一帧的数据。
   async function take(bytes: number): Promise<Buffer> {
-    if (bytes < 0 || bytes > budget) throw new Error('Invalid TypeDB frame size')
+    if (bytes < 0 || bytes > budget) throw new ProtocolError()
     budget -= bytes
     const result = Buffer.alloc(bytes)
     let written = 0
@@ -93,7 +105,7 @@ async function loadDatabase(signal?: AbortSignal): Promise<Database> {
           for (const [name, data] of decodePage(body)) records.set(name, data)
           break
         case databaseEnd:
-          if (!records.size) throw new Error('Empty TypeDB')
+          if (!records.size) throw new ProtocolError()
           return records
       }
     }
@@ -104,6 +116,7 @@ async function loadDatabase(signal?: AbortSignal): Promise<Database> {
 
 // 每个数据页是 UE 序列化的一个 FString，长度包含末尾的空字符。
 function decodePage(body: Buffer): [string, unknown][] {
+  if (body.length < 4) throw new ProtocolError()
   const count = body.readInt32LE()
   const wide = count < 0
   const width = wide ? 2 : 1
@@ -112,43 +125,52 @@ function decodePage(body: Buffer): [string, unknown][] {
     Math.abs(count) * width !== body.length - 4 ||
     body.readUIntLE(body.length - width, width) !== 0
   ) {
-    throw new Error('Invalid TypeDB string')
+    throw new ProtocolError()
   }
-  const page: unknown = JSON.parse(body.toString(wide ? 'utf16le' : 'utf8', 4, body.length - width))
-  if (!page || typeof page !== 'object' || Array.isArray(page))
-    throw new Error('Invalid TypeDB page')
+  let page: unknown
+  try {
+    page = JSON.parse(body.toString(wide ? 'utf16le' : 'utf8', 4, body.length - width))
+  } catch {
+    throw new ProtocolError()
+  }
+  if (!page || typeof page !== 'object' || Array.isArray(page)) throw new ProtocolError()
   return Object.entries(page)
 }
 
-// 协议没有工程 ID。仅短暂复用完整快照，status 总是重新连接，刷新失败不能沿用旧值。
-let cached: { db: Database; expires: number } | undefined
-let pending:
-  | { promise: Promise<Database>; controller: AbortController; readers: number }
-  | undefined
-async function database(refresh: boolean, signal?: AbortSignal): Promise<Database> {
-  if (!refresh && cached && Date.now() < cached.expires) return cached.db
-  if (refresh || !pending) {
-    cached = undefined
+// 只保留最近一个完整快照，工程、PID 和端口均一致时才可命中。
+let cached: { key: string; db: Database; expires: number } | undefined
+type Download = { promise: Promise<Database>; controller: AbortController; readers: number }
+const downloads = new Map<string, Download>()
+async function database(
+  key: string,
+  port: number,
+  refresh: boolean,
+  signal?: AbortSignal
+): Promise<Database> {
+  if (!refresh && cached?.key === key && Date.now() < cached.expires) return cached.db
+  let request = downloads.get(key)
+  if (refresh || !request) {
+    if (cached?.key === key) cached = undefined
     const controller = new AbortController()
-    pending = { promise: loadDatabase(controller.signal), controller, readers: 0 }
+    request = { promise: loadDatabase(port, controller.signal), controller, readers: 0 }
+    downloads.set(key, request)
   }
   // 同一快照的读者独立取消。最后一个读者退出时才关闭连接。
-  const request = pending
   request.readers++
   const cancel = (): void => {
     if (--request.readers > 0) return
-    if (pending === request) pending = undefined
+    if (downloads.get(key) === request) downloads.delete(key)
     request.controller.abort()
   }
   signal?.addEventListener('abort', cancel, { once: true })
   try {
     const db = await request.promise
-    if (pending === request) cached = { db, expires: Date.now() + 15000 }
+    if (downloads.get(key) === request) cached = { key, db, expires: Date.now() + 15000 }
     signal?.throwIfAborted()
     return db
   } finally {
     signal?.removeEventListener('abort', cancel)
-    if (pending === request) pending = undefined
+    if (downloads.get(key) === request) downloads.delete(key)
   }
 }
 
@@ -186,7 +208,7 @@ type TypeInfo = z.infer<typeof typeInfo>
 function readInfo(db: Database, key: string): TypeInfo | undefined {
   if (!db.has(key)) return
   const parsed = typeInfo.safeParse(db.get(key))
-  if (!parsed.success) throw new Error('编辑器 TypeDB 类型格式异常，请核对插件版本。')
+  if (!parsed.success) throw new ProtocolError()
   return parsed.data
 }
 
@@ -199,7 +221,7 @@ function members(owner: string, ownerKind: NonNullable<Hit['ownerKind']>, info: 
   const functions: Hit[] = Object.entries<z.infer<typeof declaration>>(info.methods ?? {}).map(
     ([key, fn]) => {
       const { name: declaredName, args, return: returnType, const: isConst, ...flags } = fn
-      if (!declaredName && Array.isArray(info.methods)) throw new Error('TypeDB 方法缺少名称。')
+      if (!declaredName && Array.isArray(info.methods)) throw new ProtocolError()
       const name = declaredName || key
       const parameters = (args ?? []).map((arg) => {
         const label = [arg.type, arg.name].filter(Boolean).join(' ')
@@ -284,22 +306,39 @@ export async function queryTypeDb(
     total: 0,
     truncated: false
   }
-  let db: Database
+  let port: number | undefined
   try {
-    db = await database(action === 'status', signal)
-  } catch {
+    const editor = await angelScriptEditor(action === 'status')
+    port = editor.port
     signal?.throwIfAborted()
-    if (action === 'status') return { ...result, connected: false }
-    throw new Error('未取得本机 127.0.0.1:27099 的 AngelScript TypeDB，请检查编辑器和插件。')
-  }
-  if (!query || action === 'status') return { ...result, connected: true, types: db.size }
-  const { hits, outcome, missingType } = lookup(db, query, args)
-  return {
-    ...result,
-    outcome,
-    missingType,
-    hits: hits.slice(0, limit),
-    total: hits.length,
-    truncated: hits.length > limit
+    const db = await database(editor.key, port, action === 'status', signal)
+    if (!query || action === 'status') return { ...result, port, connected: true, types: db.size }
+    const { hits, outcome, missingType } = lookup(db, query, args)
+    return {
+      ...result,
+      port,
+      outcome,
+      missingType,
+      hits: hits.slice(0, limit),
+      total: hits.length,
+      truncated: hits.length > limit
+    }
+  } catch (error) {
+    signal?.throwIfAborted()
+    if (action === 'status') cached = undefined
+    const failure =
+      error instanceof ProtocolError
+        ? 'protocol_error'
+        : port
+          ? 'connection_failed'
+          : 'editor_unavailable'
+    const message =
+      error instanceof EditorError || error instanceof ProtocolError
+        ? error.message
+        : port
+          ? `未取得本机 127.0.0.1:${port} 的 AngelScript TypeDB，请检查调试服务或重试。`
+          : '无法核对 UE 编辑器进程和工程，请检查本机进程查询权限。'
+    if (action === 'status') return { ...result, port, connected: false, failure, message }
+    throw new Error(message)
   }
 }

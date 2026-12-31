@@ -14,7 +14,7 @@ description: Checks Hazelight Unreal AngelScript bindings and syntax before writ
 
 ## 实时 API 查询
 
-查询工具只读，通过本机 `127.0.0.1:27099` 连接 Hazelight AngelScript 调试服务。每行是一次工具调用。
+查询工具只读，按对话绑定的工程选择本机编辑器，核对调试端口归属后再连接。每行是一次工具调用。
 
 | 目的 | 参数 |
 |---|---|
@@ -32,12 +32,21 @@ description: Checks Hazelight Unreal AngelScript bindings and syntax before writ
   有 `outputTypeIndex` 时，结合该下标的实参判断返回类型（从 0 开始），不要只看签名。
 - `outcome=type_not_found` 表示未查到类型，`outcome=no_match` 表示本次筛选无匹配。
   `outcome=incomplete_hierarchy` 表示继承链不完整，可能只有部分结果，缺失的父类名见 `missingType`。
-  自定义 `.as` 类可能不在 TypeDB 中，应改查工程 `Script/` 下的源码。
+  自定义 `.as` 类可能不在 TypeDB 中，按下方步骤改查源码。
 - 返回 truncated 时缩小关键词，或提高 limit（最多 30）。继承链中 missing 表示该父类资料缺失。
-- 首次加载可能需要几十秒，缓存最多 15 秒。切换工程或修改绑定后用 status 刷新。
-  协议不提供工程身份，多个编辑器运行时需核对端口归属。
-- 无法连接时，说明当前绑定未核实。可以查工程已有调用，不能把未连接或无匹配当成接口不存在。
-  触发和异常用例见 `references/trigger-examples.md`。
+- 首次加载可能需要几十秒，缓存最多 15 秒。切换工程或修改绑定后用 status 刷新，核对返回的 port。
+  多个编辑器且目标不明确时，请用户选定工程。不要自行尝试其他端口。
+- status 返回 `failure=protocol_error` 时说明调试数据格式异常，不能据此断言某个 API 不存在。
+  老版本可能省略调用限制字段，未返回的限制视为未知。触发和异常用例见 `references/trigger-examples.md`。
+
+## TypeDB 未收录时查源码
+
+1. 查询无匹配、继承链不完整或服务不可用时，先确认目标工程。用 `grep_local_files` 搜索该工程
+   `Script/` 的绝对路径，glob 用 `**/*.as`。例如查 AMyHero 的声明，用正则 `\bclass\s+AMyHero\b`。
+2. 用 `read_local_file` 读命中的声明，核对成员签名和父类。沿脚本父类继续查，遇到已查过的类即停止。
+   找到引擎父类且调试服务可用时，回到 members 查询该父类，按需开启 inherited。
+3. 分开标注源码文件与行号、编辑器返回的 owner 和未核实部分。源码搜索无结果或无权读取时如实说明，
+   不扩大到其他工程，不把脚本声明当成编译成功的证据。
 
 ## 写脚本与验证
 
