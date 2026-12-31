@@ -13,12 +13,24 @@ import { PUBLIC_RESULT_TOOLS, toStructuredContent } from './publicResult'
  */
 describe('toStructuredContent', () => {
   it('只公开 AngelScript TypeDB 的查询结果字段', () => {
-    const hit = { name: 'Blink', kind: 'function', signature: 'void AProbe::Blink()' }
+    const hit = {
+      name: 'Blink',
+      kind: 'function',
+      owner: 'AProbe',
+      ownerKind: 'type',
+      signature: 'UObject AProbe::Blink(UClass Class)',
+      callable: false,
+      protected: true,
+      defaultsonly: false,
+      outputTypeIndex: 0
+    }
     const response = {
       source: 'angelscript/typedb',
       action: 'members',
       query: 'AProbe',
       filter: 'Blink',
+      outcome: 'incomplete_hierarchy',
+      missingType: 'ABase',
       total: 1,
       truncated: false,
       hits: [hit]

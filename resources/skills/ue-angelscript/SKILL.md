@@ -20,11 +20,19 @@ description: Checks Hazelight Unreal AngelScript bindings and syntax before writ
 |---|---|
 | 检查连接并刷新数据 | `{"action":"status"}` |
 | 确认类型和直接成员数量 | `{"action":"type","query":"AActor"}` |
+| 查同名命名空间的函数 | `{"action":"members","query":"FLinearColor","filter":"MakeFromHex"}` |
 | 查全局函数签名 | `{"action":"members","query":"Global","filter":"SpawnActor"}` |
 | 包含继承成员 | `{"action":"members","query":"ACharacter","filter":"Location","inherited":true}` |
 | 查父类链 | `{"action":"hierarchy","query":"ACharacter"}` |
 
 - 类型名区分大小写。members 必须提供 filter，按签名片段筛选，再用 owner 和 signature 区分重载和父类成员。
+- `ownerKind` 区分类型、同名命名空间和全局成员（`type`、`namespace`、`global`）。类型的 `memberCount` 只计直接成员。
+  `inherited` 只沿 `inherits` 查父类成员，不继承命名空间函数。`supertype` 仅用于判断类型关系。
+- `callable=false` 不可直接调用，`protected` 限制访问，`defaultsonly` 仅限默认值初始化。
+  有 `outputTypeIndex` 时，结合该下标的实参判断返回类型（从 0 开始），不要只看签名。
+- `outcome=type_not_found` 表示未查到类型，`outcome=no_match` 表示本次筛选无匹配。
+  `outcome=incomplete_hierarchy` 表示继承链不完整，可能只有部分结果，缺失的父类名见 `missingType`。
+  自定义 `.as` 类可能不在 TypeDB 中，应改查工程 `Script/` 下的源码。
 - 返回 truncated 时缩小关键词，或提高 limit（最多 30）。继承链中 missing 表示该父类资料缺失。
 - 首次加载可能需要几十秒，缓存最多 15 秒。切换工程或修改绑定后用 status 刷新。
   协议不提供工程身份，多个编辑器运行时需核对端口归属。

@@ -15,7 +15,7 @@ beforeEach(() => {
   connect.mockReset()
 })
 
-async function run(action: string, query: string, extra = {}): Promise<AngelScriptResult> {
+async function run(action: string, query?: string, extra = {}): Promise<AngelScriptResult> {
   const result = await tool.execute('as-test', { action, query, ...extra })
   return angelScriptResult.parse(result.details)
 }
@@ -83,7 +83,7 @@ describe('read-only AngelScript TypeDB', () => {
 
   it('reads fragmented frames, shares one snapshot and clears it after failed refresh', async () => {
     const frame = databaseFrame({
-      APlayer: { supertype: 'ABase', properties: { Health: ['int', 'hp'] } },
+      APlayer: { inherits: 'ABase', properties: { Health: ['int', 'hp'] } },
       ABase: {
         inherits: 'AMissing',
         methods: { Jump: { args: [{ type: 'float', name: 'Height', default: 0 }] } }
@@ -117,9 +117,10 @@ describe('read-only AngelScript TypeDB', () => {
     ).toMatchObject([
       { name: 'Jump', owner: 'ABase', signature: 'void ABase::Jump(float Height = 0)' }
     ])
-    expect((await run('members', 'Global', { filter: 'Spawn' })).hits[0].signature).toBe(
-      'AActor SpawnActor()'
-    )
+    expect((await run('members', 'Global', { filter: 'Spawn' })).hits[0]).toMatchObject({
+      ownerKind: 'global',
+      signature: 'AActor SpawnActor()'
+    })
     expect((await run('hierarchy', 'APlayer')).hits).toMatchObject([
       { name: 'APlayer' },
       { name: 'ABase' },
@@ -135,12 +136,147 @@ describe('read-only AngelScript TypeDB', () => {
     expect(connect).toHaveBeenCalledTimes(3)
   })
 
+  it('distinguishes type and namespace members without inflating the direct count', async () => {
+    reply(
+      databaseFrame({
+        FLinearColor: { isStruct: true, properties: { R: ['float'] }, methods: { ToHex: {} } },
+        __FLinearColor: { methods: [{ name: 'MakeFromHex', return: 'FLinearColor' }] },
+        __Utility: { methods: { Test: {} } }
+      }),
+      finished
+    )
+    await run('status')
+    expect((await run('type', 'FLinearColor')).hits).toMatchObject([
+      { kind: 'struct', memberCount: 2 }
+    ])
+    const both = await run('members', 'FLinearColor', { filter: 'Hex' })
+    expect(both.outcome).toBe('ok')
+    expect(both.hits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ownerKind: 'namespace',
+          signature: 'FLinearColor FLinearColor::MakeFromHex()'
+        }),
+        expect.objectContaining({ ownerKind: 'type', signature: 'void FLinearColor::ToHex()' })
+      ])
+    )
+    expect((await run('members', 'Utility', { filter: 'Test' })).hits[0].ownerKind).toBe(
+      'namespace'
+    )
+  })
+
+  it('uses supertype for type relationships but never to inherit members', async () => {
+    reply(
+      databaseFrame({
+        Child: { supertype: 'Base' },
+        Base: { methods: { Jump: {} } }
+      }),
+      finished
+    )
+    await run('status')
+    expect((await run('hierarchy', 'Child')).hits.map((hit) => hit.name)).toEqual(['Child', 'Base'])
+    expect(await run('members', 'Child', { filter: 'Jump', inherited: true })).toMatchObject({
+      outcome: 'no_match',
+      hits: []
+    })
+  })
+
+  it('keeps partial matches without inheriting a parent namespace or masking missing types', async () => {
+    reply(
+      databaseFrame({
+        Child: { inherits: 'Base' },
+        Base: { inherits: 'Missing', methods: { Jump: {} } },
+        __Base: { methods: { JumpStatic: {} } },
+        __Missing: { methods: { JumpFake: {} } }
+      }),
+      finished
+    )
+    await run('status')
+    const result = await run('members', 'Child', { filter: 'Jump', inherited: true })
+    expect(result).toMatchObject({
+      outcome: 'incomplete_hierarchy',
+      missingType: 'Missing',
+      hits: [{ owner: 'Base', ownerKind: 'type', name: 'Jump' }]
+    })
+    expect(await run('members', 'Child', { filter: 'Fake', inherited: true })).toMatchObject({
+      outcome: 'incomplete_hierarchy',
+      missingType: 'Missing',
+      hits: []
+    })
+    expect((await run('hierarchy', 'Child')).hits.at(-1)).toMatchObject({
+      name: 'Missing',
+      missing: true
+    })
+    const missing = await tool.execute('unknown', {
+      action: 'members',
+      query: 'AScript',
+      filter: 'Jump'
+    })
+    expect(angelScriptResult.parse(missing.details)).toMatchObject({
+      outcome: 'type_not_found',
+      hits: []
+    })
+    expect(missing.content[0]).toMatchObject({ text: expect.stringContaining('Script/') })
+  })
+
+  it('keeps call restrictions and the zero-based return type argument for each overload', async () => {
+    const flags = { callable: false, protected: true, defaultsonly: true, outputTypeIndex: 0 }
+    reply(
+      databaseFrame({
+        A: {
+          methods: [
+            { name: 'Find', ...flags, args: [{ type: 'UClass' }], return: 'UObject' },
+            { name: 'Find', callable: true, protected: false, defaultsonly: false }
+          ]
+        }
+      }),
+      finished
+    )
+    await run('status')
+    const result = await tool.execute('flags', { action: 'members', query: 'A', filter: 'Find' })
+    expect(angelScriptResult.parse(result.details).hits).toMatchObject([
+      flags,
+      { callable: true, protected: false, defaultsonly: false }
+    ])
+    expect(result.content[0]).toMatchObject({ text: expect.stringContaining('不可直接调用') })
+  })
+
+  it('shares an expired download without cancelling other readers and retries after failure', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10000)
+    try {
+      reply(databaseFrame({ Old: {} }), finished)
+      await run('status')
+      now.mockReturnValue(26000)
+      reply(databaseFrame({ A: {} }), finished)
+      const controller = new AbortController()
+      const first = tool.execute('first', { action: 'type', query: 'A' }, controller.signal)
+      const second = run('type', 'A')
+      controller.abort()
+      await expect(first).rejects.toThrow()
+      expect((await second).hits[0].name).toBe('A')
+      expect(connect).toHaveBeenCalledTimes(2)
+      now.mockReturnValue(42000)
+      reply(finished)
+      const failed = await Promise.allSettled([run('type', 'A'), run('type', 'A')])
+      expect(failed.map((item) => item.status)).toEqual(['rejected', 'rejected'])
+      expect(connect).toHaveBeenCalledTimes(3)
+      reply(databaseFrame({ B: {} }), finished)
+      expect((await run('type', 'B')).hits[0].name).toBe('B')
+    } finally {
+      now.mockRestore()
+    }
+  })
+
   it('expires snapshots, stops at cycles and rejects malformed frames', async () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(10000)
     try {
       reply(databaseFrame({ A: { supertype: 'B' }, B: { supertype: 'A' } }), finished)
       await tool.execute('status', { action: 'status' })
-      expect(await run('hierarchy', 'A', { limit: 1 })).toMatchObject({ total: 2, truncated: true })
+      expect(await run('hierarchy', 'A', { limit: 1 })).toMatchObject({
+        total: 2,
+        truncated: true,
+        outcome: 'incomplete_hierarchy'
+      })
       now.mockReturnValue(26000)
       reply(Buffer.from([255, 255, 255, 255, 2]))
       await expect(run('type', 'A')).rejects.toThrow('27099')

@@ -12,10 +12,18 @@ export const angelScriptInput = z.strictObject({
 })
 type AngelScriptInput = z.infer<typeof angelScriptInput>
 
+const methodFlags = {
+  callable: z.boolean().optional(),
+  protected: z.boolean().optional(),
+  defaultsonly: z.boolean().optional(),
+  outputTypeIndex: z.number().int().optional()
+}
 const hit = z.object({
   name: z.string(),
   kind: z.string(),
   owner: z.string().optional(),
+  ownerKind: z.enum(['type', 'namespace', 'global']).optional(),
+  ...methodFlags,
   signature: z.string().optional(),
   memberCount: z.number().optional(),
   superType: z.string().optional(),
@@ -26,6 +34,8 @@ export const angelScriptResult = z.object({
   query: z.string().optional(),
   filter: z.string().optional(),
   source: z.literal('angelscript/typedb'),
+  outcome: z.enum(['ok', 'type_not_found', 'no_match', 'incomplete_hierarchy']).optional(),
+  missingType: z.string().optional(),
   connected: z.boolean().optional(),
   types: z.number().optional(),
   total: z.number(),
@@ -112,18 +122,39 @@ function decodePage(body: Buffer): [string, unknown][] {
 
 // 协议没有工程 ID。仅短暂复用完整快照，status 总是重新连接，刷新失败不能沿用旧值。
 let cached: { db: Database; expires: number } | undefined
-let generation = 0
+let pending:
+  | { promise: Promise<Database>; controller: AbortController; readers: number }
+  | undefined
 async function database(refresh: boolean, signal?: AbortSignal): Promise<Database> {
   if (!refresh && cached && Date.now() < cached.expires) return cached.db
-  const request = ++generation
-  cached = undefined
-  const db = await loadDatabase(signal)
-  if (request === generation) cached = { db, expires: Date.now() + 15000 }
-  return db
+  if (refresh || !pending) {
+    cached = undefined
+    const controller = new AbortController()
+    pending = { promise: loadDatabase(controller.signal), controller, readers: 0 }
+  }
+  // 同一快照的读者独立取消。最后一个读者退出时才关闭连接。
+  const request = pending
+  request.readers++
+  const cancel = (): void => {
+    if (--request.readers > 0) return
+    if (pending === request) pending = undefined
+    request.controller.abort()
+  }
+  signal?.addEventListener('abort', cancel, { once: true })
+  try {
+    const db = await request.promise
+    if (pending === request) cached = { db, expires: Date.now() + 15000 }
+    signal?.throwIfAborted()
+    return db
+  } finally {
+    signal?.removeEventListener('abort', cancel)
+    if (pending === request) pending = undefined
+  }
 }
 
 // 仅解析查询涉及的记录。方法用数组保留重载，同时接受按名称组织的记录。
 const declaration = z.object({
+  ...methodFlags,
   name: z.string().optional(),
   return: z.string().default('void'),
   const: z.boolean().optional(),
@@ -151,68 +182,87 @@ const typeInfo = z.object({
     .nullish()
 })
 
-function members(owner: string, info: z.infer<typeof typeInfo>): Hit[] {
-  const scope = owner === 'Global' ? '' : owner + '::'
-  const fields = Object.entries(info.properties ?? {}).map(([name, prop]) => {
+type TypeInfo = z.infer<typeof typeInfo>
+function readInfo(db: Database, key: string): TypeInfo | undefined {
+  if (!db.has(key)) return
+  const parsed = typeInfo.safeParse(db.get(key))
+  if (!parsed.success) throw new Error('编辑器 TypeDB 类型格式异常，请核对插件版本。')
+  return parsed.data
+}
+
+function members(owner: string, ownerKind: NonNullable<Hit['ownerKind']>, info: TypeInfo): Hit[] {
+  const scope = ownerKind === 'global' ? '' : owner + '::'
+  const fields: Hit[] = Object.entries(info.properties ?? {}).map(([name, prop]) => {
     const type = Array.isArray(prop) ? prop[0] : typeof prop === 'string' ? prop : prop.type
-    return { name, owner, kind: 'property', signature: type + ' ' + scope + name }
+    return { name, owner, ownerKind, kind: 'property', signature: type + ' ' + scope + name }
   })
-  const functions = Object.entries<z.infer<typeof declaration>>(info.methods ?? {}).map(
+  const functions: Hit[] = Object.entries<z.infer<typeof declaration>>(info.methods ?? {}).map(
     ([key, fn]) => {
-      const name = fn.name || key
-      if (!fn.name && Array.isArray(info.methods)) throw new Error('TypeDB 方法缺少名称。')
-      const parameters = (fn.args ?? []).map((arg) => {
+      const { name: declaredName, args, return: returnType, const: isConst, ...flags } = fn
+      if (!declaredName && Array.isArray(info.methods)) throw new Error('TypeDB 方法缺少名称。')
+      const name = declaredName || key
+      const parameters = (args ?? []).map((arg) => {
         const label = [arg.type, arg.name].filter(Boolean).join(' ')
         return arg.default == null ? label : [label, String(arg.default)].join(' = ')
       })
       const call = scope + name + '(' + parameters.join(', ') + ')'
-      const signature = [fn.return, call, fn.const && 'const'].filter(Boolean).join(' ')
-      return { name, owner, kind: 'function', signature }
+      const signature = [returnType, call, isConst && 'const'].filter(Boolean).join(' ')
+      return { name, owner, ownerKind, kind: 'function', signature, ...flags }
     }
   )
   return functions.concat(fields)
 }
 
-function lookup(db: Database, args: AngelScriptInput): Hit[] {
-  const output: Hit[] = []
-  const visited = new Set<string>()
-  const term = args.filter?.toLowerCase() ?? ''
-  let name = args.query
-  while (name && !visited.has(name)) {
-    const namespace = name === 'Global' ? '__' : '__' + name
-    const key = name !== 'Global' && db.has(name) ? name : namespace
-    if (!db.has(key)) {
-      if (visited.size && args.action === 'hierarchy')
-        output.push({ name, kind: 'type', missing: true })
-      break
-    }
-    visited.add(name)
-    const parsed = typeInfo.safeParse(db.get(key))
-    if (!parsed.success) throw new Error('编辑器 TypeDB 类型格式异常，请核对插件版本。')
-    const info = parsed.data
-    const superType = info.inherits || info.supertype || undefined
-    if (args.action === 'members') {
-      for (const entry of members(name, info)) {
-        if (entry.signature?.toLowerCase().includes(term)) output.push(entry)
-      }
-      if (!args.inherited) break
-    } else if (args.action === 'type') {
-      const kind = info.isEnum
-        ? 'enum'
-        : info.isStruct
-          ? 'struct'
-          : key === namespace
-            ? 'namespace'
-            : 'type'
-      const memberCount =
-        Object.keys(info.methods ?? {}).length + Object.keys(info.properties ?? {}).length
-      return [{ name, kind, superType, memberCount }]
-    } else {
-      output.push({ name, kind: 'type', superType })
-    }
-    name = superType
+type Lookup = Pick<AngelScriptResult, 'hits' | 'outcome' | 'missingType'>
+
+function lookup(db: Database, name: string, args: AngelScriptInput): Lookup {
+  const hits: Hit[] = []
+  const global = name === 'Global'
+  let info = global ? undefined : readInfo(db, name)
+  // 只有原始查询可以命中命名空间，沿父类查找时只接受类型记录。
+  const namespace =
+    args.action === 'members' || (!info && args.action === 'type')
+      ? readInfo(db, global ? '__' : '__' + name)
+      : undefined
+  const record = info ?? namespace
+  if (!record) return { hits, outcome: 'type_not_found', missingType: name }
+  if (args.action === 'type') {
+    const kind = !info ? 'namespace' : info.isEnum ? 'enum' : info.isStruct ? 'struct' : 'type'
+    const memberCount =
+      Object.keys(record.methods ?? {}).length + Object.keys(record.properties ?? {}).length
+    const superType = info?.inherits || info?.supertype || undefined
+    return { hits: [{ name, kind, memberCount, superType }], outcome: 'ok' }
   }
-  return output
+
+  const term = args.filter?.toLowerCase() ?? ''
+  const collect = (owner: string, kind: NonNullable<Hit['ownerKind']>, record: TypeInfo): void => {
+    for (const entry of members(owner, kind, record)) {
+      if (entry.signature?.toLowerCase().includes(term)) hits.push(entry)
+    }
+  }
+  if (namespace) collect(name, global ? 'global' : 'namespace', namespace)
+  const visited = new Set<string>()
+  while (info) {
+    if (visited.has(name)) return { hits, outcome: 'incomplete_hierarchy' }
+    visited.add(name)
+    // supertype 表达类型关系，不提供可继承成员。
+    let parent: string | null | undefined
+    if (args.action === 'members') {
+      collect(name, 'type', info)
+      parent = args.inherited ? info.inherits : undefined
+    } else {
+      parent = info.inherits || info.supertype || undefined
+      hits.push({ name, kind: 'type', superType: parent })
+    }
+    if (!parent) break
+    name = parent
+    info = readInfo(db, name)
+    if (!info) {
+      if (args.action === 'hierarchy') hits.push({ name, kind: 'type', missing: true })
+      return { hits, outcome: 'incomplete_hierarchy', missingType: name }
+    }
+  }
+  return { hits, outcome: hits.length ? 'ok' : 'no_match' }
 }
 
 export async function queryTypeDb(
@@ -242,10 +292,12 @@ export async function queryTypeDb(
     if (action === 'status') return { ...result, connected: false }
     throw new Error('未取得本机 127.0.0.1:27099 的 AngelScript TypeDB，请检查编辑器和插件。')
   }
-  if (action === 'status') return { ...result, connected: true, types: db.size }
-  const hits = lookup(db, args)
+  if (!query || action === 'status') return { ...result, connected: true, types: db.size }
+  const { hits, outcome, missingType } = lookup(db, query, args)
   return {
     ...result,
+    outcome,
+    missingType,
     hits: hits.slice(0, limit),
     total: hits.length,
     truncated: hits.length > limit
