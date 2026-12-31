@@ -117,6 +117,7 @@ export function createCanvasProxy(deps: CanvasProxyDeps): CanvasProxy {
       prompt,
       // Canvas 的张数是发几次请求，每次只要一张
       count: 1,
+      adaptOptions: true,
       ...(text(body.size) ? { size: text(body.size) } : {}),
       ...(text(body.aspectRatio) ? { aspectRatio: text(body.aspectRatio) } : {}),
       ...(seedOf(body.seed) !== undefined ? { seed: seedOf(body.seed) } : {}),

@@ -15,6 +15,8 @@ import { createHash, createHmac } from 'node:crypto'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { PACK_VERSION as version } from '../src/main/sqliteDataBase/services/visualPackFiles.ts'
+import { validateAssetSearchManifest } from './asset-search-manifest.mjs'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const PUBLISH = process.argv.includes('--publish')
@@ -35,7 +37,7 @@ const env = (name) => {
   if (!value) throw new Error(`缺环境变量 ${name}`)
   return value
 }
-const BUCKETS = [
+const buckets = () => [
   {
     name: 'R2',
     host: `${env('R2_ACCOUNT_ID')}.r2.cloudflarestorage.com`,
@@ -187,27 +189,21 @@ async function upload(cfg, file, key) {
   console.log(`${cfg.name} 传完 ${key}`)
 }
 
-const listing = readFileSync(
-  join(ROOT, 'src/main/sqliteDataBase/services/visualPackFiles.ts'),
-  'utf8'
+const files = validateAssetSearchManifest(
+  JSON.parse(readFileSync(join(source, 'files.json'), 'utf8')).files
 )
-const version = /PACK_VERSION = '([^']+)'/.exec(listing)[1]
-const { files } = JSON.parse(readFileSync(join(source, 'files.json'), 'utf8'))
 for (const file of files) {
   const path = join(source, file.path)
   if (statSync(path).size !== file.size || (await hashFile(path)) !== file.sha256)
     throw new Error(`${file.path} 和 files.json 对不上`)
-  // 盒子按 visualPackFiles.ts 校验，传了不一样的，用户下完也装不上
-  if (!listing.includes(file.sha256)) throw new Error(`visualPackFiles.ts 里没有这份 ${file.path}`)
 }
-files.sort((a, b) => a.size - b.size)
 for (const file of files)
   console.log(`${MB(file.size).padStart(10)}  dl/asset-search/${version}/${file.path}`)
 if (!PUBLISH) {
   console.log('演练结束，什么都没传。真传加 --publish')
 } else {
   const results = await Promise.allSettled(
-    BUCKETS.map(async (cfg) => {
+    buckets().map(async (cfg) => {
       for (const file of files) await upload(cfg, file, `dl/asset-search/${version}/${file.path}`)
       console.log(`${cfg.name} 全部传完`)
     })

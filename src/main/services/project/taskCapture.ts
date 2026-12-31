@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 export const taskTurn = new AsyncLocalStorage<string>()
+export const skyOperation = new AsyncLocalStorage<{ id: string; connectionId: string }>()
 
 // A capture is per tool call, not global. Other clients and background RPCs must
 // not contribute writes to the same receipt.

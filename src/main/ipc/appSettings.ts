@@ -6,6 +6,7 @@ import {
   type TurnCompleteNotification
 } from '../appSettingsManager'
 import type { SpeechTerm } from '../../shared/speechTerms'
+import type { SkySettings } from '../../shared/sky'
 import { agentBrowser } from '../services/agentBrowser'
 import UnrealPathManagerUtil from '../utils/UnrealPathManager'
 
@@ -45,6 +46,7 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
         agentToolSearchEnabled?: boolean
         agentPersistentAutoResume?: boolean
         agentGoalMaxRounds?: number
+        agentAutoCompactTokens?: number
         agentDisabledTools?: string[]
         agentAlwaysAllowedTools?: string[]
         agentResidentTools?: Record<string, boolean>
@@ -60,6 +62,7 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
         modelConfigMode?: 'simple' | 'advanced'
         speechTerms?: SpeechTerm[]
         speechUnrealTerms?: boolean
+        sky?: Partial<SkySettings>
       }
     ) => {
       if (typeof settings.autoLaunch === 'boolean') {
@@ -94,6 +97,9 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
       }
       if (typeof settings.agentGoalMaxRounds === 'number') {
         appSettingsManager.setAgentGoalMaxRounds(settings.agentGoalMaxRounds)
+      }
+      if (typeof settings.agentAutoCompactTokens === 'number') {
+        appSettingsManager.setAgentAutoCompactTokens(settings.agentAutoCompactTokens)
       }
       // 整份名单替换，不做增量：设置页那边本来就是拿着完整清单在点，
       // 增量协议只会在两处各存一份状态，然后慢慢对不上
@@ -148,6 +154,9 @@ export function registerAppSettingsIPC(setAppIconTheme: SetAppIconTheme): void {
       }
       if (Array.isArray(settings.speechTerms)) {
         appSettingsManager.setSpeechCorrection({ terms: settings.speechTerms })
+      }
+      if (settings.sky && typeof settings.sky === 'object') {
+        appSettingsManager.setSkySettings(settings.sky)
       }
       if (typeof settings.speechUnrealTerms === 'boolean') {
         appSettingsManager.setSpeechCorrection({ unrealTerms: settings.speechUnrealTerms })

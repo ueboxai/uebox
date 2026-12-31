@@ -402,20 +402,26 @@ function levelToRole(level?: ChatRequestParams['level']): 'summary' | 'chat' | '
   }
 }
 
-function normalizeFollowUps(value: unknown): string[] {
+// 新回复和历史消息都只预览一条短句。整条跳过，避免 Tab 填入截断的指令。
+const MAX_FOLLOW_UP_CHARS = 96
+export function firstFollowUp(value: unknown): string[] {
   if (!Array.isArray(value)) return []
 
-  const result: string[] = []
-  const seen = new Set<string>()
   for (const item of value) {
     if (typeof item !== 'string') continue
-    const suggestion = item.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
-    if (!suggestion || seen.has(suggestion)) continue
-    seen.add(suggestion)
-    result.push(suggestion)
-    if (result.length === 3) break
+    const suggestion = item
+      .trim()
+      .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+      .trim()
+    if (
+      suggestion &&
+      suggestion.length <= MAX_FOLLOW_UP_CHARS &&
+      !/[\r\n\t\u2028\u2029]/u.test(suggestion)
+    ) {
+      return [suggestion]
+    }
   }
-  return result
+  return []
 }
 
 /**
@@ -444,8 +450,7 @@ export function parseFollowUpSuggestions(raw: string): string[] {
         : parsed && typeof parsed === 'object'
           ? (parsed as Record<string, unknown>).followUps
           : undefined
-      const suggestions = normalizeFollowUps(followUps)
-      if (suggestions.length > 0) return suggestions
+      if (Array.isArray(followUps)) return firstFollowUp(followUps)
     } catch {
       // 继续尝试下一种格式
     }
@@ -455,7 +460,7 @@ export function parseFollowUpSuggestions(raw: string): string[] {
     .split(/\r?\n/)
     .map((line) => line.match(/^\s*(?:(?:[-*•])|(?:\d{1,2}[.)、:：]))\s*(.+?)\s*$/)?.[1])
     .filter((item): item is string => Boolean(item))
-  return normalizeFollowUps(listed)
+  return firstFollowUp(listed)
 }
 
 /** 对话标题的硬上限。模型偶尔会无视「不超过 15 个字」，侧边栏那一栏放不下 */
@@ -793,13 +798,7 @@ export const aiAPI = {
     }
   },
 
-  /**
-   * 获取智能追加提问建议
-   * 基于用户消息和AI回复，生成2-3个相关的追加提问建议
-   * @param params.userMessage 用户消息内容
-   * @param params.assistantMessage AI 回复内容
-   * @returns 追加提问建议数组
-   */
+  /** 根据用户的请求和最终答复预测下一句。没有合适的建议时保留默认占位符。 */
   async getFollowUpSuggestions(params: {
     userMessage: string
     assistantMessage: string
@@ -817,9 +816,11 @@ export const aiAPI = {
             strict: true,
             schema: {
               type: 'object',
+              additionalProperties: false,
               properties: {
                 followUps: {
                   type: 'array',
+                  maxItems: 1,
                   items: { type: 'string' }
                 }
               },
@@ -1054,7 +1055,7 @@ ${params.text}
         }
         try {
           const result = await window.api.agentV3.stop({ sessionId })
-          return result?.drained !== false
+          return result?.success !== false && result?.drained !== false
         } catch (error) {
           console.error('[Agent] 停止失败:', error)
           return false
@@ -1126,7 +1127,8 @@ ${params.text}
         // **失败是返回值，不是异常。**
         // 只挂 .catch 的话，主进程报 { success: false, error } 时这里
         // 一声不吭，用户看到的就是「点了没反应」。
-        if (result && result.success === false) {
+        // 停止未确认已由 agent-v3:error 报告。走启动失败回调会提前放出排队的消息。
+        if (result && result.success === false && !result.pendingStop) {
           // `code` 要带上：主进程回码、渲染层查文案，没有它就只能把主进程
           // 那句（带 sessionId 的诊断原文）原样糊给用户
           listeners.onError?.({

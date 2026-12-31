@@ -27,6 +27,7 @@ vi.mock('@/utils/messageManager', () => ({ message: { info: mocks.info } }))
 vi.mock('../composables/voiceAssistant', () => ({ startVoiceIn: vi.fn() }))
 
 import InputComposer from './InputComposer.vue'
+import { useAgentStreamStore } from '@/store/modules/agentStream'
 import { useAIConfigStore } from '@/store/modules/aiConfig'
 import { useChatSessionsStore, type ChatImageDraft } from '@/store/modules/chatSessions'
 
@@ -71,6 +72,7 @@ beforeEach(() => {
 async function steeringComposer(images: ChatImageDraft[]): Promise<VueWrapper> {
   useAIConfigStore().setFollowUpBehavior('steer')
   useChatSessionsStore().trySetImageDraft(CHAT_SID, images)
+  useAgentStreamStore().initStream(CHAT_SID, 'agent-1', 'typing-1')
 
   const wrapper = shallowMount(InputComposer, {
     attachTo: document.body,

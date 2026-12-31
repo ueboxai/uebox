@@ -24,7 +24,7 @@ export async function wakeBox(config: string): Promise<void> {
     // terminated at the end of a turn, discarding unsaved work.
     const shortcut = join(dirname(config), 'codex-marketplace', 'Open Unreal Box.lnk')
     await access(shortcut).catch(() => {
-      throw new Error('请在虚幻盒子项目卡片点击「用 Codex 开发」，更新本地启动配置。')
+      throw new Error('请在虚幻盒子里右键点击项目卡片，选择「用 Codex 开发」更新本地启动配置。')
     })
     await promisify(execFile)(
       join(process.env.SystemRoot ?? 'C:\\Windows', 'explorer.exe'),

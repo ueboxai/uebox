@@ -37,6 +37,7 @@ import { isTypingPlaceholder } from '@renderer/utils/typingPlaceholder'
 import { chatWindowSid, isChatWindow } from '@renderer/api/chatWindow'
 import { belongsToChat } from '@core/shared/voiceTaskSession'
 import type { ContextComposition } from '@core/shared/contextComposition'
+import { readSubtaskEvent, type SubtaskEvent } from '@core/shared/agentProgress'
 
 /**
  * 这条内核 session 归不归本独立窗口：它开着的那条对话，或者这里打的电话派生的任务对话
@@ -325,7 +326,7 @@ function notify(
    * 这条通知归谁。工具进度带上 `toolCallId` / `toolName`，界面才分得清
    * 同时在跑的几路子任务 —— 光看文本它们一模一样。
    */
-  origin?: { toolCallId?: string; toolName?: string }
+  origin?: { toolCallId?: string; toolName?: string; event?: SubtaskEvent }
 ): void {
   const handler = handlers.get(sessionId)
   if (handler?.onNotifyUsers) {
@@ -405,10 +406,14 @@ export function initAgentEventDispatcher(): void {
     (data: { sessionId: string; toolCallId?: string; toolName: string; partial: unknown }) => {
       if (!data?.sessionId) return
       const text = extractProgressText(data.partial)
-      if (!text) return
-      notify(data.sessionId, `${progressLabel(data.toolName)}：${text}`, 'progress', {
+      const event = readSubtaskEvent((data.partial as { details?: unknown } | undefined)?.details)
+      // 子任务的「拿到结果」那一步只有细节、没有文字
+      if (!text && !event) return
+      const message = text ? `${progressLabel(data.toolName)}：${text}` : ''
+      notify(data.sessionId, message, 'progress', {
         toolCallId: data.toolCallId,
-        toolName: data.toolName
+        toolName: data.toolName,
+        ...(event ? { event } : {})
       })
     }
   )
@@ -604,17 +609,35 @@ export function initAgentEventDispatcher(): void {
   )
 
   // 和 context-usage 分开存：那个是「上下文现在多大」（压缩会让它变小），
-  // 这个是「这一轮实际花了多少」（只增不减）。存进流式状态而不是对话，
-  // 因为它属于**这一条回复**，最后会随 responseMetadata 落进消息里。
+  // 这个是「这一轮实际花了多少」（只增不减）。每次拿到用量就更新对应的
+  // 回复，沿用对话的落盘检查点。中止、报错、刷新页面都可能没有正常收尾。
   on('agent-v3:turn-usage', (data: { sessionId: string } & AgentTurnUsage) => {
     if (!data?.sessionId) return
-    getStreamStore().addTurnUsage(data.sessionId, {
+    const store = getStreamStore()
+    const state = store.getStreamByAgentSession(data.sessionId)
+    if (!state?.isStreaming || state.agentSessionId !== data.sessionId) return
+    store.addTurnUsage(data.sessionId, {
       input: data.input,
       output: data.output,
       cacheRead: data.cacheRead,
       cacheWrite: data.cacheWrite,
       total: data.total,
       cost: data.cost
+    })
+    const usage = store.getTurnUsage(data.sessionId)
+    if (!usage || !state.currentTypingId) return
+    const messages = getChatMessagesStore()
+    const reply = messages
+      .getMessages(state.chatSid)
+      .find((item) => item.id === state.currentTypingId)
+    if (
+      reply?.role !== 'assistant' ||
+      reply.status !== 'typing' ||
+      typeof reply.content !== 'string'
+    )
+      return
+    messages.replaceTyping(state.chatSid, reply.id, reply.content, false, {
+      responseMetadata: { ...reply.responseMetadata, usage }
     })
   })
 

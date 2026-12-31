@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia'
 import { reactive } from 'vue'
 import type { AgentProcessItem } from '@renderer/views/Assistant/components/AgentProcessLog.types'
-import type { ExcelFileInfo, ExecutionContext } from '@renderer/store/modules/chatMessages'
+import type {
+  ExcelFileInfo,
+  ExecutionContext,
+  ResponseMetadata
+} from '@renderer/store/modules/chatMessages'
 import {
   EMPTY_TURN_USAGE,
   hasTurnUsage,
@@ -120,6 +124,18 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
    * 键是 agentSessionId（`released` 带的是它），值是 chatSid（判忙要按它）。
    */
   const awaitingRelease = reactive(new Map<string, string>())
+  const unconfirmedStops = reactive(new Set<string>())
+
+  function markStopPending(agentSessionId: string): void {
+    if (awaitingRelease.has(agentSessionId)) unconfirmedStops.add(agentSessionId)
+  }
+
+  function pendingStopFor(chatSid: string): string | undefined {
+    for (const id of unconfirmedStops) {
+      if (awaitingRelease.get(id) === chatSid) return id
+    }
+    return undefined
+  }
 
   /**
    * 界面停了 ≠ 后台空出来了。
@@ -171,6 +187,7 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
    * 不清的话这条对话会永远显示「忙」，后面排的话一条都发不出去。
    */
   function clearAwaitingRelease(agentSessionId: string): void {
+    unconfirmedStops.delete(agentSessionId)
     awaitingRelease.delete(agentSessionId)
   }
 
@@ -204,7 +221,12 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
     chatSid: string,
     agentSessionId: string,
     typingId: string,
-    seed?: { text?: string; thinking?: string; agentProcess?: AgentProcessItem[] }
+    seed?: {
+      text?: string
+      thinking?: string
+      agentProcess?: AgentProcessItem[]
+      usage?: AgentTurnUsage
+    }
   ): void {
     console.log('[AgentStreamStore] 初始化流式状态:', { chatSid, agentSessionId, typingId })
 
@@ -213,6 +235,7 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
     state.currentTypingId = typingId
     if (seed?.text) state.currentText = seed.text
     if (seed?.thinking) state.currentThinking = seed.thinking
+    if (seed?.usage) state.turnUsage = { ...seed.usage }
     if (seed?.agentProcess?.length) state.agentProcess = snapshotAgentProcess(seed.agentProcess)
 
     streams.set(chatSid, state)
@@ -730,9 +753,9 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
   }
 
   /** 本轮累计用量。全 0 时返回 undefined —— 调用方据此决定要不要显示 */
-  function getTurnUsage(agentSessionId: string): AgentTurnUsage | undefined {
+  function getTurnUsage(agentSessionId: string): ResponseMetadata['usage'] {
     const usage = getStreamByAgentSession(agentSessionId)?.turnUsage
-    return hasTurnUsage(usage) ? { ...(usage as AgentTurnUsage) } : undefined
+    return usage && hasTurnUsage(usage) ? { ...usage, includesSubagents: true } : undefined
   }
 
   return {
@@ -747,6 +770,8 @@ export const useAgentStreamStore = defineStore('agentStream', () => {
     isBusyElsewhere,
     setBusyElsewhere,
     markAwaitingRelease,
+    markStopPending,
+    pendingStopFor,
     clearAwaitingRelease,
     getChatSidByAgentSession,
     getStreamByAgentSession,

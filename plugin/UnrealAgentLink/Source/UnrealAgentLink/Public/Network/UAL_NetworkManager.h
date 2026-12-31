@@ -22,8 +22,13 @@ class FUAL_NetworkManager
 public:
 	static FUAL_NetworkManager& Get();
 
-	// 初始化并连接到指定服务器
-	void Init(const FString& ServerUrl);
+	/**
+	 * 初始化并连接。
+	 *
+	 * bFollowBox 为 true 时，盒子换了端口会跟过去，ServerUrl 只在找不到盒子登记的端口时用；
+	 * 为 false 时始终只连 ServerUrl。
+	 */
+	void Init(const FString& ServerUrl, bool bFollowBox);
 
 	// 关闭连接并释放资源
 	void Shutdown();
@@ -53,6 +58,7 @@ private:
 	FUAL_NetworkManager() = default;
 
 	void Connect();
+	void FollowBoxPort();
 	void BindSocketEvents();
 	void CleanupSocket();
 
@@ -82,7 +88,9 @@ private:
 private:
 	FCriticalSection SendMutex;
 	TSharedPtr<IWebSocket> Socket;
+	FString DefaultUrl;
 	FString TargetUrl;
+	bool bFollowBoxPort = false;
 
 	FTickerHandleType ReconnectTickerHandle;
 	FTickerHandleType HeartbeatTickerHandle;

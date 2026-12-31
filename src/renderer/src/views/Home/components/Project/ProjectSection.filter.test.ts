@@ -219,7 +219,9 @@ const buildMenuItems = (
 ): Array<{ key?: string; label?: string }> =>
   new Function(
     't',
+    'codexOpening',
     'PhPlayCircle',
+    'PhTerminalWindow',
     'PhCode',
     'PhFolderOpen',
     'PhChatCircleText',
@@ -232,7 +234,8 @@ const buildMenuItems = (
     extract('buildMenuItems') + '; return buildMenuItems;'
   )(
     (key: string, params?: Record<string, string>) => (params ? `${key}:${params.name}` : key),
-    ...Array(10).fill(null)
+    ref(),
+    ...Array(11).fill(null)
   )(false, null, null, memberships)
 
 describe('removing a project from a group', () => {

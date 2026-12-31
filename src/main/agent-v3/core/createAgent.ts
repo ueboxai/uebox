@@ -65,6 +65,7 @@ import {
 } from '../tools/builtin/task'
 import { createResultQueryTool } from '../tools/builtin/resultQuery'
 import { RESULT_QUERY_TOOL_NAME, createResultArchiver } from './resultArchive'
+import type { SubtaskEvent } from '../../../shared/agentProgress'
 import { oneLine, pickStepTarget } from '../../../shared/stepTarget'
 import { readFileChange } from '../../../shared/fileChange'
 import {
@@ -104,6 +105,7 @@ import {
   loadCheckpoint,
   parseCheckpoint,
   promptCacheKey,
+  withSharedPromptCacheKey,
   saveCheckpoint,
   type CompactionCheckpoint
 } from './compactionCheckpoint'
@@ -120,6 +122,7 @@ import {
   withRuntimeEnvelope,
   type RuntimeEnvelope
 } from './runtimeEnvelope'
+import { dedupeToolCallIds } from './toolCallIds'
 import { EDITOR_SNAPSHOT_RULES } from './editorSnapshot'
 import {
   resolveAgentModel,
@@ -129,6 +132,7 @@ import {
 } from './streamFn'
 import { currentTurnHasImages } from './visionRouting'
 import { readSubtaskModel } from './subtaskModel'
+import { SubtaskTrace } from './subtaskTrace'
 import { WriteLedger } from './writeLedger'
 import {
   getTargetConnectionId,
@@ -151,6 +155,7 @@ import { loadTeamModels, type TeamModels } from './team/teamModels'
 import type { TeamSnapshots } from './team/snapshots'
 import type { TeamLive } from './team/teamLive'
 import { PRODUCER } from './team/teamStore'
+import { hasTurnUsage, type AgentTurnUsage } from '../../../shared/agentUsage'
 import {
   EMPTY_TEAM_USAGE,
   addTeamUsage,
@@ -184,6 +189,8 @@ export interface EngineFacts {
 
 export interface SessionContext {
   sessionId: string
+  /** 同一组的会话共用一把 `prompt_cache_key`，见 `withSharedPromptCacheKey`。只有 `task` 子任务给 */
+  promptCacheGroup?: string
   /** Beta 覆盖值；省略读取应用设置。子任务继承父任务本轮的选择。 */
   toolSearchEnabled?: boolean
   /**
@@ -335,6 +342,8 @@ export interface SessionContext {
   onVoiceReport?: VoiceReportToolDeps['report']
   /** 上下文用量 / 压缩状态回调，转成 IPC 事件给界面 */
   onUsage?: (info: { tokens: number; contextWindow: number; compactAt: number }) => void
+  /** 子任务、队员和验收员每次模型回包都计入发起它的那条回复。 */
+  onSubAgentUsage?: (usage: AgentTurnUsage) => void
   onCompacting?: (info: { tokensBefore: number }) => void
   /** 每次请求前量的上下文构成，转成 IPC 事件给活动面板。只有主会话给，同 `onUsage` */
   onComposition?: (composition: ContextComposition) => void
@@ -1262,6 +1271,12 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
     // **不是**业务 sessionId：这是供应商缓存亲和键，摘要检查点一换就该换，
     // 而业务 id 是会话身份、界面和锁都认它，不能动。见 `compactionCheckpoint.ts`。
     sessionId: promptCacheKey(ctx.sessionId, checkpoint?.contextEpoch ?? 0),
+    ...(ctx.promptCacheGroup
+      ? {
+          onPayload: (payload: unknown) =>
+            withSharedPromptCacheKey(payload, ctx.promptCacheGroup as string)
+        }
+      : {}),
     initialState: {
       model: selection.model,
       systemPrompt: systemPromptFor(ctx),
@@ -1458,10 +1473,11 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
     steeringMode: 'all',
     followUpMode: 'one-at-a-time',
     // UI-only 消息（进度、通知）不该进模型上下文。目前还没有这类消息，
-    // 这里唯一做的事是给本次改动**之前**留下的会话体检结果补一个「这是历史观测」
+    // 这里先给本次改动**之前**留下的会话体检结果补一个「这是历史观测」
     // 的标记 —— 确定性改写，盘上的 JSONL 一个字节都不动，缓存前缀也不受影响。
+    // 再把重复的工具调用 ID 换掉，否则供应商会拒收整段历史。
     convertToLlm: (messages: AgentMessage[]) =>
-      markLegacyHealthResults(messages) as unknown as Message[]
+      dedupeToolCallIds(markLegacyHealthResults(messages)) as unknown as Message[]
   })
 
   if (search) restoreSearchBeforeFirstRun(agent, search)
@@ -1583,7 +1599,8 @@ export async function runSubAgent(
     readOnly?: boolean
     seedMessages: AgentMessage[]
     signal?: AbortSignal
-    onProgress?: (text: string) => void
+    /** `event` 是这一步的细节，给界面看运行内容；只有它没有文字时 `text` 是空串 */
+    onProgress?: (text: string, event?: SubtaskEvent) => void
     /**
      * 写操作台账，由调用方持有。
      *
@@ -1636,6 +1653,8 @@ export async function runSubAgent(
     ...parent,
     sessionId: subId,
     isSubAgent: true,
+    // 队员的 id 是固定的，每件活本来就是同一把缓存键
+    promptCacheGroup: input.member ? undefined : parent.sessionId,
     // 队员钉了思考档位就用它的，没钉跟团队那一档（`...parent` 带过来的）
     ...(input.member?.thinkingLevel ? { thinkingLevel: input.member.thinkingLevel } : {}),
     /*
@@ -1688,7 +1707,7 @@ export async function runSubAgent(
      * 那是接口改动。在那之前 `task` 的描述里写清楚：要开工程，先让上层开完再派活。
      */
     refreshEngine: undefined,
-    // 用量 / 压缩事件不往上冒：子 agent 的上下文是独立的，
+    // 上下文 / 压缩事件不往上冒：子 agent 的上下文是独立的，
     // 冒上去会让界面的用量条在主对话和子任务之间来回跳。
     onUsage: undefined,
     onCompacting: undefined,
@@ -1733,6 +1752,15 @@ export async function runSubAgent(
   let spent: TeamUsage = EMPTY_TEAM_USAGE
   // 实际回话的模型。按回复记，不按钉的那个报：带图的那一轮会换成视觉模型
   const answeredBy = new Set<string>()
+  const trace = new SubtaskTrace()
+  let currentModel: string | undefined
+  /** 每一步都带上此刻的模型和用量：这一路没跑完，界面也要说得出来 */
+  const report = (text: string, event: SubtaskEvent): void =>
+    input.onProgress?.(text, {
+      ...event,
+      ...(currentModel ? { model: currentModel } : {}),
+      ...(spent.total > 0 ? { tokens: spent.total } : {})
+    })
   // 按这次的参数算（dry_run 预演不算写）
   const metaByName = new Map(allTools.map((tool) => [tool.name, tool.unrealBox]))
 
@@ -1758,7 +1786,10 @@ export async function runSubAgent(
       }
       // 带上对象，界面点开这一路时每一步才说得清「对什么做的」（格式见渲染层 agentSubtasks.ts）
       const target = isRecord(event.args) ? pickStepTarget(event.args) : ''
-      input.onProgress?.(target ? `调用 ${event.toolName} ${target}` : `调用 ${event.toolName}`)
+      report(
+        target ? `调用 ${event.toolName} ${target}` : `调用 ${event.toolName}`,
+        trace.call(event.toolCallId, event.toolName, event.args)
+      )
       return
     }
     // 子 agent 两步之间说的话（「先看车辆结构」）也冒泡上去：只有工具名的话，
@@ -1770,11 +1801,18 @@ export async function runSubAgent(
         usage?: Parameters<typeof teamUsageOf>[0]
       }
       if (message.role === 'assistant') {
-        spent = addTeamUsage(spent, teamUsageOf(message.usage))
-        if (message.model) answeredBy.add(message.model)
+        // 只报本次增量。不能等 task 返回总数：子任务可能被取消，也可能根本没有结论。
+        const usage = teamUsageOf(message.usage)
+        spent = addTeamUsage(spent, usage)
+        if (hasTurnUsage(usage)) parent.onSubAgentUsage?.(usage)
+        if (message.model) {
+          answeredBy.add(message.model)
+          currentModel = message.model
+        }
       }
       const narration = readNarration(event.message)
-      if (narration) input.onProgress?.(narration)
+      const said = narration ? trace.say(event.message) : undefined
+      if (said) report(narration, said)
       return
     }
     if (event.type === 'turn_end') {
@@ -1783,6 +1821,7 @@ export async function runSubAgent(
     }
     if (event.type !== 'tool_execution_end') return
     ledger.end(event.toolCallId, !event.isError)
+    report('', trace.result(event.toolCallId, event.toolName, event.isError, event.result))
     const details = (event.result as { details?: unknown } | undefined)?.details as
       | { fileChange?: unknown; changes?: unknown }
       | undefined

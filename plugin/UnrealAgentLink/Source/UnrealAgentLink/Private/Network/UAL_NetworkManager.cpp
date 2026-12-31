@@ -1,5 +1,6 @@
 #include "UAL_NetworkManager.h"
 
+#include "UAL_BridgeDiscovery.h"
 #include "UAL_ProxyDiagnostics.h"
 #include "Async/Async.h"
 #include "WebSocketsModule.h"
@@ -15,9 +16,11 @@ FUAL_NetworkManager& FUAL_NetworkManager::Get()
 	return Instance;
 }
 
-void FUAL_NetworkManager::Init(const FString& ServerUrl)
+void FUAL_NetworkManager::Init(const FString& ServerUrl, bool bFollowBox)
 {
+	DefaultUrl = ServerUrl;
 	TargetUrl = ServerUrl;
+	bFollowBoxPort = bFollowBox;
 	bWantsReconnect = true;
 
 	// 代理只查一次：这些设置在编辑器活着的时候不会变，而连接失败每 5 秒来一次。
@@ -60,9 +63,15 @@ void FUAL_NetworkManager::SendMessage(const FString& JsonData)
 
 void FUAL_NetworkManager::Connect()
 {
-	if (bIsConnecting || TargetUrl.IsEmpty())
+	if (bIsConnecting || DefaultUrl.IsEmpty())
 	{
 		return;
+	}
+
+	if (bFollowBoxPort)
+	{
+		const FString Found = UAL_BridgeDiscovery::FindUrl();
+		TargetUrl = Found.IsEmpty() ? DefaultUrl : Found;
 	}
 
 	if (!FModuleManager::Get().IsModuleLoaded("WebSockets"))
@@ -77,6 +86,24 @@ void FUAL_NetworkManager::Connect()
 	Socket = FWebSocketsModule::Get().CreateWebSocket(TargetUrl);
 	BindSocketEvents();
 	Socket->Connect();
+}
+
+void FUAL_NetworkManager::FollowBoxPort()
+{
+	// 连着也要看：编辑器先开、盒子后开时，默认端口上可能是别的系统账号的盒子，
+	// 等自己账号的盒子起来就得换过去。没有登记时不动，免得把好好的连接断掉
+	if (!bFollowBoxPort || !IsConnected())
+	{
+		return;
+	}
+	const FString Found = UAL_BridgeDiscovery::FindUrl();
+	if (Found.IsEmpty() || Found == TargetUrl)
+	{
+		return;
+	}
+	UE_LOG(LogUALNetwork, Display, TEXT("Unreal Box moved to %s"), *Found);
+	CleanupSocket();
+	BroadcastDisconnectedOnce();
 }
 
 void FUAL_NetworkManager::BindSocketEvents()
@@ -153,6 +180,8 @@ bool FUAL_NetworkManager::TickReconnect(float DeltaTime)
 			CleanupSocket(); // 内部会把 bIsConnecting 置回 false
 		}
 	}
+
+	FollowBoxPort();
 
 	if (!IsConnected() && !bIsConnecting)
 	{

@@ -24,10 +24,8 @@
             :content="extractTextFromContent(m.content)"
             :status="m.status || 'done'"
             :outcome="m.outcome"
-            :show-follow-ups="m.id === lastAssistantId && !isImageGenerationMessage(m.content)"
+            :show-wrap-up="m.id === lastAssistantId && !isImageGenerationMessage(m.content)"
             :tools-mode="m.id === lastAssistantId ? 'always' : 'hover'"
-            :external-suggestions="m.suggestions"
-            :suggestions-loading="m.suggestionsLoading"
             :tool-results="m.toolResults"
             :action-buttons="m.actionButtons"
             :agent-process="m.agentProcess"
@@ -111,7 +109,6 @@ export interface ChatMessage {
   status?: 'typing' | 'done'
   outcome?: 'error' | 'stopped'
   suggestions?: string[]
-  suggestionsLoading?: boolean
   toolResults?: ToolResult[] // Agent 模式工具调用结果
   actionButtons?: Array<{ label: string; action: string; data?: any }> // 操作按钮
   agentProcess?: AgentProcessItem[] // Agent 思考过程
@@ -248,7 +245,7 @@ function handleStop(payload: { id: string }): void {
 }
 
 /**
- * 上抛建议点击事件。
+ * 上抛收尾提问的答复。
  */
 function handleSuggest(payload: { id: string; text: string }): void {
   emit('suggest', payload)
@@ -269,7 +266,7 @@ function handleBranch(payload: { id: string }): void {
 }
 
 /**
- * 上抛跟进建议准备完毕事件。
+ * 上抛收尾提问准备完毕事件。
  */
 function handleFollowupsReady(payload: { id: string }): void {
   emit('followups-ready', payload)

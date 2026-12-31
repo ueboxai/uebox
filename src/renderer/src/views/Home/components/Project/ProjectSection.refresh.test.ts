@@ -1,5 +1,7 @@
 import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { mcpServerAPI } from '@renderer/api/mcp'
+import { ContextMenu } from '@renderer/components/ContextMenu'
 import ProjectSection from './ProjectSection.vue'
 
 type ProjectsResult = Awaited<ReturnType<typeof window.api.database.project.getAll>>
@@ -23,6 +25,7 @@ beforeEach(() => {
     project: {
       ...originalDatabase.project,
       getAll: getProjects,
+      ualinkStatus: vi.fn().mockResolvedValue({ success: false }),
       onLibraryChanged: (callback) => {
         notify = callback
         return unsubscribe
@@ -41,7 +44,9 @@ afterEach(() => {
 function mount(): VueWrapper {
   // Keep the real card so assertions inspect the cover rendered by ProjectSection.
   wrapper = shallowMount(ProjectSection, {
-    global: { stubs: { AppCard: false, ASpace: true, ASelect: true, AInputSearch: true } }
+    global: {
+      stubs: { AppCard: false, ContextMenu: false, ASpace: true, ASelect: true, AInputSearch: true }
+    }
   })
   return wrapper
 }
@@ -137,7 +142,7 @@ it('replays updates received during a post-initialization refresh', async () => 
   expect(getCollections).toHaveBeenCalledTimes(3)
 })
 
-it('the hover open button opens the project with a single click', async () => {
+it.each(['contextmenu', 'dblclick', 'keydown.enter'])('opens the project via %s', async (event) => {
   getProjects.mockResolvedValue({
     success: true,
     data: [{ projectKey: 'one', projectName: 'Demo', originPath: 'D:/Demo/Demo.uproject' }]
@@ -148,11 +153,52 @@ it('the hover open button opens the project with a single click', async () => {
   try {
     mount()
     await flushPromises()
-    await wrapper.get('.open-trigger').trigger('click')
+    const card = wrapper.get('.project-card')
+    expect(card.find('button, app-button-stub').exists()).toBe(false)
+    await card.trigger(event)
+    if (event === 'contextmenu') {
+      const menu = wrapper.findAllComponents(ContextMenu)[0]
+      const items = menu.props('menuItems')
+      expect(items.slice(0, 2).map((item) => item.key)).toEqual(['open-project', 'open-codex'])
+      menu.vm.$emit('click', 'open-project', items[0])
+    }
     await flushPromises()
     expect(invoke).toHaveBeenCalledWith('shell:openUproject', 'D:/Demo/Demo.uproject')
   } finally {
     window.api.invoke = originalInvoke
+  }
+})
+
+it('opens Codex for the right-clicked card and prevents duplicate launches', async () => {
+  getProjects.mockResolvedValue({
+    success: true,
+    data: [
+      { projectKey: 'one', projectName: 'Demo', originPath: 'D:/Demo/Demo.uproject' },
+      { projectKey: 'two', projectName: 'Door', originPath: 'D:/Door/Door.uproject' }
+    ]
+  } as ProjectsResult)
+  const pending = Promise.withResolvers<{ configured: boolean }>()
+  const openCodex = vi.spyOn(mcpServerAPI, 'openCodex').mockReturnValue(pending.promise)
+  try {
+    mount()
+    await flushPromises()
+    const card = wrapper.findAll('.project-card').find((item) => item.text().includes('Door'))!
+    await card.trigger('contextmenu')
+    const menu = wrapper.findAllComponents(ContextMenu)[0]
+    const action = menu.props('menuItems').find((item) => item.key === 'open-codex')!
+    expect(action.disabled).toBe(false)
+    menu.vm.$emit('click', 'open-codex', action)
+    menu.vm.$emit('click', 'open-codex', action)
+    await flushPromises()
+    expect(openCodex).toHaveBeenCalledExactlyOnceWith('D:/Door/Door.uproject')
+    expect(action.disabled).toBe(true)
+    expect(card.find('.project-opening-overlay').exists()).toBe(true)
+    pending.resolve({ configured: false })
+    await flushPromises()
+    expect(action.disabled).toBe(false)
+    expect(card.find('.project-opening-overlay').exists()).toBe(false)
+  } finally {
+    openCodex.mockRestore()
   }
 })
 

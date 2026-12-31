@@ -47,6 +47,8 @@ export function zipNameForEngine(engine, platform = 'win32') {
  *
  * `.pdb` 是调试符号，一个 16.7MB —— 占整包 83%，而装插件的用户用不到它。
  * `.exp`/`.lib` 是链接期产物，运行时同样不需要。
+ * `-0001.dll` 这种带四位编号的是编辑器开着时热重载编出来的，编号每次都变、
+ * 之后也没人清；`UnrealEditor.modules` 只认不带编号的那个，带上只会让包变大。
  *
  * 这条规则漏掉过一次，代价很具体：8 个包从 39MB 涨到 150MB，而且是**先污染
  * 一个、再随批量出包扩散到七个**。发现它靠的是有人说「我记得插件包没这么大」，
@@ -55,7 +57,7 @@ export function zipNameForEngine(engine, platform = 'win32') {
  *   2. `plugin:check --all` 扫已有的全部 zip，别人用旧脚本出的坏包也能查出来
  *   3. 单元测试钉住这个函数本身（tests/unit/plugin-check.test.ts）
  */
-const EXCLUDE_FROM_ZIP = /\.(pdb|exp|lib)$/i
+const EXCLUDE_FROM_ZIP = /\.(pdb|exp|lib)$|-\d{4}\.(dll|dylib)$/i
 
 /** 这个文件该不该被挡在分发包外面 */
 export function shouldExcludeFromZip(name) {

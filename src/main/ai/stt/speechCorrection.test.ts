@@ -23,7 +23,8 @@ describe('预置的虚幻术语', () => {
     ['把me humanman导进来', '把MetaHuman导进来'],
     ['把metter humanman导进来', '把MetaHuman导进来'],
     ['打开re tracing', '打开Ray Tracing'],
-    ['热虫再之后蓝图没更新', '热重载之后蓝图没更新']
+    ['热虫再之后蓝图没更新', '热重载之后蓝图没更新'],
+    ['打开篮图，这个兰图没更新', '打开蓝图，这个蓝图没更新']
   ])('%s', (heard, expected) => {
     expect(unreal(heard)).toBe(expected)
   })
@@ -33,6 +34,12 @@ describe('预置的虚幻术语', () => {
     'if you object to this, keep singing about bananas, retracing the first paragraph',
     'Widget 放左边，actor 放右边',
     '把这个文件夹清空',
+    '找一张荷兰图书馆和芬兰图片',
+    '换掉投篮图标',
+    "We're tracing a line",
+    'should it act or wait',
+    'we stay three nights',
+    'the lamp casts two shadows',
     ''
   ])('正常的话一个字不动：%s', (text) => {
     expect(unreal(text)).toBe(text)

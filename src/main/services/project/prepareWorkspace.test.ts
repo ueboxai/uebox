@@ -16,7 +16,8 @@ const f = vi.hoisted(() => ({
   current: vi.fn(),
   optedOut: vi.fn(),
   spawn: vi.fn(),
-  build: vi.fn()
+  build: vi.fn(),
+  discoverable: vi.fn()
 }))
 vi.mock('node:child_process', () => ({ spawn: f.spawn }))
 vi.mock('../../agent-v3/tools/adapted/ue-cpp/fullRebuild', () => ({
@@ -56,6 +57,7 @@ vi.mock('..', () => ({
   serviceManager: {
     getWebSocketService: () => ({
       getStatus: () => ({ state: 'listening', port: 29884 }),
+      isDiscoverable: f.discoverable,
       callRequest: f.probe
     })
   }
@@ -182,6 +184,21 @@ it('starts a silent rendering editor on the host port and verifies the bound pro
     '-NoSplash'
   ])
   expect(f.probe).toHaveBeenCalledWith('system.get_project_info', {}, 'offscreen', 10000)
+})
+
+it('lets the editor find a discoverable box so a later port change does not strand it', async () => {
+  f.discoverable.mockReturnValue(true)
+  f.spawn.mockImplementation(() => ({
+    unref: vi.fn(),
+    once: (event: string, handler: () => void) => {
+      if (event === 'spawn') {
+        f.target.mockReturnValue({ connectionId: 'found' })
+        handler()
+      }
+    }
+  }))
+  expect(await prepareWorkspace(root)).toMatchObject({ live: true })
+  expect(f.spawn.mock.calls[0][1]).toEqual([file])
 })
 
 it('diagnoses a batch-only editor without opening or taking it over', async () => {

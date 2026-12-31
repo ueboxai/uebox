@@ -147,7 +147,7 @@ Agent 的命令在等结果时编辑器崩溃，盒子会告诉 Agent 崩溃原�
 UnrealEditor.exe <项目>.uproject -ini:Engine:[HTTP]:HttpProxyAddress=
 ```
 
-同时在启动 UE 的那个环境里清掉 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`（大小写两种都要）。连上后 UE 日志会出现 `Connected to ws://127.0.0.1:17860`。
+同时在启动 UE 的那个环境里清掉 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`（大小写两种都要）。连上后 UE 日志会出现 `Connected to ws://127.0.0.1:17860`（默认端口被占用时是别的端口号）。
 
 注意无代理启动会让这个 UE 进程的其他 HTTP 服务也直连 —— Fab、在线登录能不能用，取决于你的网络。
 
@@ -399,6 +399,6 @@ CLI 的改动**编辑器里按 `Ctrl+Z` 碰不到**。用 `uebox tools call ue_u
 
 ## 提问题
 
-带上日志到 [GitHub Issues](https://github.com/ueboxai/uebox/issues)。
+带上日志到 [GitHub Issues](https://github.com/ueboxai/uebox/issues)，或发邮件到 [admin@uebox.ai](mailto:admin@uebox.ai)。GitHub Issues 是公开的，日志里有项目资料时请发邮件。
 
 也可以在 AI 对话中说「抱怨一下」「记下来提给开发者」，Agent 会将本次遇到的问题写成一份缺陷报告文件，是否提交由你决定。

@@ -1,4 +1,30 @@
 export default {
+  desktopVoice: {
+    launch: 'Open Sky',
+    recall: 'Show Sky toolbar',
+    launchFailed: 'Could not launch Sky. Try again.',
+    start: 'Start mic',
+    active: 'Listening',
+    micOff: 'Microphone off.',
+    holdToTalk: 'Hold the shortcut to talk.',
+    look: 'Stop viewing the screen',
+    lookOff: 'View the screen',
+    typing: 'Type a request',
+    countdown: '{text} in {left}s. Say “stop” to cancel',
+    micStop: 'Click to turn off the microphone',
+    noSignal: 'No microphone signal. Check mute and the input device selected in Box.',
+    ready: 'Listening. Go ahead.',
+    connecting: 'Linking',
+    audio: 'Voice',
+    silent: 'Text',
+    stop: 'Stop',
+    close: 'Exit Sky',
+    stopped: 'Stopped.',
+    drag: 'Drag toolbar',
+    collapse: 'Collapse toolbar',
+    expand: 'Expand toolbar',
+    failed: 'Could not complete the action. Try again.'
+  },
   mediaPermissions: {
     macScreenDenied:
       'Screen recording access is blocked. In System Settings → Privacy & Security → Screen Recording (or Screen & System Audio Recording), allow Unreal Box, then restart the app.',
@@ -143,9 +169,9 @@ export default {
   },
   ai: {
     followUpSystemPrompt:
-      "You are a senior Unreal Engine technical assistant. Output only JSON and must strictly follow the schema. The field is followUps (array), containing 2-3 follow-up questions for the assistant from the user's perspective, within 15 words each in {lang}. Each must be a complete sentence that can be asked directly. Do not output any other content or explanations.",
+      "Predict the single message the user is most likely to send next. Use their goal and the assistant's latest result to identify a concrete unfinished step. Write a short, ready-to-send request or question in {lang}, keeping the user's tone and terminology. Avoid repeating completed work, introducing unrelated topics, inventing decisions or granting permission on the user's behalf. Return only JSON with this one message in the followUps array. Use an empty array if there is no clear next step.",
     followUpUserPrompt:
-      "Based on the chat above, generate follow-up questions for the assistant from the user's perspective in {lang}.",
+      'Given this progress, what would the user say next? Pick the best single message in {lang}, ideally within 15 words. Omit explanations.',
     sessionTitleSystemPrompt:
       'You are a chat title generator. From the user\'s first message, write a title in {lang} that captures what the chat is about, at most 6 words. Write the topic only: no quotes, no trailing punctuation, no prefixes like "About" or "How to", and do not repeat the whole sentence. Output only JSON and must strictly follow the schema. The field is title (string). Do not output any other content or explanations.',
     sessionRenameSystemPrompt:
@@ -649,8 +675,6 @@ First work out why the install failed from the output above. If you can run comm
       },
       musicApi: 'Music API',
       videoApi: 'Video API',
-      relayVideoHint:
-        'Available models depend on the list returned by your relay. Duration, resolution and reference media can affect the cost. Drafts and upgrades are billed separately. Use public URLs or upload local files through your configured object storage.',
       videoApis: {
         'ark-video': 'Volcengine Ark Seedance',
         'minimax-video': 'MiniMax Hailuo',
@@ -782,6 +806,7 @@ First work out why the install failed from the output above. If you can run comm
         'The ChatGPT subscription endpoint does not expose a model list. See the built-in catalog, or enter one from the official announcements.',
       listHttpError: 'Could not fetch the model list.',
       listEmpty: 'The provider returned an empty list.',
+      listNoneForKind: 'No models in the list match this purpose. Add the model ID manually.',
       // Produced in the renderer: there is no draft to test (unreachable in normal use)
       noDraft: 'There is no configuration to test yet.',
       // For the cases where translating still does not explain it, append the provider's own words
@@ -971,6 +996,7 @@ First work out why the install failed from the output above. If you can run comm
       },
       used: '{percent}% used this month',
       resetsOn: 'Resets {date}',
+      expiresOn: 'Expires {date}',
       usageLabel: 'Monthly usage',
       dailyDone: "Today's usage is maxed out. Back {time}",
       time: {
@@ -2071,7 +2097,6 @@ First work out why the install failed from the output above. If you can run comm
         importExisting: 'Import existing project',
         refresh: 'Refresh',
         open: 'Open Project',
-        openAction: 'Open',
         openCodex: 'Develop with Codex',
         preparingCodex: 'Connecting Codex and UE…',
         codexRestart:
@@ -3296,10 +3321,12 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         success: 'Done',
         failed: 'Failed',
         steps: '{count} steps',
-        parallelRunning: '{count} subtasks running in parallel',
+        parallelRunning: 'Subtasks running: {count}',
         untitled: 'No task description',
         brief: 'Task brief',
-        noSteps: 'Not started yet'
+        noSteps: 'Not started yet',
+        tokens: '{count} tokens',
+        close: 'Close subtask'
       },
       tools: {
         team_board: 'Update task board',
@@ -3418,7 +3445,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         minutes: '{m}m {s}s',
         hours: '{h}h {m}m',
         runTook: 'Took {duration}',
-        runSteps: '{count} steps'
+        runSteps: '{count} steps',
+        runSubtasks: 'Subtasks: {count}'
       }
     },
     userBubble: {
@@ -3825,7 +3853,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       openArchivedChats: 'Open archived chats',
       // Smart follow-up suggestions settings
       followUpSuggestions: 'Follow-up suggestions',
-      followUpSuggestionsDesc: 'Generate related questions after each reply.',
+      followUpSuggestionsDesc:
+        'Preview one suggestion in the empty input after a reply. Press Tab to fill it in, then edit or send.',
       // Which key sends (two options)
       sendShortcut: 'Send shortcut',
 
@@ -4204,6 +4233,31 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         remove: 'Delete',
         removeLabel: 'Delete "{term}"',
         saveFailed: 'Failed to save voice input corrections'
+      },
+      sky: {
+        lookModel: 'Screen model',
+        workModel: 'Task model',
+        modelAuto: 'Automatic',
+        modelFollow: 'Same as chat',
+        mic: 'Microphone',
+        micOpen: 'Always on',
+        micHold: 'Hold shortcut',
+        speed: 'Action speed',
+        speedNormal: 'Normal',
+        speedFast: 'Fast',
+        scope: 'Can view',
+        scopeScreen: 'Entire screen',
+        scopeEditor: 'Unreal Editor',
+        recording: 'Show markers in recordings',
+        memory: 'Memory',
+        memoryEmpty: 'No memories',
+        clear: 'Clear',
+        clearTitle: 'Clear all memories?',
+        clearContent: 'This cannot be undone.',
+        routines: 'Learned routines',
+        remove: 'Delete “{name}”',
+        saveFailed: 'Could not save Sky settings',
+        loadFailed: 'Could not load Sky memory'
       }
     },
     miniWindow: {
@@ -4491,6 +4545,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       copyright: '© Unreal Box. All rights reserved.',
       checkUpdate: 'Check for Updates',
       termsOfService: 'Terms of Service',
+      contact: 'Contact us',
+      reportIssue: 'Report an issue',
       // Update related
       checking: 'Checking for updates...',
       upToDate: 'You are using the latest version',
@@ -4535,7 +4591,8 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         },
         voice: {
           interrupt: 'Interrupt voice assistant',
-          spotlight_dictate: 'Voice input'
+          spotlight_dictate: 'Voice input',
+          sky: 'Sky'
         }
       }
     },
@@ -5355,7 +5412,9 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       taskBatchSubmitted: 'Submitted {count} tasks, 1.7 seconds apart',
       taskBatchPartial: 'Submitted {success}; {failed} failed',
       promptOptimizedWithReferences: 'Prompt optimized using references',
-      promptOptimized: 'Prompt optimized'
+      promptOptimized: 'Prompt optimized',
+      promptRefused:
+        'The model declined this request. Choose another model in Preferences → Models.'
     }
   },
   assetDetailsPanel: {
@@ -6292,6 +6351,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     }
   },
   assistantInputComposer: {
+    followUpKey: 'Tab',
     dictation: {
       start: 'Voice input',
       starting: 'Opening the microphone…',
@@ -7084,6 +7144,15 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
       remaining: 'Until auto-compact',
       nearLimit: 'Auto-compact in',
       atLimit: 'Auto-compact threshold reached',
+      threshold: 'Auto-compact threshold',
+      thresholdOption: {
+        0: 'Auto',
+        300000: '300k',
+        400000: '400k',
+        500000: '500k',
+        1000000: '1M'
+      },
+      thresholdFailed: 'Could not save the auto-compact threshold',
       showDetails: 'Show breakdown',
       hideDetails: 'Hide breakdown',
       deferredTitle: 'On demand · excluded from current usage',
