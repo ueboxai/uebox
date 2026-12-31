@@ -174,6 +174,24 @@ describe('read-only AngelScript TypeDB', () => {
     )
   })
 
+  it('treats prefixed enum records as types, not namespaces', async () => {
+    reply(
+      databaseFrame({
+        __EProbe: { isEnum: true, properties: { First: ['EProbe'] } },
+        __Utility: { methods: { Test: {} } }
+      }),
+      finished
+    )
+    await run('status')
+    expect((await run('type', 'EProbe')).hits).toMatchObject([{ kind: 'enum', memberCount: 1 }])
+    expect((await run('members', 'EProbe', { filter: 'First' })).hits).toMatchObject([
+      { ownerKind: 'type', signature: 'EProbe EProbe::First' }
+    ])
+    expect((await run('hierarchy', 'EProbe')).outcome).toBe('ok')
+    expect((await run('type', 'Utility')).hits[0].kind).toBe('namespace')
+    expect((await run('hierarchy', 'Utility')).outcome).toBe('type_not_found')
+  })
+
   it('uses supertype for type relationships but never to inherit members', async () => {
     reply(
       databaseFrame({

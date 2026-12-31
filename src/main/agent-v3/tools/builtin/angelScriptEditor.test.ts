@@ -92,6 +92,15 @@ it('uses the default for a sole editor, but does not reuse it for an unbound sec
   await expect(angelScriptEditor(false)).rejects.toThrow('多个')
 })
 
+it.each(['-game', '-server'])('ignores a %s process of the same project', async (flag) => {
+  mocks.target.mockReturnValue('/B')
+  mocks.list.mockResolvedValue([
+    b,
+    { ...b, pid: 16, commandLine: `UE /B/B.uproject /Game/Map ${flag} -log` }
+  ])
+  expect((await angelScriptEditor(true)).port).toBe(27099)
+})
+
 it('checks the macOS listener and rejects an ambiguous owner', async () => {
   platform('darwin')
   mocks.mac.mockResolvedValue([{ pid: 14, projectPath: '/Example/Game.uproject' }])

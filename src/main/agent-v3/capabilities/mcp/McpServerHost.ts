@@ -715,7 +715,9 @@ export class McpServerHost {
           'ue_deliver',
           'ue_delivery_status',
           'ue_remember',
-          'ue_task_report'
+          'ue_task_report',
+          // 直连编辑器的 AngelScript 调试端口，不依赖 UnrealAgentLink 连接
+          'angelscript_query'
         ].includes(tool.name)
       )
     } catch (error) {

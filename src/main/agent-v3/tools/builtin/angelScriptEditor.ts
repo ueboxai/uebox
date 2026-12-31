@@ -13,6 +13,10 @@ const run = promisify(execFile)
 const options = { timeout: 5000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }
 type Editor = { pid: number; project: string | null; command: string }
 
+// 独立进程试玩和专用服务器用的也是编辑器程序，不能算成第二个编辑器。
+const isGameProcess = (command: string): boolean =>
+  /(?:^|\s)"?-(?:game|server)(?=["\s]|$)/i.test(command)
+
 async function editors(): Promise<Editor[]> {
   if (process.platform === 'win32') {
     return (await listUnrealProcesses())
@@ -112,7 +116,7 @@ async function resolveEditor(target: string | undefined, refresh: boolean): Prom
   )
     return last.endpoint
   const matches = (await editors()).filter(
-    (row) => !target || isSameProjectPath(row.project, target)
+    (row) => !isGameProcess(row.command) && (!target || isSameProjectPath(row.project, target))
   )
   if (matches.length > 1)
     throw new EditorError('有多个 UE 编辑器，请先在盒子中选定唯一的目标工程。')

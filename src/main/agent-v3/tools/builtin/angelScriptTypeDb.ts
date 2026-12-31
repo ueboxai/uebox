@@ -242,10 +242,14 @@ function lookup(db: Database, name: string, args: AngelScriptInput): Lookup {
   const global = name === 'Global'
   let info = global ? undefined : readInfo(db, name)
   // 只有原始查询可以命中命名空间，沿父类查找时只接受类型记录。
-  const namespace =
-    args.action === 'members' || (!info && args.action === 'type')
-      ? readInfo(db, global ? '__' : '__' + name)
-      : undefined
+  let namespace =
+    args.action === 'members' || !info ? readInfo(db, global ? '__' : '__' + name) : undefined
+  // 枚举在 TypeDB 里也带 __ 前缀，官方客户端按类型处理。
+  if (!info && namespace?.isEnum) {
+    info = namespace
+    namespace = undefined
+  }
+  if (args.action === 'hierarchy') namespace = undefined
   const record = info ?? namespace
   if (!record) return { hits, outcome: 'type_not_found', missingType: name }
   if (args.action === 'type') {

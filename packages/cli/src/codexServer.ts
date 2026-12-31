@@ -22,6 +22,8 @@ const helpers = new Set([
   'read_skill_resource',
   'angelscript_query'
 ])
+// 不经过 UnrealAgentLink，没绑定工程也能用。绑定了就必须带上工程，否则会查到别的编辑器。
+const projectAware = new Set(['angelscript_query'])
 
 // Codex supplies the same turn id on all tool calls for one user request,
 // including calls made through code mode. Never forward the rest of its metadata.
@@ -166,11 +168,12 @@ export async function createCodexServer(
     })
     if (!tools.has(params.name)) return fail('Tool unavailable in this workspace.')
     const scoped = !helpers.has(params.name)
+    const targeted = scoped || (projectAware.has(params.name) && !!initial.path)
     const creating = params.name === create
     if (creating) {
       if (!initial.empty || !(await binding(cwd)).empty)
         return fail('Creation requires an empty local workspace. No project was changed.')
-    } else if (scoped) {
+    } else if (targeted) {
       if (!initial.path) return fail(initial.message)
       const current = await binding(cwd)
       if (current.path !== initial.path)
@@ -224,10 +227,8 @@ export async function createCodexServer(
         _meta: {
           unrealBox: {
             cliContractVersion: CLI_CONTRACT_VERSION,
-            ...(scoped && {
-              projectPath: creating ? root : initial.path,
-              snapshotId: snapshotId(params._meta, batch)
-            })
+            ...(targeted && { projectPath: creating ? root : initial.path }),
+            ...(scoped && { snapshotId: snapshotId(params._meta, batch) })
           }
         }
       },
