@@ -57,7 +57,8 @@ async function exists(file: string): Promise<boolean> {
 
 async function start(
   file: string,
-  port: number,
+  /** 编辑器自己找不到这个盒子时才传，传了就会一直只连这个地址 */
+  port: number | undefined,
   signal?: AbortSignal,
   build = false,
   report?: (text: string) => void,
@@ -192,7 +193,7 @@ async function start(
       ? join(editor, 'Contents', 'MacOS', basename(editor, '.app'))
       : editor
   await new Promise<void>((done, reject) => {
-    const args = [file, '-UALServer=ws://127.0.0.1:' + port]
+    const args = port ? [file, '-UALServer=ws://127.0.0.1:' + port] : [file]
     // Keep the interactive editor + RHI. Commandlets cannot serve live editor requests.
     if (offscreen) args.push('-RenderOffscreen', '-NoSound', '-NoSplash')
     const child = spawn(executable, args, {
@@ -228,7 +229,8 @@ export async function prepareWorkspace(
   let starting = pending.get(key)
   if (starting && build) throw new Error('Already preparing this editor. No second build started.')
   if (!starting) {
-    starting = start(file, state.port, signal, build, report, offscreen)
+    const port = ws.isDiscoverable() ? undefined : state.port
+    starting = start(file, port, signal, build, report, offscreen)
     pending.set(key, starting)
     void starting.catch(() => pending.delete(key))
   }

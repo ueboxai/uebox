@@ -88,7 +88,7 @@ void FUnrealAgentLinkModule::StartupModule()
 		GLog->AddOutputDevice(LogInterceptor.Get());
 	}
 
-	// 默认连接到本地 Agent。命令行 -UALServer=ws://host:port 可以改 ——
+	// 默认连接到本地 Agent，端口跟着盒子走。命令行 -UALServer=ws://host:port 可以指定只连某个地址 ——
 	// 给测试脚本用：盒子占着 17860 时，实验工程连到别的端口，两边互不打扰
 	FString DefaultUrl = TEXT("ws://127.0.0.1:17860");
 	FString OverrideUrl;
@@ -99,7 +99,7 @@ void FUnrealAgentLinkModule::StartupModule()
 	FUAL_NetworkManager::Get().OnMessageReceived().AddRaw(this, &FUnrealAgentLinkModule::HandleSocketMessage);
 	FUAL_NetworkManager::Get().OnConnected().AddRaw(this, &FUnrealAgentLinkModule::HandleSocketConnected);
 	FUAL_NetworkManager::Get().OnDisconnected().AddRaw(this, &FUnrealAgentLinkModule::HandleSocketDisconnected);
-	FUAL_NetworkManager::Get().Init(DefaultUrl);
+	FUAL_NetworkManager::Get().Init(DefaultUrl, OverrideUrl.IsEmpty());
 
 	// 注册内容浏览器菜单扩展
 	if (ContentBrowserExt)
