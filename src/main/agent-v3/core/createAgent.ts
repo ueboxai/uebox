@@ -105,6 +105,7 @@ import {
   loadCheckpoint,
   parseCheckpoint,
   promptCacheKey,
+  withSharedPromptCacheKey,
   saveCheckpoint,
   type CompactionCheckpoint
 } from './compactionCheckpoint'
@@ -188,6 +189,8 @@ export interface EngineFacts {
 
 export interface SessionContext {
   sessionId: string
+  /** 同一组的会话共用一把 `prompt_cache_key`，见 `withSharedPromptCacheKey`。只有 `task` 子任务给 */
+  promptCacheGroup?: string
   /** Beta 覆盖值；省略读取应用设置。子任务继承父任务本轮的选择。 */
   toolSearchEnabled?: boolean
   /**
@@ -1268,6 +1271,12 @@ export async function createUnrealAgent(ctx: SessionContext): Promise<CreatedAge
     // **不是**业务 sessionId：这是供应商缓存亲和键，摘要检查点一换就该换，
     // 而业务 id 是会话身份、界面和锁都认它，不能动。见 `compactionCheckpoint.ts`。
     sessionId: promptCacheKey(ctx.sessionId, checkpoint?.contextEpoch ?? 0),
+    ...(ctx.promptCacheGroup
+      ? {
+          onPayload: (payload: unknown) =>
+            withSharedPromptCacheKey(payload, ctx.promptCacheGroup as string)
+        }
+      : {}),
     initialState: {
       model: selection.model,
       systemPrompt: systemPromptFor(ctx),
@@ -1644,6 +1653,8 @@ export async function runSubAgent(
     ...parent,
     sessionId: subId,
     isSubAgent: true,
+    // 队员的 id 是固定的，每件活本来就是同一把缓存键
+    promptCacheGroup: input.member ? undefined : parent.sessionId,
     // 队员钉了思考档位就用它的，没钉跟团队那一档（`...parent` 带过来的）
     ...(input.member?.thinkingLevel ? { thinkingLevel: input.member.thinkingLevel } : {}),
     /*
