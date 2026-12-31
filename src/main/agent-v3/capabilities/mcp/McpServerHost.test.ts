@@ -24,7 +24,11 @@ vi.mock('../../../services/project/projectManager', () => ({
 }))
 
 import { editorScreenshotAllowed } from '../../core/editorScreenshotScope'
-import { getTargetConnectionId, retargetToProject } from '../../core/projectTargetContext'
+import {
+  getTargetConnectionId,
+  getTargetProjectPath,
+  retargetToProject
+} from '../../core/projectTargetContext'
 import { getMetaTeamSeat } from '../../core/team/teamSeatContext'
 import { defineTool, type ToolRisk, type UnrealAgentTool } from '../../tools/defineTool'
 import { CLIENT_LINK_HEADER, openClientLink, updateClientLink } from './clientLinks'
@@ -727,6 +731,28 @@ describe('McpServerHost 目标工程', () => {
     expect(result._meta?.unrealBox).toMatchObject({ errorCode: 'PROJECT_NOT_CONNECTED' })
     // 绝不能悄悄发给 conn-b
     expect(JSON.stringify(result.content)).not.toContain('目标=conn-b')
+  }, 30_000)
+
+  it('AngelScript 查询不依赖插件连接，工程没连上也带着工程执行', async () => {
+    projects.push({ connectionId: 'conn-b', projectPath: 'D:/Games/Other', isConnected: true })
+    const details = { source: 'angelscript/typedb', action: 'status', total: 0, truncated: false }
+    const query = fakeTool(
+      'angelscript_query',
+      'local',
+      'safe',
+      async () => `工程=${getTargetProjectPath()} 目标=${getTargetConnectionId()}`,
+      { ...details, hits: [] }
+    )
+    const client = await connected([query])
+
+    const result = await client.callTool({
+      name: 'angelscript_query',
+      arguments: {},
+      _meta: { unrealBox: { projectPath: 'D:/Games/Demo' } }
+    })
+
+    expect(result.isError).toBeFalsy()
+    expect(JSON.stringify(result.content)).toContain('工程=D:/Games/Demo 目标=undefined')
   }, 30_000)
 
   it('同一路径多条连接时报 PROJECT_AMBIGUOUS，不猜', async () => {

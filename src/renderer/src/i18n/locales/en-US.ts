@@ -3368,6 +3368,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
         grep_local_files: 'Search file contents',
         read_document: 'Read document',
         inspect_uasset_file: 'Inspect .uasset',
+        angelscript_query: 'Look up AngelScript API',
         run_shell_command: 'Run command',
         codex_permissions: 'Extend Codex access',
         web_search: 'Web search',
@@ -9527,6 +9528,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     'ue-animation-retargeting': 'Animation Retargeting',
     'ue-blueprint-graph-editing': 'Blueprint Editing',
     'ue-content-import-organize': 'Import & Organize Assets',
+    'ue-angelscript': 'AngelScript Development',
     'ue-cpp-workflow': 'C++ Development',
     'ue-editor-inspection': 'Editor Inspection & Config',
     'ue-geometry-editing': 'Geometry Editing',
@@ -9561,6 +9563,7 @@ Places to start: whether this .uproject can be read at all and which EngineAssoc
     'ue-animation-retargeting': 'Retarget animation between skeletons and preview the result',
     'ue-blueprint-graph-editing': 'Write and modify nodes, wires and defaults in Blueprint graphs',
     'ue-content-import-organize': 'Import files; find, rename and move assets; trace references',
+    'ue-angelscript': 'Write .as scripts and query editor types, member signatures and inheritance',
     'ue-cpp-workflow': 'Write and compile C++ and hot-reload it into the editor',
     'ue-editor-inspection':
       'Inspect the viewport, project settings and levels; change engine config',

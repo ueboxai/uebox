@@ -39,9 +39,11 @@
 import { impactResult } from '../../tools/ue-inspect/impactResult'
 import { publicScenario } from '../../tools/adapted/ue-editor/playScenario'
 import { blueprintHistory, blueprintRestored } from '../../tools/blueprintChangeResult'
+import { angelScriptResult } from '../../tools/builtin/angelScriptTypeDb'
 
 /** 有 serializer 的工具。其余工具不返回 structuredContent */
 const SERIALIZERS: Record<string, (details: Record<string, unknown>) => Record<string, unknown>> = {
+  angelscript_query: (details) => angelScriptResult.parse(details),
   blueprint_impact: impactResult,
   blueprint_create: (d) => ({
     created: bool(d.created),

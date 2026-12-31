@@ -7,12 +7,13 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createCodexServer, snapshotId } from './codexServer.js'
 import { connect, type Session } from './connection.js'
-import { startFakeBox, type FakeBox } from './testServer.js'
+import { startFakeBox, type FakeBox, type FakeTool } from './testServer.js'
 
 let dir: string
 let box: FakeBox
 let session: Session
 let client: Client
+let queryMeta: NonNullable<FakeTool['meta']>
 const edit = vi.fn((_args: unknown, path?: string) => ({
   content: [{ type: 'text', text: path ?? 'unexpected fallback' }],
   structuredContent: { path }
@@ -20,6 +21,7 @@ const edit = vi.fn((_args: unknown, path?: string) => ({
 
 beforeEach(async () => {
   edit.mockClear()
+  queryMeta = { namespace: 'local', risk: 'safe' }
   dir = (await fs.mkdtemp(join(tmpdir(), 'Codex 工程 '))).replaceAll('\\', '/')
   await fs.mkdir(join(dir, 'Source'))
   await fs.writeFile(join(dir, 'Game.uproject'), '{}')
@@ -55,6 +57,16 @@ beforeEach(async () => {
         name: 'ue_session_health',
         meta: { namespace: 'ue.test', risk: 'safe' },
         handle: () => ({ content: [{ type: 'text', text: 'other editor online' }] })
+      },
+      {
+        name: 'angelscript_query',
+        meta: queryMeta,
+        handle: () => ({ content: [{ type: 'text', text: 'FVector' }] })
+      },
+      {
+        name: 'read_local_file',
+        meta: { namespace: 'local', risk: 'safe' },
+        handle: () => ({ content: [{ type: 'text', text: 'local file' }] })
       }
     ]
   })
@@ -136,7 +148,11 @@ it('reconnects before dispatch without replaying a mutation or losing the bindin
 
 it('pins the nearest project, forwards actual results, ignores client targeting and refuses unlisted tools', async () => {
   await openWorkspace()
-  expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['edit', 'ue_session_health'])
+  expect((await client.listTools()).tools.map((t) => t.name)).toEqual([
+    'edit',
+    'ue_session_health',
+    'angelscript_query'
+  ])
   const reply = await client.callTool({
     name: 'edit',
     _meta: { unrealBox: { projectPath: 'other' } }
@@ -146,14 +162,57 @@ it('pins the nearest project, forwards actual results, ignores client targeting 
   expect(edit).toHaveBeenCalledTimes(1)
 })
 
+it('exposes the read-only AngelScript TypeDB query for the workspace project without granting local file access', async () => {
+  await openWorkspace()
+  const dispatch = vi.spyOn(session.client, 'callTool')
+  const reply = await client.callTool({
+    name: 'angelscript_query',
+    _meta: { unrealBox: { projectPath: 'other' } }
+  })
+  expect(reply.content).toEqual([{ type: 'text', text: 'FVector' }])
+  expect(dispatch.mock.calls[0][0]._meta).toEqual({
+    unrealBox: { projectPath: dir, cliContractVersion: expect.any(Number) }
+  })
+  expect((await client.callTool({ name: 'read_local_file' })).isError).toBe(true)
+  await fs.writeFile(join(dir, 'Source/Nested.uproject'), '{}')
+  expect((await client.callTool({ name: 'angelscript_query' })).isError).toBe(true)
+  expect(dispatch).toHaveBeenCalledOnce()
+})
+
+it('queries AngelScript without a project when the workspace has none', async () => {
+  await fs.writeFile(join(dir, 'Another.uproject'), '{}')
+  await openWorkspace()
+  const dispatch = vi.spyOn(session.client, 'callTool')
+  expect((await client.callTool({ name: 'angelscript_query' })).isError).toBeFalsy()
+  expect(dispatch.mock.calls[0][0]._meta).toEqual({
+    unrealBox: { cliContractVersion: expect.any(Number) }
+  })
+})
+
+it.each([{ risk: 'mutating' }, { projectScoped: true }, { requiresExplicitApproval: true }])(
+  'hides the AngelScript query when the host changes its permissions to %j',
+  async (override) => {
+    Object.assign(queryMeta, override)
+    await openWorkspace()
+    expect((await client.listTools()).tools.map((t) => t.name)).not.toContain('angelscript_query')
+    expect((await client.callTool({ name: 'angelscript_query' })).isError).toBe(true)
+  }
+)
+
 it.each(['.git', 'ambiguous', 'changed'])(
   'rejects %s workspaces even with another online editor',
   async (kind) => {
     if (kind === '.git') await fs.writeFile(join(dir, 'Source/.git'), 'gitdir: elsewhere')
     if (kind === 'ambiguous') await fs.writeFile(join(dir, 'Another.uproject'), '{}')
     await openWorkspace()
-    if (kind === 'changed') await fs.writeFile(join(dir, 'Source/Nested.uproject'), '{}')
-    else expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['ue_session_health'])
+    if (kind === 'changed') {
+      await fs.writeFile(join(dir, 'Source/Nested.uproject'), '{}')
+    } else {
+      expect((await client.listTools()).tools.map((t) => t.name)).toEqual([
+        'ue_session_health',
+        'angelscript_query'
+      ])
+    }
     const health = await client.callTool({ name: 'ue_session_health' })
     expect(health.content).toHaveLength(2)
     expect((await client.callTool({ name: 'edit' })).isError).toBe(true)
