@@ -241,7 +241,7 @@
     "cross-spawn@7": "7.1.2",
     "simple-mind-map": {
       "minimatch": "3.1.4",
-      "ws": "7.5.14"
+      "ws": "7.5.16"
     },
     "glob@7.2.3": {
       "minimatch": "3.1.4"
@@ -287,7 +287,7 @@
       "body-parser@2": "2.4.0",
       "cross-spawn@7": "7.1.2",
       "simple-mind-map>minimatch": "3.1.4",
-      "simple-mind-map>ws": "7.5.14",
+      "simple-mind-map>ws": "7.5.16",
       "glob@7>minimatch": "3.1.4",
       "tern>minimatch": "3.1.4",
       "router>path-to-regexp": "8.4.2",
